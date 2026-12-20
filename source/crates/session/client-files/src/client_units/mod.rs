@@ -102,13 +102,6 @@ impl ClientUnits {
         files.into_iter()
     }
 
-    /// Settles each object look on the map's `conditions`, which hold for the whole match.
-    pub fn settle_objects(&mut self, conditions: &[DeclaredName]) {
-        for look in self.objects.values_mut() {
-            look.settle(conditions);
-        }
-    }
-
     /// Where a package holds it.
     pub fn path() -> PackagePath {
         client_path::parse("client/units.toml")

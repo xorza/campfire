@@ -6,7 +6,7 @@ use campfire_declarations::ById;
 use campfire_orders::GuardBook;
 use campfire_sim::{EntityIndex, Unpredicted};
 use campfire_values::UnitType;
-use campfire_vision::Sight;
+use campfire_vision::Watch;
 
 use crate::command_panel::aimed_command::{AimedCommand, PointCommand};
 use crate::pointer::Pointer;
@@ -20,13 +20,13 @@ use crate::view::ground_decals::{GroundDecals, ShownDecal, SizedLook};
 #[derive(Component, Debug)]
 pub(super) struct RadiusCursor;
 
-/// What a guard's cursor reads: the selection, its units' types, each type's sight, and the
+/// What a guard's cursor reads: the selection, its units' types, each type's watch, and the
 /// mode's guard.
 type GuardReads<'w, 's> = (
     Res<'w, Selection>,
     Res<'w, EntityIndex>,
     Query<'w, 's, &'static UnitType, Allow<Unpredicted>>,
-    Option<Res<'w, ById<UnitType, Sight>>>,
+    Option<Res<'w, ById<UnitType, Watch>>>,
     Option<Res<'w, GuardBook>>,
 );
 
@@ -37,7 +37,7 @@ impl RadiusCursor {
     /// first unit of the selection, as `InGameUI::setRadiusCursor` sizes `RADIUSCURSOR_GUARD_AREA`
     /// by its first drawable's `getStdGuardRange`; none for another command, an action whose look
     /// gives no cursor, a HUD of no guard's decal, a mode of no guard, or a selection of no unit
-    /// of a sight.
+    /// of a watch.
     pub(super) fn show(
         (aiming, decals): (Res<'_, AimedCommand>, Option<Res<'_, GroundDecals>>),
         guards: GuardReads<'_, '_>,
@@ -61,12 +61,12 @@ impl RadiusCursor {
         }
     }
 
-    /// The radius of a guard of the selection's first unit, its type's sight times the mode's
-    /// guard's inner ratio; none of no unit, no sight or no guard.
-    fn guard_radius((selection, index, types, sights, book): GuardReads<'_, '_>) -> Option<f32> {
+    /// The radius of a guard of the selection's first unit, its type's watch times the mode's
+    /// guard's inner ratio; none of no unit, no watch or no guard.
+    fn guard_radius((selection, index, types, watches, book): GuardReads<'_, '_>) -> Option<f32> {
         let unit = index.get(*selection.get().first()?)?;
-        let sight = sights?.get(*types.get(unit).ok()?).copied()?;
-        let range = book?.inner_range(sight.range())?;
+        let watch = watches?.get(*types.get(unit).ok()?).copied()?;
+        let range = book?.inner_range(watch.range())?;
         Some(range.get().float())
     }
 

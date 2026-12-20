@@ -11,7 +11,8 @@ use bevy_ecs::system::ScheduleSystem;
 use campfire_actions::{ActionSlots, ActionsSystems};
 use campfire_common::EnumAll;
 use campfire_declarations::{
-    ById, Declarations, InstallCx, Module, ModuleSystems, NamedScripts, SetPlace,
+    ById, ClientForm, Declarations, InstallCx, Module, ModuleSystems, NamedScripts, ServerForm,
+    SetPlace,
 };
 use campfire_navigation::NavigationSystems;
 use campfire_players::DroppedOrders;
@@ -20,7 +21,7 @@ use campfire_sim::{Capability, SimSystems};
 use campfire_stats::{ModifierAppliers, StatsSystems};
 use campfire_units::{BodyUnit, Due, MoveStep, UnitGrid};
 use campfire_values::UnitType;
-use campfire_vision::{ByHolding, ByVision, TeamSight};
+use campfire_vision::TeamSight;
 
 use crate::ai::OnThink;
 use crate::beacon_book::BeaconBook;
@@ -39,6 +40,7 @@ mod beacons;
 mod destinations;
 mod error;
 mod formation;
+mod group_offset_book;
 mod guard;
 mod guard_book;
 mod guarding;
@@ -46,11 +48,13 @@ mod hunt;
 mod hunt_book;
 mod hunting;
 mod mode_beacon_data;
+mod mode_group_offset_data;
 mod mode_guard_data;
 mod mode_hunt_data;
 mod mode_priority_data;
 mod mode_retaliation_data;
 mod mode_scatter_data;
+mod mode_stances_data;
 mod mode_wander_data;
 mod next_turn;
 mod order_drop_cause;
@@ -69,11 +73,16 @@ mod retaliate_data;
 mod retaliating;
 mod retaliation_book;
 mod scatter_book;
+mod stance_book;
+mod stance_data;
+mod stance_effect;
+mod stance_id;
 mod sweep_effect_data;
 mod target_priorities;
 mod thinking;
 mod unit_order;
 mod unit_orders;
+mod unit_stance;
 mod wander_about;
 mod wander_book;
 mod wander_data;
@@ -81,6 +90,7 @@ mod wander_range;
 mod wandering;
 mod wanders;
 mod waypoints;
+mod withdraw_effect_data;
 
 pub use crate::acquire::{Acquire, NextScan};
 pub use crate::acquire_data::{AcquireData, AcquirePatch};
@@ -92,8 +102,10 @@ pub use crate::beacons::Beacons;
 pub use crate::destinations::Destinations;
 pub use crate::error::{
     AcquireError, AiError, GuardError, InvertedRange, OrdersRefusal, RetaliationError, WanderError,
+    WithdrawError,
 };
 pub use crate::formation::{Formation, FormationKey, FormationPlace};
+pub use crate::group_offset_book::GroupOffsetBook;
 pub use crate::guard::{Guard, GuardPhase, GuardPost, GuardSpan, GuardSweep, GuardTargets};
 pub use crate::guard_book::GuardBook;
 pub use crate::guarding::Guarding;
@@ -101,11 +113,13 @@ pub use crate::hunt::{Hunt, Seeking};
 pub use crate::hunt_book::HuntBook;
 pub use crate::hunting::Hunting;
 pub use crate::mode_beacon_data::{ModeBeaconData, ModeBeaconPatch};
+pub use crate::mode_group_offset_data::{ModeGroupOffsetData, ModeGroupOffsetPatch};
 pub use crate::mode_guard_data::{ModeGuardData, ModeGuardPatch};
 pub use crate::mode_hunt_data::{ModeHuntData, ModeHuntPatch};
 pub use crate::mode_priority_data::{ModePriorityData, ModePriorityPatch};
 pub use crate::mode_retaliation_data::{ModeRetaliationData, ModeRetaliationPatch};
 pub use crate::mode_scatter_data::{ModeScatterData, ModeScatterPatch};
+pub use crate::mode_stances_data::ModeStancesData;
 pub use crate::mode_wander_data::{ModeWanderData, ModeWanderPatch};
 pub use crate::next_turn::{NextTurn, TurnSpec};
 pub use crate::order_drop_cause::OrderDropCause;
@@ -120,17 +134,22 @@ pub use crate::retaliate_data::{RetaliateData, RetaliatePatch};
 pub use crate::retaliating::Retaliating;
 pub use crate::retaliation_book::RetaliationBook;
 pub use crate::scatter_book::ScatterBook;
+pub use crate::stance_book::StanceBook;
+pub use crate::stance_data::{StanceData, StanceMoves};
+pub use crate::stance_id::StanceId;
 pub use crate::sweep_effect_data::SweepEffectData;
 pub use crate::target_priorities::TargetPriorities;
 pub use crate::thinking::Thinking;
 pub use crate::unit_order::{HeldOrder, UnitOrder};
 pub use crate::unit_orders::{OrderQueue, UnitOrders};
+pub use crate::unit_stance::UnitStance;
 pub use crate::wander_about::WanderAbout;
 pub use crate::wander_book::WanderBook;
 pub use crate::wander_data::WanderData;
 pub use crate::wander_range::WanderRange;
 pub use crate::wanders::Wanders;
 pub use crate::waypoints::Waypoints;
+pub use crate::withdraw_effect_data::WithdrawEffectData;
 
 /// The steps of `orders`.
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash, EnumAll)]
@@ -201,6 +220,7 @@ impl Module for Orders {
         d.resource::<PrioritySets>();
         d.component::<TargetPriorities>();
         d.listed::<SweepEffectData>();
+        d.listed::<WithdrawEffectData>();
         d.section::<ModeRetaliationData>();
         d.section::<RetaliateData>();
         d.book::<RetaliationBook>(RetaliationBook::build);
@@ -217,8 +237,14 @@ impl Module for Orders {
         d.book::<WanderBook>(WanderBook::build);
         d.component::<WanderAbout>();
         d.state::<BodyUnit, WanderAbout>();
+        d.section::<ModeStancesData>();
+        d.book::<StanceBook>(StanceBook::build);
+        d.names::<StanceId>(StanceBook::name_table);
+        d.component::<UnitStance>();
         d.section::<ModeScatterData>();
         d.book::<ScatterBook>(ScatterBook::build);
+        d.section::<ModeGroupOffsetData>();
+        d.book::<GroupOffsetBook>(GroupOffsetBook::build);
         d.section::<ModeBeaconData>();
         d.book::<BeaconBook>(BeaconBook::build);
         d.engine_tags(&[Beacons::TAG]);
@@ -261,10 +287,14 @@ impl Module for Orders {
     fn install(cx: &mut InstallCx<'_, Self::Systems>) {
         cx.by_role(
             OrdersSystems::Commands,
-            Self::check_orders::<ByVision>(),
-            Self::check_orders::<ByHolding>(),
+            Self::check_orders::<ServerForm>(),
+            Self::check_orders::<ClientForm>(),
         );
-        cx.add(OrdersSystems::Chase, Destinations::chase);
+        cx.by_role(
+            OrdersSystems::Chase,
+            Destinations::chase::<ServerForm>,
+            Destinations::chase::<ClientForm>,
+        );
         // A predicting client walks its own units' attack-moves on as the server does, as it
         // predicts them (10-replication-audiences.md, A client writes only what it predicts or
         // derives).
@@ -338,6 +368,7 @@ impl Orders {
 pub mod internals {
     use std::mem;
     use std::num::NonZeroU8;
+    use std::sync::Arc;
 
     use bevy_ecs::world::World;
     use campfire_actions::{ActionProgress, InProgress, SlotTimes};
@@ -360,18 +391,29 @@ pub mod internals {
     use crate::ai_data::AiData;
     use crate::beacon_book::{BeaconBook, BeaconRule};
     use crate::error::AiError;
+    use crate::group_offset_book::GroupOffsetBook;
     use crate::guard_book::{GuardBook, GuardRule};
     use crate::hunt_book::HuntBook;
+    use crate::mode_stances_data::ModeStancesData;
     use crate::priority_book::PriorityBook;
     use crate::priority_set_id::PrioritySetId;
     use crate::priority_sets::PrioritySets;
     use crate::retaliate::Retaliate;
     use crate::retaliation_book::{RetaliationBook, RetaliationRule};
     use crate::scatter_book::ScatterBook;
+    use crate::stance_book::StanceBook;
     use crate::wander_book::WanderBook;
     use crate::wander_data::WanderData;
 
     impl Orders {
+        /// Gives the match the mode's `[stances]` of `stances`, and their names.
+        pub fn load_stances(world: &mut World, stances: &ModeStancesData) {
+            let book = StanceBook::of(stances).unwrap();
+            let names = Arc::clone(book.names());
+            world.insert_resource(book);
+            MatchNames::amend(world, |_, match_names| match_names.set_table(names));
+        }
+
         /// Gives `unit_type`, of the mode's package, its AI, with its compiled script: the think
         /// period in milliseconds becomes whole ticks at the match's rate, rounded up, and at
         /// least one.
@@ -506,6 +548,11 @@ pub mod internals {
             WanderBook::amend(world, |_, book| book.0 = Some(ranges));
         }
 
+        /// Gives the match the mode's `[group_offset]`, of `radii`.
+        pub fn load_group_offset(world: &mut World, radii: u8) {
+            GroupOffsetBook::amend(world, |_, book| book.0 = Some(radii));
+        }
+
         /// Gives the match the mode's `[scatter]`, of `radii`.
         pub fn load_scatter(world: &mut World, radii: u8) {
             ScatterBook::amend(world, |_, book| book.0 = Some(radii));
@@ -521,12 +568,11 @@ pub mod internals {
             Distance::new(Num::int(meters)).expect("a test's length")
         }
 
-        /// Gives `unit_type` its `retaliate`, of `leash` and `reach` meters.
-        pub fn load_retaliate(world: &mut World, unit_type: UnitType, leash: i64, reach: i64) {
-            let retaliate = Retaliate {
-                leash: Self::meters(leash),
-                reach: Self::meters(reach),
-            };
+        /// Gives `unit_type` its `retaliate`, of `leash` and `reach` times its unit's watch.
+        pub fn load_retaliate(world: &mut World, unit_type: UnitType, [leash, reach]: [Num; 2]) {
+            assert!(leash >= Num::ZERO, "a test's ratio");
+            assert!(reach >= Num::ZERO, "a test's ratio");
+            let retaliate = Retaliate { leash, reach };
             ById::<UnitType, Retaliate>::amend(world, |_, book| book.set(unit_type, retaliate));
         }
     }

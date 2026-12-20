@@ -427,8 +427,12 @@ impl ModelBuilder {
             ));
         }
         let name = format!("{}_{}", self.name, self.keys.len());
-        let KeyMaterial { mut gltf, texture } = key.convert(&name, &self.path)?;
-        gltf.pbr_metallic_roughness.base_color_texture = texture.map(|texture| Info {
+        let KeyMaterial {
+            mut gltf,
+            texture,
+            emissive_textured,
+        } = key.convert(&name, &self.path)?;
+        let info = texture.map(|texture| Info {
             index: self
                 .glb
                 .texture(texture.uri, texture.wrap_s, texture.wrap_t),
@@ -436,6 +440,10 @@ impl ModelBuilder {
             extensions: None,
             extras: Extras::default(),
         });
+        if emissive_textured {
+            gltf.emissive_texture.clone_from(&info);
+        }
+        gltf.pbr_metallic_roughness.base_color_texture = info;
         let at = self.glb.material(gltf);
         self.keys.push(key);
         debug_assert_eq!(

@@ -4,7 +4,7 @@ use bevy_ecs::query::With;
 use bevy_ecs::system::{Commands, Query, Res};
 use bevy_ecs::world::World;
 use campfire_sim::{PlayerSlotEventKind, SimComponent, TickInputs};
-use campfire_states::{NotSent, Replication};
+use campfire_states::{Replication, SentOnInsert};
 use campfire_visibility::DataKind;
 use serde::{Deserialize, Serialize};
 
@@ -12,7 +12,9 @@ use crate::player::Player;
 
 /// Marks a player whose player slot a bot plays, on its entity: a bot held it as the match
 /// started, and no player took it since, as a join takes a bot's player slot and nothing gives one
-/// back (03-game-scripting.md, A bot's money is the mode's to give).
+/// back (03-game-scripting.md, A bot's money is the mode's to give). It is sent to every client,
+/// as who plays each player is the match's public state, which a client's routes read
+/// (04-capabilities/navigation.md, A person's routes stay in the play area).
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[component(immutable)]
 pub(crate) struct BotPlays;
@@ -48,6 +50,6 @@ impl SimComponent for BotPlays {
 }
 
 impl Replication for BotPlays {
-    const KIND: DataKind = DataKind::Server;
-    type Sending = NotSent;
+    const KIND: DataKind = DataKind::Match;
+    type Sending = SentOnInsert;
 }

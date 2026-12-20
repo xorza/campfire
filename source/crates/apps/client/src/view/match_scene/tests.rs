@@ -1,6 +1,7 @@
 use bevy::app::App;
 use bevy::camera::primitives::MeshAabb;
 use bevy::math::Vec3A;
+use campfire_client_files::CameraFile;
 use campfire_common::Tick;
 use campfire_geometry::Bounds;
 use campfire_math::Num;
@@ -31,6 +32,24 @@ fn a_map_of_no_terrain_is_drawn_on_a_plane_over_its_bounds() {
         .get_aabb()
         .unwrap();
     assert_eq!(aabb.half_extents, Vec3A::new(20.0, 0.0, 5.0));
+    // A mode of no camera file clears to the default camera's dark blue.
+    let clear = world.resource::<ClearColor>().0;
+    assert_eq!(clear, Color::srgb_u8(20, 23, 28));
+}
+
+#[test]
+fn the_view_clears_to_its_camera_files_background() {
+    let app = test_app::match_view(|app| {
+        let camera = CameraFile {
+            background: [0, 0, 0],
+            ..CameraRig::DEFAULT
+        };
+        app.world_mut().resource_mut::<ClientLoad>().camera = Some(camera);
+    });
+    assert_eq!(
+        app.world().resource::<ClearColor>().0,
+        Color::srgb_u8(0, 0, 0)
+    );
 }
 
 #[test]

@@ -27,8 +27,10 @@ use campfire_client_files::{
 };
 use campfire_combat::TurretAim;
 use campfire_common::{DeclaredName, PlayerSlot};
+use campfire_host::ReceivedTick;
 use campfire_mode::{ChoiceData, Cue, MatchCues, MatchMix, MatchPicks, MixPart, ModeSoundId};
 use campfire_names::MatchNames;
+use campfire_navigation::{OnRail, RailBook, RailDrive, RailRun};
 use campfire_players::Player;
 use campfire_production::{MadeAt, PlayerPower};
 use campfire_sim::{EntityIndex, MatchRate, Position, SimTick, Unpredicted};
@@ -64,7 +66,9 @@ use crate::view::sounds::play_portions::{PlayDraw, PlayPortions};
 use crate::view::sounds::sound_play::{PlayStop, SoundPlay};
 use crate::view::sounds::timer_watch::PlayerTimers;
 use crate::view::sounds::type_sounds::{TypeSounds, UnitPlay};
-use crate::view::sounds::unit_sound_state::{SoundFacts, UnitAsk, UnitSoundState};
+use crate::view::sounds::unit_sound_state::{
+    RailFacts, RailFront, SoundFacts, UnitAsk, UnitSoundState,
+};
 use crate::view::view_clock::ViewClock;
 use crate::view::view_dice::ViewDice;
 use crate::view::view_systems::ViewSystems;
@@ -224,6 +228,7 @@ type UnitSoundParts<'w, 's> = Query<
         Option<&'static TurretAim>,
         &'static Position,
         (Option<&'static Owner>, Option<&'static Team>),
+        Option<(&'static OnRail, &'static RailRun)>,
     ),
     Allow<Unpredicted>,
 >;
@@ -575,7 +580,12 @@ impl SoundsPlugin {
     /// holds, and one played once as its sound starts to hold (02-engine-core.md, A unit's sound
     /// follows what it does; 02-engine-core.md, A turret turns for two ticks).
     fn unit_sounds(
-        (time, rate): (Res<'_, Time<ViewClock>>, Res<'_, MatchRate>),
+        (time, rate, received): (
+            Res<'_, Time<ViewClock>>,
+            Res<'_, MatchRate>,
+            Res<'_, ReceivedTick>,
+        ),
+        rails: Res<'_, RailBook>,
         (sounds, mut run): (Res<'_, MatchSounds>, ResMut<'_, ParticleRun>),
         (drawn, mut roots): (
             Query<'_, '_, (Entity, &DrawingOf), Added<DrawingOf>>,
@@ -601,11 +611,24 @@ impl SoundsPlugin {
         let now = time.elapsed();
         let turning = rate.length() * 2;
         for (root, &DrawingOf(unit), place, mut state) in &mut roots {
-            let Ok((life, tags, destination, dead, aim, &position, (owner, team))) =
+            let Ok((life, tags, destination, dead, aim, &position, (owner, team), rail)) =
                 units.get(unit)
             else {
                 continue;
             };
+            let rail = rail.map(|(on, run)| RailFacts {
+                front: RailFront {
+                    rail: on.rail(),
+                    along: run.front,
+                },
+                hauls: run.drive == RailDrive::Accelerates,
+                wait_left: match (run.drive, received.get()) {
+                    (RailDrive::Waits(until), Some(newest)) => {
+                        until.since(newest).map(|left| rate.lasts(left))
+                    }
+                    _ => None,
+                },
+            });
             let facts = SoundFacts {
                 now,
                 turning,
@@ -615,12 +638,13 @@ impl SoundsPlugin {
                 goal: destination.copied().and_then(Destination::goal),
                 aim: aim.map(|aim| [aim.angle(), aim.pitch()]),
                 place: position,
+                rail,
             };
             asks.clear();
             let type_sounds = sounds.units.of_type(state.type_at());
             state
                 .bypass_change_detection()
-                .step(type_sounds, facts, &mut asks);
+                .step(type_sounds, (facts, &rails), &mut asks);
             let source = team.map(|&team| SoundSource {
                 owner: owner.map(|owner| owner.player_slot()),
                 team,

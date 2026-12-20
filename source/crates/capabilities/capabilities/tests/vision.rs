@@ -3,6 +3,8 @@ use std::sync::Arc;
 
 use bevy_ecs::change_detection::DetectChanges;
 use bevy_ecs::entity_disabling::Disabled;
+use bevy_ecs::system::SystemState;
+use campfire_actions::{AttackAim, Targets};
 use campfire_areas::{Area, AreaData, AreaInsideData, AreaTrigger, Areas};
 use campfire_capabilities::internals::*;
 use campfire_capabilities::{Match, Release};
@@ -195,6 +197,12 @@ fn a_sight_scale_widens_a_units_sight_by_its_stats() {
     let range = |game: &Match, id| game.part::<Sight>(id).range();
     assert_eq!(range(&game, wide), Num::int(3));
     assert_eq!(range(&game, narrow), Num::int(2));
+    // Its watch scales alike (04-capabilities/vision.md, A unit watches to its own range).
+    let watch = |game: &Match, id| game.part::<Watch>(id).range();
+    assert_eq!(
+        [wide, narrow].map(|id| watch(&game, id)),
+        [3, 2].map(Num::int)
+    );
     let team = |index| TeamSet::of(Team::new(index));
     assert_eq!(Vision::seen_by(&game, seen), team(1).with(Team::new(0)));
     assert_eq!(Vision::seen_by(&game, unseen), team(1));
@@ -203,6 +211,107 @@ fn a_sight_scale_widens_a_units_sight_by_its_stats() {
         sights.get(scaled).map(|sight| sight.range()),
         Some(Num::ONE)
     );
+}
+
+#[test]
+fn a_call_gives_a_unit_its_own_sight_which_its_stats_scale() {
+    // The scaled seer of 1 m, of `sight_scale` 2, given 2 m sees 2 × 3 = 6 m; the seer of 2 m,
+    // of no scale, given 1 m sees 1 m; a unit of no sight at (−9, 9) given 3 m sees 3 m, and
+    // team 1's unit at (−5, 9), whose cell's center lies √(4.5² + 0.5²) ≈ 4.53 m off it and
+    // √(4.5² + 9.5²) ≈ 10.5 m off the wide seer, is seen by none but its own team until the
+    // unit of no sight is given 5 m. Its type's sight stays its own.
+    let mut game = vision_match();
+    let scale = Stat::Engine(EngineStat::SightScale);
+    let rules = BTreeMap::from([(scale, StatRule::default())]);
+    Stats::load_book(&mut game, StatBook::new(&rules, Num::MAX));
+    let scaled = Units::type_named(&game, &Vision::seer(Some(1))).unwrap();
+    Stats::give_type_stats(&mut game, scaled, &[Num::int(2)]);
+    let wide = Vision::spawn_seer(&mut game, 0, 0, Team::new(0), Some(1));
+    let narrow = Vision::spawn_seer(&mut game, 9, 9, Team::new(2), Some(2));
+    let blind = Vision::spawn_seer(&mut game, -9, 9, Team::new(2), None);
+    let seen = Vision::spawn_seer(&mut game, -5, 9, Team::new(1), None);
+    game.step();
+    assert_eq!(game.try_part::<Sight>(blind), None);
+    let give = |game: &mut Match, at, range: &str| {
+        let body = format!("ctx.set_sight(at, {range});");
+        assert_eq!(Vision::run(game, None, at, &body), Ok(()));
+    };
+    give(&mut game, wide, "2");
+    give(&mut game, narrow, "1");
+    give(&mut game, blind, "3");
+    game.step();
+    let range = |game: &Match, id| game.part::<Sight>(id).range();
+    assert_eq!(range(&game, wide), Num::int(6));
+    assert_eq!(range(&game, narrow), Num::ONE);
+    assert_eq!(range(&game, blind), Num::int(3));
+    assert_eq!(
+        *game.part::<OwnSight>(blind),
+        OwnSight(Sight::new(Num::int(3)).unwrap())
+    );
+    let team = |index| TeamSet::of(Team::new(index));
+    assert_eq!(Vision::seen_by(&game, seen), team(1));
+    give(&mut game, blind, "5");
+    game.step();
+    assert_eq!(Vision::seen_by(&game, seen), team(1).with(Team::new(2)));
+    // A restored match keeps each own sight.
+    let mut restored = vision_match();
+    Stats::load_book(&mut restored, StatBook::new(&rules, Num::MAX));
+    Release::restore_into(&game, &mut restored);
+    assert_eq!(range(&restored, wide), Num::int(6));
+    assert_eq!(range(&restored, blind), Num::int(5));
+    assert_eq!(
+        *restored.part::<OwnSight>(wide),
+        OwnSight(Sight::new(Num::int(2)).unwrap())
+    );
+    let sights = game.resource::<ById<UnitType, Sight>>();
+    assert_eq!(
+        sights.get(scaled).map(|sight| sight.range()),
+        Some(Num::ONE)
+    );
+    // A range below 0 is refused.
+    let refused = Vision::run(&mut game, None, wide, "ctx.set_sight(at, -1);");
+    assert!(refused.is_err(), "{refused:?}");
+}
+
+#[test]
+fn a_call_gives_a_unit_its_own_watch_which_its_stats_scale() {
+    // The scaled seer of 1 m, of `sight_scale` 2, given a watch of 2 m watches 2 × 3 = 6 m, its
+    // sight still 3 m; the blind unit, of no watch, given 4 m watches 4 m; a save keeps both, and
+    // a range below 0 is refused (04-capabilities/vision.md, A unit watches to its own range).
+    let mut game = vision_match();
+    let scale = Stat::Engine(EngineStat::SightScale);
+    let rules = BTreeMap::from([(scale, StatRule::default())]);
+    Stats::load_book(&mut game, StatBook::new(&rules, Num::MAX));
+    let scaled = Units::type_named(&game, &Vision::seer(Some(1))).unwrap();
+    Stats::give_type_stats(&mut game, scaled, &[Num::int(2)]);
+    let wide = Vision::spawn_seer(&mut game, 0, 0, Team::new(0), Some(1));
+    let blind = Vision::spawn_seer(&mut game, -9, 9, Team::new(2), None);
+    game.step();
+    assert_eq!(game.try_part::<Watch>(blind), None);
+    for (at, range) in [(wide, 2), (blind, 4)] {
+        let body = format!("ctx.set_watch(at, {range});");
+        assert_eq!(Vision::run(&mut game, None, at, &body), Ok(()));
+    }
+    game.step();
+    let watch = |game: &Match, id| game.part::<Watch>(id).range();
+    assert_eq!(
+        [wide, blind].map(|id| watch(&game, id)),
+        [6, 4].map(Num::int)
+    );
+    assert_eq!(game.part::<Sight>(wide).range(), Num::int(3));
+    assert_eq!(
+        *game.part::<OwnWatch>(wide),
+        OwnWatch(Watch::new(Num::int(2)).unwrap())
+    );
+    let mut restored = vision_match();
+    Stats::load_book(&mut restored, StatBook::new(&rules, Num::MAX));
+    Release::restore_into(&game, &mut restored);
+    assert_eq!(
+        [wide, blind].map(|id| watch(&restored, id)),
+        [6, 4].map(Num::int)
+    );
+    let refused = Vision::run(&mut game, None, wide, "ctx.set_watch(at, -1);");
+    assert!(refused.is_err(), "{refused:?}");
 }
 
 #[test]
@@ -987,13 +1096,30 @@ fn a_detector_shows_a_hidden_enemy_where_its_group_sees_and_it_detects() {
         id
     };
     let team = |index| TeamSet::of(Team::new(index));
+    // Whether team 0 may attack the sneak, as an enemy and by a forced aim, and team 2 as an
+    // enemy, and whether team 0 and its own team 1 may cast at it: never a team it hides from
+    // (04-capabilities/vision.md, A hiding unit is no target for those it hides from).
+    let targeted = |game: &mut Match| {
+        let mut state = SystemState::<Targets<'_, '_>>::new(game);
+        let targets = state.get(game).unwrap();
+        [
+            targets.enemy(Team::new(0), sneak).is_some(),
+            (targets.aimed(Team::new(0), AttackAim::Forced(sneak))).is_some(),
+            targets.enemy(Team::new(2), sneak).is_some(),
+            targets.target_for(Team::new(0), sneak).is_some(),
+            targets.target_for(Team::new(1), sneak).is_some(),
+        ]
+    };
+    assert_eq!(targeted(&mut game), [true; 5]);
     let short = place(&mut game, "short");
     game.step();
     assert!(hiding(&game, sneak));
     assert_eq!(Vision::seen_by(&game, sneak), team(1));
+    assert_eq!(targeted(&mut game), [false, false, false, false, true]);
     let long = place(&mut game, "long");
     game.step();
     assert_eq!(Vision::seen_by(&game, sneak), team(1).with(Team::new(0)));
+    assert_eq!(targeted(&mut game), [true, true, false, true, true]);
     for id in [short, long] {
         game.insert_parts(id, Dead);
     }

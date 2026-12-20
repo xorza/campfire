@@ -6,7 +6,7 @@ use campfire_codec::TomlValue;
 use campfire_common::{DeclaredName, PlayerSlot};
 use campfire_mode::InputData;
 use campfire_players::PlayersCall;
-use campfire_production::ProductionColumn;
+use campfire_production::{ProductionColumn, StartCost};
 use campfire_script::{
     ApiBuilder, ApiError, Checked, Ctx, DataNode, HookDecl, MemberDecl, PlayerHandle, RoleSet,
     ScriptList, ScriptMap, ScriptRole, ScriptText, ScriptValue, Unit,
@@ -130,7 +130,24 @@ impl BotApi {
             )
             .roles(RoleSet::of(&[ScriptRole::Bot, ScriptRole::Mode]))
             .capability(Capability::Orders),
-            |ctx: &mut Ctx, unit: Unit, action: ScriptText| Self::can_start(ctx, &unit, &action),
+            |ctx: &mut Ctx, unit: Unit, action: ScriptText| {
+                let cost = Self::start_cost(ctx, &unit, &action)?;
+                Ok(cost == Some(StartCost::Afforded))
+            },
+        )
+        .call(
+            MemberDecl::call(
+                "can_start_unpaid",
+                &[&["unit", "action"]],
+                "whether `unit` may start the action `action` as `can_start` finds it, whatever \
+                     its player's resources, as a computer side finds a factory for a team it \
+                     trains as its money comes",
+            )
+            .roles(RoleSet::of(&[ScriptRole::Bot, ScriptRole::Mode]))
+            .capability(Capability::Orders),
+            |ctx: &mut Ctx, unit: Unit, action: ScriptText| {
+                Ok(Self::start_cost(ctx, &unit, &action)?.is_some())
+            },
         )
         .call(
             MemberDecl::call(
@@ -199,9 +216,10 @@ impl BotApi {
         i64::try_from(ms).expect("a match's time in ms fits an i64")
     }
 
-    /// Whether `unit` may start the action named `action`: a bot's of one not its own, and the
-    /// mode's of a unit of a player it plays not, fail.
-    fn can_start(ctx: &Ctx, unit: &Unit, action: &ScriptText) -> Checked<bool> {
+    /// Whether `unit` may start the action named `action` whatever its cost, and what it costs:
+    /// a bot's of one not its own, and the mode's of a unit of a player it plays not, fail
+    /// (04-capabilities/production.md, A computer side's team waits for its money).
+    fn start_cost(ctx: &Ctx, unit: &Unit, action: &ScriptText) -> Checked<Option<StartCost>> {
         let names = ctx.view().names();
         if ctx.frame().role() == Some(ScriptRole::Mode) {
             let owner = unit.read(|row| row.owner)?;
@@ -219,8 +237,9 @@ impl BotApi {
         let call = frame
             .extension::<BotCall>()
             .expect("a bot's think runs in a frame of its call");
-        let mut startable = call.startable(unit.id);
-        Ok(startable.any(|held| ScriptText::from(names.name(held)) == *action))
+        let startable = call.startable(unit.id);
+        let named = startable.filter(|&(held, _)| ScriptText::from(names.name(held)) == *action);
+        Ok(named.map(|(_, cost)| cost).min())
     }
 
     /// Whether `unit` stood idle; a bot's of one not its own fails.

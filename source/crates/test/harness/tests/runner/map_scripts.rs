@@ -28,7 +28,7 @@ use campfire_units::{Body, Destination, Facing, PlayArea, PoolId, Units, UnitsWo
 use campfire_values::{
     Allegiance, NameId, PackageIndex, Relation, Relations, Team, UnitTags, UnitType,
 };
-use campfire_vision::{ExploredCells, RevealArea, Reveals};
+use campfire_vision::{ExploredCells, RevealArea, Reveals, Sight, Watch};
 
 #[test]
 fn a_map_of_players_runs_its_scripts_at_the_picked_level_and_ends_by_them() {
@@ -120,9 +120,11 @@ fn a_maps_scripts_make_merge_move_and_delete_their_teams_units() {
     // Make creates Lead, Enemy's dozer of Convoy, at Road_1, but no second Tank while Tank lives,
     // nor a unit of a type the package has none of; then Raiders, Tank's team, merges into Convoy.
     // A frame on, Go moves Convoy to Road_2, as one group, then sets Tank on the road from its
-    // waypoint nearest it, Road_1, 5 m off: Tank walks to Road_1, and Lead, at Road_1, keeps its
-    // offset from the pair's middle at (0, −12.5), so walks to 2.5 m short of Road_2
-    // (04-capabilities/navigation.md, Formation only away from the group). Two frames on, Halt
+    // waypoint nearest it, Road_1, 5 m off: Tank walks to Road_1, and Lead, at Road_1, of no body,
+    // keeps none of its offset from the pair's middle, as the rules package's `[group_offset]`
+    // holds it to 6 of its radii, so walks to Road_2 itself (04-capabilities/navigation.md,
+    // Formation only away from the group; 04-capabilities/navigation.md, A group's offset reaches a
+    // few of its unit's radii). Two frames on, Halt
     // stops Convoy, which stands from the next frame on; two frames later Gone deletes Convoy, Tank
     // and Lead, and Dead then sees Lead, made by a script, destroyed.
     let mut tree = PackageTree::of(TestMode::Skirmish);
@@ -189,10 +191,7 @@ fn a_maps_scripts_make_merge_move_and_delete_their_teams_units() {
             .map(|at| [at.x, at.z])
     };
     assert_eq!(goal(world, tank), Some([Num::ZERO, Num::int(-15)]));
-    assert_eq!(
-        goal(world, lead),
-        Some([Num::ZERO, Num::int(12) + Num::HALF])
-    );
+    assert_eq!(goal(world, lead), Some([Num::ZERO, Num::int(15)]));
     assert_eq!(
         field(world, "map_counters"),
         StateValue::IntList(vec![-1, 1, 0, 0])
@@ -830,7 +829,12 @@ teams = [
 #[test]
 fn a_maps_units_hold_what_their_params_and_its_scripts_flags_give_them() {
     // Tank, a dozer of 5 life, starts switched off, a target of plain clicks, at half its life and
-    // a level up; First, with no params, as its type makes it. A frame on, the map's script switches
+    // a level up; First, with no params but the 3 life its own most health adds, as its type makes
+    // it but of 8 life, and a quarter of that 8, 2, its share taken of the new most a tick on
+    // (campaign.md, A map's object holds its own most health), and a sight of 7 m and a watch of
+    // 4 m (campaign.md, A map's object sees by its own range), where Tank watches as far as its
+    // type sees, 6 m, its type naming no watch of its own (04-capabilities/vision.md, A unit
+    // watches to its own range). A frame on, the map's script switches
     // Tank on, makes it and First, its team, take no damage, and leaves a flag the mode gives
     // nothing for; one more, First is out of the selection and takes damage again. Each of these
     // frames kills First while it takes none, in vain; the next, it dies (campaign.md, A panel flag
@@ -864,22 +868,31 @@ fn a_maps_units_hold_what_their_params_and_its_scripts_flags_give_them() {
     let mut scripts = "counters = 3\nflags = 0\nnames = 2\nsounds = []\ngroups = []\nteams = [{ \
                        name = \"Raiders\", team = \"player_2\", player = 1, units = [0, 1] }]\n"
         .to_owned();
+    // Each script of a timer sleeps, as the import marks it: until its timer expires, or a script
+    // sets a timer.
+    let sleeping =
+        |script: String| script.replace("delay_frames = 0\n", "delay_frames = 0\nsleeps = true\n");
     scripts.push_str(&script(true, "{ kind = \"condition_true\" }", &timer(0)));
-    scripts.push_str(&script(true, &expired(0), &make.join(", ")));
-    scripts.push_str(&script(true, &expired(1), &later.join(", ")));
-    scripts.push_str(&script(true, &expired(2), &kill));
+    scripts.push_str(&sleeping(script(true, &expired(0), &make.join(", "))));
+    scripts.push_str(&sleeping(script(true, &expired(1), &later.join(", "))));
+    scripts.push_str(&sleeping(script(true, &expired(2), &kill)));
     let mut tree = PackageTree::of(TestMode::Skirmish);
     let map = "test/engine/modes/skirmish/map/field/map.toml";
     tree.edit(map, Edit::Set("victory", "\"scripts\""));
     let first = TANK
         .replace("Tank", "First")
-        .replace("[0, -10]", "[10, -10]");
+        .replace("[0, -10]", "[10, -10]")
+        + "params = { life_gain = \"3\", life = \"0.25\", sight = \"7\", watch = \"4\" }\n";
     for added in [MAP_PLAYERS, TANK, PARAMS, &first] {
         tree.edit(map, Edit::Append(added));
     }
     tree.edit(
         "test/engine/modes/skirmish/data/units.toml",
         Edit::Set("units.dozer.tracks", "[\"veterancy\"]"),
+    );
+    tree.edit(
+        "test/engine/modes/skirmish/data/units.toml",
+        Edit::Set("units.dozer.vision", "{ sight_range = \"6\" }"),
     );
     tree.edit(
         "test/engine/modes/skirmish/data/mode.toml",
@@ -913,7 +926,23 @@ fn a_maps_units_hold_what_their_params_and_its_scripts_flags_give_them() {
     assert_eq!(held(&fixed, tank), [true, true, false, false]);
     assert_eq!(held(&fixed, first), [false; 4]);
     assert_eq!(life(&fixed, tank), Some(Num::int(5) / Num::int(2)));
-    assert_eq!(life(&fixed, first), Some(Num::int(5)));
+    assert_eq!(life(&fixed, first), Some(Num::int(2)));
+    let sight = |fixed: &FixedMatch, unit| {
+        fixed
+            .game()
+            .try_part::<Sight>(unit)
+            .map(|sight| sight.range())
+    };
+    assert_eq!(sight(&fixed, first), Some(Num::int(7)));
+    let watch = |fixed: &FixedMatch, unit| {
+        fixed
+            .game()
+            .try_part::<Watch>(unit)
+            .map(|watch| watch.range())
+    };
+    assert_eq!(watch(&fixed, first), Some(Num::int(4)));
+    assert_eq!(sight(&fixed, tank), Some(Num::int(6)));
+    assert_eq!(watch(&fixed, tank), Some(Num::int(6)));
     assert_eq!([tank, first].map(|unit| levels(&fixed, unit)), [[2], [1]]);
     fixed.step();
     assert_eq!(held(&fixed, tank), [false, true, true, false]);
@@ -921,7 +950,7 @@ fn a_maps_units_hold_what_their_params_and_its_scripts_flags_give_them() {
     fixed.step();
     assert_eq!(held(&fixed, tank), [false, true, true, false]);
     assert_eq!(held(&fixed, first), [false, false, false, true]);
-    assert_eq!(life(&fixed, first), Some(Num::int(5)));
+    assert_eq!(life(&fixed, first), Some(Num::int(2)));
     fixed.step();
     assert_eq!(life(&fixed, first), Some(Num::ZERO));
 }

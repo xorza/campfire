@@ -13,7 +13,7 @@ use crate::mode_guard_data::ModeGuardData;
 #[component(immutable)]
 pub struct GuardBook(pub(crate) Option<GuardRule>);
 
-/// How a guard runs: its inner and outer ranges as ratios of its unit's sight, the outer at
+/// How a guard runs: its inner and outer ranges as ratios of its unit's watch, the outer at
 /// least the inner, the ticks it chases a target out of the inner range, and its scans' periods
 /// at its point and on its way back, each at least a tick.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -26,12 +26,12 @@ pub(crate) struct GuardRule {
 }
 
 impl GuardRule {
-    /// How a guard of a unit of `sight` runs: its ranges the rule's ratios of its sight, each
+    /// How a guard of a unit of `watch` runs: its ranges the rule's ratios of its watch, each
     /// rounded down, and the rule's times.
-    pub(crate) fn run(self, sight: Num) -> GuardRun {
+    pub(crate) fn run(self, watch: Num) -> GuardRun {
         let of = |ratio: Num| {
-            let range = sight.saturating_mul(ratio, Rounding::Floor);
-            Distance::new(range).expect("a sight and a ratio of at least 0")
+            let range = watch.saturating_mul(ratio, Rounding::Floor);
+            Distance::new(range).expect("a watch and a ratio of at least 0")
         };
         GuardRun {
             inner: of(self.inner),
@@ -60,10 +60,10 @@ impl Book for GuardBook {
 }
 
 impl GuardBook {
-    /// The inner range of a guard of a unit of `sight`, its rule's ratio of it, which a client
+    /// The inner range of a guard of a unit of `watch`, its rule's ratio of it, which a client
     /// shows about the point a player aims a guard at; none for a mode of no guard.
-    pub fn inner_range(&self, sight: Num) -> Option<Distance> {
-        Some(self.0?.run(sight).inner)
+    pub fn inner_range(&self, watch: Num) -> Option<Distance> {
+        Some(self.0?.run(watch).inner)
     }
 
     /// The mode's `[guard]`; an error for a negative ratio, an outer one below the inner, or a
@@ -102,8 +102,8 @@ mod tests {
     use crate::guard_book::{GuardBook, GuardRule};
 
     #[test]
-    fn a_guard_s_inner_range_is_its_ratio_of_the_sight_rounded_down() {
-        // A ratio of 1.5 of a sight of 100 is 150; of a sight of one step past 3, 4.5 and a step
+    fn a_guard_s_inner_range_is_its_ratio_of_the_watch_rounded_down() {
+        // A ratio of 1.5 of a watch of 100 is 150; of a watch of one step past 3, 4.5 and a step
         // and a half, rounded down to 4.5 and a step. A mode of no guard gives none.
         let tick = Ticks::new(1);
         let book = GuardBook(Some(GuardRule {
@@ -113,10 +113,10 @@ mod tests {
             scan: tick,
             return_scan: tick,
         }));
-        let range = |sight| book.inner_range(sight).map(Distance::get);
+        let range = |watch| book.inner_range(watch).map(Distance::get);
         assert_eq!(range(Num::int(100)), Some(Num::int(150)));
-        let sight = Num::int(3) + Num::EPSILON;
-        assert_eq!(range(sight), Some(Num::int(9) / 2 + Num::EPSILON));
+        let watch = Num::int(3) + Num::EPSILON;
+        assert_eq!(range(watch), Some(Num::int(9) / 2 + Num::EPSILON));
         assert_eq!(GuardBook(None).inner_range(Num::int(100)), None);
     }
 }

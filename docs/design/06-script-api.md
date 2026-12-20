@@ -39,6 +39,7 @@ The rules of the script API. Every name, with its roles, capability and status, 
 - **Data fields come from their types.** A data type's fields are what serde reads of it, and a table's keys are the sections its modules declare, so no list beside the schema can drift, as Godot's `ClassDB` lists properties from the code that binds them; a module that owns some fields of a type several modules read names them, and each must be a field of the type.
 - **A table is its reader's.** A data table is a title that the module which reads it gives its type, or, for the mode's file and a unit type, whose keys every module's sections are, the core, so the core lists no capability's table. Refused: an enum of every table in the core.
 - **The reference is generated,** and a test fails when the checked-in file differs.
+- **A binding serves one form.** Each binding of a name serves the form of its spec with as many arguments, so the reference types each form by the closures that serve it alone; the forms of one count take a binding each, in their order, which the registry checks, as `add_modifier` binds a time and then given params at three. Refused: the types of every binding joined at each place, under which a form read `duration_ms: ms or map`; a form named by each binding, which every name of one form a count would carry for nothing.
 
 ## Filters
 

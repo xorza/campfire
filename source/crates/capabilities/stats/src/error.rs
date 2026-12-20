@@ -19,6 +19,18 @@ pub enum ModifierProblem {
     /// An aura's radius or a shield is negative, as a value or at a rank of a param.
     #[error("an aura radius or a shield below zero")]
     Negative,
+    /// A param a call gives is also one of its own.
+    #[error("a param both its own and given by a call")]
+    GivenOwn,
+    /// A param a call gives is read by a time, a shield or an aura's radius, not a stat change.
+    #[error("a param given by a call read by other than a stat change")]
+    GivenNotStat,
+    /// A param a call gives that no stat change reads.
+    #[error("a param given by a call that no stat change reads")]
+    GivenUnread,
+    /// More params a call gives than a call holds.
+    #[error("more params given by a call than a call holds")]
+    GivenTooMany,
 }
 
 /// Why a modifier's spec does not build: a problem of its values, or a name the match does not
@@ -112,6 +124,12 @@ pub enum StatsRefusal {
     ParamScalingTime,
     /// A modifier's time that is, at a rank, negative or too large to count in ticks.
     ParamTime,
+    /// A param a modifier takes from its call that the call does not give.
+    GivenMissing,
+    /// A param a call gives that the modifier does not take from its call.
+    GivenUnread,
+    /// A param a call gives whose value is no number.
+    GivenNotNumber,
     /// A negative count of a modifier's stacks.
     NegativeStacks,
     /// A count of a modifier's stacks above its `max_stacks`, or past what an instance holds.
@@ -139,6 +157,9 @@ impl CapabilityRefusal for StatsRefusal {
             Self::ParamOverflow => "a param of the modifier is past what a number holds",
             Self::ParamScalingTime => "a time of the modifier reads a scaling param",
             Self::ParamTime => "a time of the modifier is negative or too large to count in ticks",
+            Self::GivenMissing => "a param the modifier takes from its call is not given",
+            Self::GivenUnread => "a param the call gives is not one the modifier takes",
+            Self::GivenNotNumber => "a param the call gives is not a number",
             Self::NegativeStacks => "a count of a modifier's stacks is negative",
             Self::StacksAboveMax => "a count of a modifier's stacks is above its limit",
             Self::NoPool => "unit has no such pool",
@@ -214,6 +235,9 @@ pub enum AppliedError {
     /// An aura radius or a shield is below zero, as its own param or one an action gives it.
     #[error(transparent)]
     Sign(#[from] ModifierProblem),
+    /// It reads params a call gives, and data applies it, which gives none.
+    #[error("a call gives its params, and data applies it")]
+    GivenByData,
     /// It is the passive of two owners of its package, unit types or actions, each by its
     /// `passive`, which would share its hold: of the place of the error and `first`.
     #[error("modifier {modifier} is also the passive of {first}")]

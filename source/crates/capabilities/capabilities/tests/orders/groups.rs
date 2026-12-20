@@ -5,7 +5,7 @@ use std::num::NonZeroI64;
 use campfire_math::Distance;
 use campfire_navigation::{FlightData, FlightRise};
 use campfire_sim::MatchRate;
-use campfire_units::{Surfaces, WalkPace};
+use campfire_units::{MapBook, PlayArea, Surfaces, WalkPace};
 use campfire_values::TypeScope;
 
 use super::*;
@@ -19,16 +19,24 @@ fn a_move_to_a_group_keeps_its_shape_away_from_its_box_and_shares_one_route_sear
     // (18.5, 8), (21.5, 12) and (19.5, 9); a move to (3, 4), inside the box, sends each to (3, 4)
     // itself. The others stay. Past the wall the three plan one search, where three orders of one
     // unit each plan three; (3, 4) each sees, so its route is the line, with no search
-    // (04-capabilities/navigation.md, A route in sight is a line).
+    // (04-capabilities/navigation.md, A route in sight is a line). In a play area that ends at
+    // x = 15 the move's point is (15, 10), and each offset from it is held to the area too:
+    // (13.5, 8), (15, 12) and (14.5, 9) (04-capabilities/navigation.md, A person's routes stay in
+    // the play area).
     let half = |x: i64, z: i64| Vec3::new(Num::HALF * x, Num::ZERO, Num::HALF * z);
     let away = [half(37, 16), half(43, 24), half(39, 18)];
-    for (goal, goals, one_each, searched) in [
-        ((20, 10), away, false, 1),
-        ((3, 4), [Vec3::from((3, 0, 4)); 3], false, 0),
-        ((20, 10), [Vec3::from((20, 0, 10)); 3], true, 3),
+    let held = [half(27, 16), half(30, 24), half(29, 18)];
+    for (goal, goals, one_each, searched, area_x) in [
+        ((20, 10), away, false, 1, 30),
+        ((3, 4), [Vec3::from((3, 0, 4)); 3], false, 0, 30),
+        ((20, 10), [Vec3::from((20, 0, 10)); 3], true, 3, 30),
+        ((20, 10), held, false, 1, 15),
     ] {
         let mut game = orders_match();
         let bounds = Bounds::new([Num::int(-30); 2], [Num::int(30); 2]).unwrap();
+        MapBook::amend(&mut game, |_, map| map.bounds = bounds);
+        let area = Bounds::new([Num::int(-30); 2], [Num::int(area_x), Num::int(30)]).unwrap();
+        PlayArea::set(&mut game, area);
         let walker = Walker {
             layer: Layer::FIRST,
             radius: Distance::new(Num::ZERO).unwrap(),
@@ -388,33 +396,56 @@ fn a_path_holds_64_points_past_its_move() {
 
 #[test]
 fn a_groups_waypoint_keeps_each_units_offset_inside_its_box_too() {
-    // Heroes at (0, 0) and (2, 0), the box's center (1, 0): a waypoint to (10, 0) starts each one's
-    // move to (9, 0) and (11, 0), and one to (1, 0), inside the box, appends (0, 0) and (2, 0),
-    // where a move would send both to (1, 0) (04-capabilities/control.md, A group's waypoint keeps
-    // each unit's offset).
-    let mut game = orders_match();
-    let hero = armed(&mut game, fighter_stats(), Some(meter()));
-    let units = [(0, 0, 0), (2, 0, 0)].map(|at| {
-        Spawn::of(hero, at)
-            .team(Team::new(0))
-            .owner(PlayerSlot::new(0))
-            .place(&mut game)
-    });
-    let waypoints = [
-        OrdersDirective::Waypoint { to: ground(10, 0) },
-        OrdersDirective::Waypoint { to: ground(1, 0) },
-    ];
-    game.step_with(&[(PlayerSlot::new(0), &orders_of(&units, &waypoints))]);
+    // Heroes of bodies 1/8 m round at (0, 0) and (2, 0), the box's center (1, 0): a waypoint to
+    // (10, 0) starts each one's move to (9, 0) and (11, 0), and one to (1, 0), inside the box,
+    // appends (0, 0) and (2, 0), where a move would send both to (1, 0) (04-capabilities/control.md,
+    // A group's waypoint keeps each unit's offset). With a `[group_offset]` of 6 radii, each
+    // offset of 1 m reaches 0.75 m: the waypoint and a move to (10, 0) alike send them to
+    // (9.25, 0) and (10.75, 0) (04-capabilities/navigation.md, A group's offset reaches a few of
+    // its unit's radii).
+    let order = |radii: Option<u8>, directives: &[OrdersDirective]| {
+        let mut game = orders_match();
+        if let Some(radii) = radii {
+            Orders::load_group_offset(&mut game, radii);
+        }
+        let hero = armed(&mut game, fighter_stats(), Some(meter()));
+        let body = BodyShape::circle(Num::ONE / 8).unwrap();
+        Units::give_type(&mut game, hero, BodyForm::new(body, Layer::FIRST));
+        let units = [(0, 0, 0), (2, 0, 0)].map(|at| {
+            Spawn::of(hero, at)
+                .team(Team::new(0))
+                .owner(PlayerSlot::new(0))
+                .place(&mut game)
+        });
+        game.step_with(&[(PlayerSlot::new(0), &orders_of(&units, directives))]);
+        let goals = units.map(|unit| game.part::<Destination>(unit).get());
+        let paths = units.map(|unit| game.part::<Waypoints>(unit).path().map(<[Vec3]>::to_vec));
+        (goals, paths)
+    };
+    let waypoint = OrdersDirective::Waypoint { to: ground(10, 0) };
+    let (goals, paths) = order(
+        None,
+        &[waypoint, OrdersDirective::Waypoint { to: ground(1, 0) }],
+    );
     assert_eq!(
-        units.map(|unit| game.part::<Destination>(unit).get()),
+        goals,
         [Some(Vec3::from((9, 0, 0))), Some(Vec3::from((11, 0, 0)))]
     );
     assert_eq!(
-        units.map(|unit| game.part::<Waypoints>(unit).path().map(<[Vec3]>::to_vec)),
+        paths,
         [
             Some(vec![Vec3::from((0, 0, 0))]),
             Some(vec![Vec3::from((2, 0, 0))])
         ]
+    );
+    let quarters = |quarters: i64| Some(Vec3::new(Num::ONE / 4 * quarters, Num::ZERO, Num::ZERO));
+    let cut = [quarters(37), quarters(43)];
+    assert_eq!(order(Some(6), &[waypoint]).0, cut);
+    let move_to = OrdersDirective::Move { to: ground(10, 0) };
+    assert_eq!(order(Some(6), &[move_to]).0, cut);
+    assert_eq!(
+        order(None, &[move_to]).0,
+        [Some(Vec3::from((9, 0, 0))), Some(Vec3::from((11, 0, 0)))]
     );
 }
 

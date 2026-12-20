@@ -7,6 +7,7 @@
 
 use std::sync::Arc;
 
+use bevy_ecs::bundle::{Bundle, NoBundleEffect};
 use bevy_ecs::schedule::{IntoScheduleConfigs, SystemSet};
 use bevy_ecs::world::World;
 use campfire_actions::{ActionSlots, ActionsSystems};
@@ -30,8 +31,8 @@ use campfire_script::{
 };
 use campfire_sim::{Breach, Capability, IdAllocator, SimSystems, SimTick};
 use campfire_units::{
-    AudienceAll, AudienceNone, AudienceOwner, AudienceTeam, BodyForm, MapBook, Owner, RegionBook,
-    ScriptBook, SpawnAt, Spawner, UnitEntity, UnitsSystems,
+    AudienceAll, AudienceNone, AudienceOwner, AudienceTeam, BodyForm, Dead, Life, MapBook, Owner,
+    RegionBook, ScriptBook, SpawnAt, SpawnBatch, Spawner, UnitEntity, UnitsSystems,
 };
 use campfire_values::{Allegiance, Relations, Scalar, UnitType};
 use campfire_vision::VisionSystems;
@@ -463,6 +464,25 @@ impl Module for Mode {
 }
 
 impl Mode {
+    /// Spawns the map's unit `at` in `batch` with `parts`, dead from the start when `dead` says so:
+    /// of no life, as a unit that died stands, though no death took it, so no record, no death
+    /// action and no way of a death (04-capabilities/00-overview.md, A placement may stand dead).
+    fn place(
+        batch: &mut SpawnBatch<'_>,
+        (at, dead): (SpawnAt, bool),
+        parts: impl Bundle<Effect: NoBundleEffect>,
+    ) {
+        if !dead {
+            batch.unit(at, parts);
+            return;
+        }
+        let entity = batch.unit(at, (parts, Dead));
+        if let Some(mut life) = batch.world().get_mut::<Life>(entity) {
+            let all = life.current();
+            life.take(all);
+        }
+    }
+
     /// Loads the mode of `setup` into a match whose capabilities, mode and books are installed and
     /// whose unit types, abilities and AI and the map's pathing grid are loaded, with what `inputs`
     /// takes from the books: its teams, and the units the mode spawns. Each player
@@ -636,14 +656,15 @@ impl Mode {
                     angle: placed.angle,
                     variation: placed.variation,
                 };
+                let dead = placed.dead;
                 match (placed.path, placed.rail) {
                     (_, Some(railcar)) => {
                         let engine = MapUnit::id_of(book.first, railcar.engine);
-                        batch.unit(at, railcar.parts(engine))
+                        Self::place(batch, (at, dead), railcar.parts(engine));
                     }
-                    (None, None) => batch.unit(at, ()),
+                    (None, None) => Self::place(batch, (at, dead), ()),
                     (Some(PlacedPath { path, from: None }), None) => {
-                        batch.unit(at, OnPath::new(path))
+                        Self::place(batch, (at, dead), OnPath::new(path));
                     }
                     (
                         Some(PlacedPath {
@@ -651,8 +672,8 @@ impl Mode {
                             from: Some(from),
                         }),
                         None,
-                    ) => batch.unit(at, WalkerOnPath::new(path, from, at.id)),
-                };
+                    ) => Self::place(batch, (at, dead), WalkerOnPath::new(path, from, at.id)),
+                }
             }
         });
         if book.schema.hooks.contains(Hook::of::<OnMatchStart>()) {

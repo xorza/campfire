@@ -8,6 +8,7 @@ use campfire_actions::{
 };
 use campfire_capabilities::BotFacts;
 use campfire_common::{PlayerSlot, Tick};
+use campfire_declarations::{ClientForm, ServerForm};
 use campfire_interaction::Using;
 use campfire_items::{Inventory, Shopping};
 use campfire_names::Filter;
@@ -16,7 +17,7 @@ use campfire_production::{BuildPlaces, Docking, GatherView, PlaceSearch, Repairi
 use campfire_sim::{EntityIndex, Position, StableId, Unpredicted};
 use campfire_units::{Commanded, Dead, GroundPoint, MapBook, PlayerUnits};
 use campfire_values::{Block, ItemId, Relations, TagSet, Team, UnitTags, UnitType};
-use campfire_vision::{ByHolding, ByVision, SeenTargets, TeamSight};
+use campfire_vision::{SeenTargets, TeamSight};
 
 use crate::loaded::ActionName;
 
@@ -40,7 +41,7 @@ pub struct BotView<'w, 's, S: TeamSight> {
     progresses: Query<'w, 's, &'static ActionProgress, Allow<Unpredicted>>,
     inventories: Query<'w, 's, &'static Inventory, Allow<Unpredicted>>,
     book: Res<'w, ActionBook>,
-    targets: Targets<'w, 's>,
+    targets: Targets<'w, 's, S>,
     gathers: Option<GatherView<'w, 's>>,
     using: Option<Using<'w, 's>>,
     shopping: Option<Shopping<'w, 's>>,
@@ -72,10 +73,10 @@ pub(crate) enum UnitRole {
 }
 
 /// A bot's view of a client's world: the units its client holds are those its team sees.
-pub type ClientBotView<'w, 's> = BotView<'w, 's, ByHolding>;
+pub type ClientBotView<'w, 's> = BotView<'w, 's, ClientForm>;
 
 /// A bot's view of a server's world: the units its team sees, by the match's vision.
-pub type ServerBotView<'w, 's> = BotView<'w, 's, ByVision>;
+pub type ServerBotView<'w, 's> = BotView<'w, 's, ServerForm>;
 
 /// What a `BotView` reads of each unit.
 type UnitRow = (
@@ -119,7 +120,8 @@ impl<S: TeamSight> BotView<'_, '_, S> {
     }
 
     /// Puts in `facts` what the units of the player of `player_slot` are in tick `now`: each train
-    /// and build each may start, as the order's own checks find them, by unit, rising, then by
+    /// and build each may start whatever its cost, with what it costs, as the order's own checks
+    /// find them, by unit, rising, then by
     /// slot; and each whose action has begun, with the action, by unit, rising.
     pub(crate) fn facts(
         &self,
@@ -154,13 +156,13 @@ impl<S: TeamSight> BotView<'_, '_, S> {
                 .indexed()
                 .filter_map(|(at, slot)| Some((at, slot.action?)));
             for (at, action) in held {
-                if self.starts.may_start(id, at, now) {
-                    starts.push((id, action));
+                if let Some(cost) = self.starts.may_start(id, at, now) {
+                    starts.push((id, action, cost));
                 }
             }
         }
         debug_assert!(
-            starts.is_sorted_by_key(|&(id, _)| id),
+            starts.is_sorted_by_key(|&(id, ..)| id),
             "the units of a bot's facts rise"
         );
         debug_assert!(

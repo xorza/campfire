@@ -598,6 +598,7 @@ impl Steering {
             crowd: None,
             twin: None,
             ignores,
+            area: None,
         };
         let outcome = planner.plan(walkable, at, goal, &mut self.short);
         budget.planned(outcome);

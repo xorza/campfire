@@ -11,6 +11,8 @@ use crate::error::OrdersRefusal;
 use crate::orders_effect::OrdersEffect;
 use crate::priority_effect::PriorityEffect;
 use crate::priority_set_id::PrioritySetId;
+use crate::stance_effect::StanceEffect;
+use crate::stance_id::StanceId;
 use crate::unit_order::UnitOrder;
 
 /// The script API of `orders`: the orders an AI gives the unit that thinks.
@@ -67,7 +69,22 @@ impl OrdersApi {
             &[&["slot", "target"]],
             "the unit that thinks casts the action in its slot `slot` at `target`, as a player's action order does",
         ))
-        .data::<AiData>(&[]);
+        .data::<AiData>(&[])
+        .call(
+            MemberDecl::mode_call(
+                "set_stance",
+                &[&["id", "stance"]],
+                "the unit of the stable id `id`, one inside a container or made in the call too, \
+                 holds back as the mode's `stance` says while it keeps the owner it has as the \
+                 call ends; nothing for an id of no unit",
+            ),
+            |ctx: &mut Ctx, id: i64, stance: StanceId| {
+                let Some(unit) = StableId::from_int(id) else {
+                    return Ok(());
+                };
+                ctx.queue(StanceEffect { unit, id: stance })
+            },
+        );
         Self::register_priorities(api);
     }
 

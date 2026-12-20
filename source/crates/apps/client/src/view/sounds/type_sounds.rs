@@ -36,6 +36,9 @@ pub(super) enum SoundTest {
     Moves { still: Duration, tags: TagSet },
     Turns,
     Tags(TagSet),
+    Hauls,
+    Departs { before: Duration },
+    PassesPoint,
 }
 
 /// How a unit's sound plays as it holds: held while it holds, of a sound that loops while held, or
@@ -104,6 +107,11 @@ impl TypeSounds {
                     },
                     SoundWhen::Turns => SoundTest::Turns,
                     SoundWhen::Tags { tags: named } => SoundTest::Tags(tags(named)),
+                    SoundWhen::Hauls => SoundTest::Hauls,
+                    SoundWhen::Departs { before_ms } => SoundTest::Departs {
+                        before: Duration::from_millis(u64::from(*before_ms)),
+                    },
+                    SoundWhen::PassesPoint => SoundTest::PassesPoint,
                 };
                 let play = match book.sound(sound).loops {
                     SoundLoops::Held => UnitPlay::Held,

@@ -84,10 +84,11 @@ mod tests {
 
     #[test]
     fn a_step_moves_the_speed_one_place_and_stops_at_its_ends() {
-        let [half, one, two, four] = PaceSpeed::ALL;
+        let [half, one, two, four, fastest] = PaceSpeed::ALL;
         assert_eq!(LocalKeysPlugin::stepped(one, 1), two);
         assert_eq!(LocalKeysPlugin::stepped(one, -1), half);
         assert_eq!(LocalKeysPlugin::stepped(half, -1), half);
-        assert_eq!(LocalKeysPlugin::stepped(four, 1), four);
+        assert_eq!(LocalKeysPlugin::stepped(four, 1), fastest);
+        assert_eq!(LocalKeysPlugin::stepped(fastest, 1), fastest);
     }
 }

@@ -2,25 +2,31 @@ use std::time::Duration;
 
 use bevy::ecs::hierarchy::ChildOf;
 use bevy::ecs::world::World;
+use campfire_interaction::Rider;
+use campfire_sim::IdAllocator;
 
 use super::*;
+use crate::selection::Selection;
 
 /// Two marks: of tag 3, over 1 s, stilling clips; of tag 5, over no time.
 fn marks() -> TagMarks {
-    TagMarks(vec![
-        ResolvedMark {
-            tag: Some(Tag::new(3)),
-            fade_seconds: 1.0,
-            blink_seconds: None,
-            stills: true,
-        },
-        ResolvedMark {
-            tag: Some(Tag::new(5)),
-            fade_seconds: 0.0,
-            blink_seconds: None,
-            stills: false,
-        },
-    ])
+    TagMarks {
+        marks: vec![
+            ResolvedMark {
+                tag: Some(Tag::new(3)),
+                fade_seconds: 1.0,
+                blink_seconds: None,
+                stills: true,
+            },
+            ResolvedMark {
+                tag: Some(Tag::new(5)),
+                fade_seconds: 0.0,
+                blink_seconds: None,
+                stills: false,
+            },
+        ],
+        flash: None,
+    }
 }
 
 #[test]
@@ -82,6 +88,41 @@ fn a_blinking_mark_comes_whole_each_span_and_fades_out_each_time() {
 }
 
 #[test]
+fn a_flash_comes_whole_and_fades_out_over_its_own_time_showing_over_every_mark() {
+    // The marks, and a flash of 0.5 s: each eighth of a second takes a quarter of it.
+    let flashing = TagMarks {
+        flash: Some(0.5),
+        ..marks()
+    };
+    let held = TagSet::from([Tag::new(3)]);
+    // A unit that holds the first mark's tag flashes: the flash, the third tint, shows whole at
+    // its last step, 29, over the mark, an eighth in.
+    let mut fades = [0.0, 0.0, 1.0];
+    let flash = |step| Some(Tint::Mark { mark: 2, step });
+    assert_eq!(flashing.step(&mut fades, held, 0.125), flash(29));
+    assert_eq!(fades, [0.125, 0.0, 0.75]);
+    // Three quarters left: 22.5 of 30 steps rounded up to 23, at 22; a half, 15, at 14; a
+    // quarter, 7.5 up to 8, at 7.
+    assert_eq!(flashing.step(&mut fades, held, 0.125), flash(22));
+    assert_eq!(flashing.step(&mut fades, held, 0.125), flash(14));
+    assert_eq!(flashing.step(&mut fades, held, 0.125), flash(7));
+    // Gone, the mark shows again, at 0.625 of its second: 18.75 steps up to 19, at 18.
+    assert_eq!(
+        flashing.step(&mut fades, held, 0.125),
+        Some(Tint::Mark { mark: 0, step: 18 })
+    );
+    assert_eq!(fades, [0.625, 0.0, 0.0]);
+    // A flash of no time shows its whole for the frame it comes in alone, of a unit of no tag.
+    let instant = TagMarks {
+        flash: Some(0.0),
+        ..marks()
+    };
+    let mut fades = [0.0, 0.0, 1.0];
+    assert_eq!(instant.step(&mut fades, TagSet::NONE, 0.125), flash(29));
+    assert_eq!(instant.step(&mut fades, TagSet::NONE, 0.125), None);
+}
+
+#[test]
 fn a_mark_stills_a_unit_of_its_tag_only_when_it_says_so() {
     let marks = marks();
     assert!(marks.stills(TagSet::from([Tag::new(3)])));
@@ -90,12 +131,15 @@ fn a_mark_stills_a_unit_of_its_tag_only_when_it_says_so() {
     assert!(marks.holds(TagSet::from([Tag::new(5)])));
     assert!(!marks.holds(TagSet::from([Tag::new(4)])));
     // A mark of a tag the match lacks marks nothing.
-    let lacked = TagMarks(vec![ResolvedMark {
-        tag: None,
-        fade_seconds: 1.0,
-        blink_seconds: None,
-        stills: true,
-    }]);
+    let lacked = TagMarks {
+        marks: vec![ResolvedMark {
+            tag: None,
+            fade_seconds: 1.0,
+            blink_seconds: None,
+            stills: true,
+        }],
+        flash: None,
+    };
     assert!(!lacked.stills(TagSet::from([Tag::new(3)])));
     assert_eq!(
         lacked.step(&mut [0.0], TagSet::from([Tag::new(3)]), 1.0),
@@ -118,6 +162,7 @@ fn a_frames_fade_lists_the_units_that_take_a_marked_tag_until_each_mark_faded_ou
     world.insert_resource(marks());
     world.init_resource::<FadingMarks>();
     world.init_resource::<Time<ViewClock>>();
+    world.init_resource::<EntityIndex>();
     // Three drawn units, each of one model.
     let units = [(); 3].map(|()| world.spawn(UnitTags::default()).id());
     let roots = units.map(|unit| world.spawn(DrawingOf(unit)).id());
@@ -167,4 +212,69 @@ fn a_frames_fade_lists_the_units_that_take_a_marked_tag_until_each_mark_faded_ou
     let late_root = world.spawn(DrawingOf(late)).id();
     let listed = (vec![roots[2], late_root], vec![0.75, 1.0, 0.0, 1.0]);
     assert_eq!(faded(&mut world, 0), listed);
+}
+
+#[test]
+fn a_unit_flashes_as_the_player_selects_it_with_its_riders_and_none_held_selected() {
+    let mut world = World::new();
+    world.insert_resource(TagMarks {
+        flash: Some(0.5),
+        ..marks()
+    });
+    world.init_resource::<FadingMarks>();
+    world.init_resource::<Time<ViewClock>>();
+    world.init_resource::<EntityIndex>();
+    world.init_resource::<Selection>();
+    world.init_resource::<MarkedUnits>();
+    // Three drawn units, each of one model: a container, its rider, and one apart.
+    let mut allocator = IdAllocator::default();
+    let ids = [(); 3].map(|()| allocator.allocate());
+    let units = ids.map(|id| world.spawn((id, UnitTags::default())).id());
+    let rider = Rider {
+        id: ids[1],
+        room: 1,
+        leaves: true,
+        point: None,
+    };
+    let riders = Riders::unchecked([rider], None);
+    world.entity_mut(units[0]).insert(riders);
+    let roots = units.map(|unit| world.spawn(DrawingOf(unit)).id());
+    let models = roots.map(|root| world.spawn((Paint::default(), ChildOf(root))).id());
+    let tints = |world: &World| models.map(|model| world.get::<Paint>(model).unwrap().tint);
+    let select = |world: &mut World, units: &[StableId], ms| {
+        world.resource_mut::<Selection>().pick(units, |_| None);
+        world.run_system_cached(MarkedUnits::mark_selected).unwrap();
+        faded(world, ms)
+    };
+    let mark = |mark, step| Some(Tint::Mark { mark, step });
+    // None selected: none flashes.
+    assert_eq!(select(&mut world, &[], 125), (vec![], vec![]));
+    // The container selected: it and its rider flash, an eighth of a second into the flash of
+    // half of one, a quarter gone; the unit apart does not.
+    let flashed = (
+        vec![roots[0], roots[1]],
+        vec![0.0, 0.0, 0.75, 0.0, 0.0, 0.75],
+    );
+    assert_eq!(select(&mut world, &[ids[0]], 125), flashed);
+    assert_eq!(tints(&world), [mark(2, 29), mark(2, 29), None]);
+    // The unit apart joins the selection holding the first mark's tag: it flashes over its mark
+    // as the two held selected fade on, flashed no more.
+    world.get_mut::<UnitTags>(units[2]).unwrap().tags = TagSet::from([Tag::new(3)]);
+    let both = [ids[0], ids[2]];
+    let joined = select(&mut world, &both, 125);
+    assert_eq!(joined.0, [roots[0], roots[1], roots[2]]);
+    assert_eq!(tints(&world), [mark(2, 22), mark(2, 22), mark(2, 29)]);
+    // Two more eighths show the first two flashes at a half and a quarter, the last of them; a
+    // third finds them gone, and takes their roots off, as they hold no marked tag, while the
+    // third flash shows at its quarter.
+    select(&mut world, &both, 125);
+    select(&mut world, &both, 125);
+    assert_eq!(tints(&world), [mark(2, 7), mark(2, 7), mark(2, 14)]);
+    assert_eq!(select(&mut world, &both, 125).0, [roots[2]]);
+    assert_eq!(tints(&world), [None, None, mark(2, 7)]);
+    // The rider alone selected: it flashes again, as it was not selected before; the third's
+    // flash gone, its mark shows, five eighths into its second: 18.75 steps up to 19, at 18.
+    let alone = select(&mut world, &[ids[1]], 125);
+    assert_eq!(alone.0, [roots[2], roots[1]]);
+    assert_eq!(tints(&world), [None, mark(2, 29), mark(0, 18)]);
 }

@@ -33,7 +33,7 @@ use campfire_net_connection::Connect;
 use campfire_protocol::internals::TestKey;
 use campfire_protocol::{Entropy, Outcome, PlayerSlotPlan, SessionLog};
 use campfire_runner::{Replay, SessionWorld, TermsError};
-use campfire_sim::{MatchRate, SimTick, SimWorld};
+use campfire_sim::{SimTick, SimWorld};
 use campfire_store::internals::TestDir;
 use campfire_test_packages::{Edit, PackageTree, TestMode};
 use campfire_values::TeamSet;
@@ -118,13 +118,7 @@ fn a_client_plays_a_local_server_which_publishes_the_log_as_it_drops() {
         bot: None,
     };
     assert_eq!(at_20.check(), Err(TermsError::TickRate(elsewhere.tick_hz)));
-    client.add_plugins((
-        setup,
-        LocalPacePlugin {
-            pace,
-            tick_rate: MatchRate::new(server.pin().tick_hz).rate(),
-        },
-    ));
+    client.add_plugins((setup, LocalPacePlugin { pace }));
     client.finish();
     client.cleanup();
     let entity = SimClientPlugin::spawn(client.world_mut());
@@ -313,7 +307,6 @@ fn a_client_plays_a_local_server_which_publishes_the_log_as_it_drops() {
     });
     watcher.add_plugins(LocalPacePlugin {
         pace: Arc::clone(&pace),
-        tick_rate: MatchRate::new(server.pin().tick_hz).rate(),
     });
     watcher.finish();
     watcher.cleanup();

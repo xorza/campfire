@@ -195,6 +195,10 @@ pub enum ImportLoss {
     /// mode's one, which is the first playable template's, so its players place the mode's
     /// (04-capabilities/control.md, What beacons leave out, planned).
     Beacon { template: String, beacon: String },
+    /// The flash of a selected object in its house's color, `SelectionFlashHouseColor`, which
+    /// the import draws in the color its unit wears, short of the game's saturation, as a tint
+    /// adds a share of a color and no offset (02-engine-core.md, A selection flashes its units).
+    HouseFlash,
 }
 
 /// What the loss is, then the part of the install it is of, and why.
@@ -372,6 +376,10 @@ impl Display for ImportLoss {
                 f,
                 "a faction's beacon is not the mode's, and its players place the mode's: \
                  {template}, {beacon}"
+            ),
+            Self::HouseFlash => f.write_str(
+                "a selection flashes in the color its unit wears, unsaturated, not its house's \
+                 saturated color",
             ),
         }
     }

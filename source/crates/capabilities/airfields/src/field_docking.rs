@@ -6,7 +6,7 @@ use campfire_players::OnMatch;
 use campfire_production::{HeldPlaces, MadeAt, Sold};
 use campfire_sim::{EntityIndex, StableId, Unpredicted};
 use campfire_units::{Dead, Life, Unfinished};
-use campfire_values::{Relations, TagSet, Team, UnitTags, UnitType};
+use campfire_values::{Relation, Relations, TagSet, Team, UnitTags, UnitType};
 
 use crate::airfield_spec::AirfieldSpec;
 use crate::field_dock::FieldDock;
@@ -52,8 +52,8 @@ impl FieldDocking<'_, '_> {
     /// Whether the living flier of `docker` may dock at `field` to heal: a hurt one whose tags and
     /// team the airfield's `docks` selects, by how the airfield's team regards the flier's, of a
     /// living airfield built and unsold, as Zero Hour's `canGetRepairedAt` takes a hurt aircraft
-    /// above the ground at an allied airfield; a jet in the air, of the airfield's team, at its
-    /// own airfield or one with a free place it takes, as `JetAIUpdate::doLandingCommand` reserves
+    /// above the ground at an allied airfield; a jet in the air, of a team that regards the
+    /// airfield's as friendly, at its own airfield or one with a free place it takes, as `JetAIUpdate::doLandingCommand` reserves
     /// one (04-capabilities/airfields.md, A hurt aircraft lands at its airfield to heal).
     pub fn aim(&self, docker: Entity, field: StableId) -> bool {
         let Ok((&team, tags, life, sortie, made)) = self.dockers.get(docker) else {
@@ -78,7 +78,8 @@ impl FieldDocking<'_, '_> {
         sortie.is_none_or(|sortie| {
             let own = made.is_some_and(|made| made.producer == field);
             let free = held.and_then(HeldPlaces::free).is_some();
-            sortie.flies() && held_by == team && (own || free)
+            let allied = self.relations.get().between(team, held_by) == Relation::Friendly;
+            sortie.flies() && allied && (own || free)
         })
     }
 }

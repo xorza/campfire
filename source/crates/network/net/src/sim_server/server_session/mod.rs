@@ -288,10 +288,8 @@ fn take_terms(world: &mut World, terms: &SessionTerms) {
     let session = MatchRate::new(terms.tick_hz).rate();
     let rate = world.resource::<TimelineRate>().0;
     assert!(
-        PaceSpeed::ALL
-            .iter()
-            .any(|speed| speed.rate(session) == rate),
-        "the server ticks at the session's rate at a speed, not at {rate:?}"
+        rate <= PaceSpeed::Fastest.rate(session),
+        "the server ticks at the session's rate at most at the fastest speed, not at {rate:?}"
     );
     world
         .resource_mut::<Time<Virtual>>()

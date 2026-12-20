@@ -339,8 +339,8 @@ pub enum ModeRefusal {
     TooManySlots,
     /// A value the choice does not offer.
     UnknownChoiceValue,
-    /// Who came into or left a marker that is not watched, or asked in a call of no script of the
-    /// mode.
+    /// Who stands in, came into or left a marker that is not watched, or asked in a call of no
+    /// script of the mode.
     Unwatched,
 }
 
@@ -401,7 +401,7 @@ impl CapabilityRefusal for ModeRefusal {
             Self::TooManySlots => "a unit holds at most 256 slots",
             Self::UnknownChoiceValue => "value is not one the choice offers",
             Self::Unwatched => {
-                "only a script of the mode asks who came or left, of a watched marker"
+                "only a script of the mode asks who stands, came or left, of a watched marker"
             }
         }
     }

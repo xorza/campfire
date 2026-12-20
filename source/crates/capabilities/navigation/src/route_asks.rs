@@ -6,7 +6,7 @@ use bevy_ecs::system::Query;
 use campfire_common::Tick;
 use campfire_math::{Num, Vec3};
 use campfire_sim::{Position, StableId};
-use campfire_units::{Body, Dead, Layer, Leaving};
+use campfire_units::{Body, Dead, Layer, Leaving, Owner};
 use campfire_values::Team;
 
 use crate::body_index::BodyIndex;
@@ -19,6 +19,7 @@ use crate::planned_legs::PlannedLegs;
 use crate::progress::Progress;
 use crate::route::{RouteFound, RouteMut};
 use crate::route_budget::RouteBudget;
+use crate::route_planner::held_area::HeldArea;
 use crate::route_planner::{RoutePlanner, Walkable};
 use crate::segment::Segment;
 use crate::trampler::Trampler;
@@ -34,6 +35,7 @@ pub(crate) type Asking = (
         Option<&'static Body>,
         Has<Trampler>,
         Option<&'static Footing>,
+        Option<&'static Owner>,
     ),
     Option<&'static Team>,
     &'static Progress,
@@ -79,8 +81,9 @@ struct Waiting {
 }
 
 /// A walker a plan answers: its unit, where it stands, its kind of walker, its team and what
-/// its route walls, which the crowd's price reads, its own goal, and the unit it passes through, if
-/// any, the one its walk goes into or the container that let it out, which the price leaves out.
+/// its route walls, which the crowd's price reads, its own goal, the unit it passes through, if
+/// any, the one its walk goes into or the container that let it out, which the price leaves out,
+/// and the area its routes are held to, if any.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct PlanWalker {
     pub id: StableId,
@@ -91,6 +94,7 @@ pub(crate) struct PlanWalker {
     pub(crate) walls: CrowdWalls,
     pub(crate) goal: Vec3,
     pub(crate) ignores: Option<StableId>,
+    pub(crate) area: Option<HeldArea>,
 }
 
 /// The route a party plans once for the members of one layer, for the walker it was searched for;
@@ -126,7 +130,11 @@ impl<'a> RouteSearch<'a> {
     /// it passes through, whose cells it puts in `excused` (04-capabilities/navigation.md, A walker
     /// passes through the unit it walks into; 04-capabilities/navigation.md, A container stands
     /// still for the riders it lets out).
-    fn walkable<'r>(&self, member: &PlanWalker, excused: &'r mut Vec<Range<usize>>) -> Walkable<'r>
+    fn walkable<'r>(
+        &self,
+        member: &'r PlanWalker,
+        excused: &'r mut Vec<Range<usize>>,
+    ) -> Walkable<'r>
     where
         'a: 'r,
     {
@@ -135,6 +143,7 @@ impl<'a> RouteSearch<'a> {
             team,
             walls,
             ignores,
+            ref area,
             ..
         } = *member;
         let crowd = self.crowd.and_then(|crowd| {
@@ -143,7 +152,8 @@ impl<'a> RouteSearch<'a> {
         });
         let walkable = Walkable::of(self.grid.clearance(walker), self.statics)
             .priced(crowd)
-            .ignoring(ignores);
+            .ignoring(ignores)
+            .held_to(area.as_ref());
         walkable.across(self.grid.twin(walker))
     }
 }

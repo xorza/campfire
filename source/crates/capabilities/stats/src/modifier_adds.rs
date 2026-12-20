@@ -14,6 +14,7 @@ use campfire_values::ModifierId;
 use crate::application::{Adding, ApplyAt};
 use crate::applier::Applier;
 use crate::carried_mut::CarriedMut;
+use crate::given_params::GivenParams;
 use crate::modifier_book::ModifierBook;
 use crate::modifier_dues::ModifierIndexes;
 use crate::modifier_params::ModifierParams;
@@ -21,13 +22,14 @@ use crate::modifiers::Modifiers;
 use crate::modifiers::modifier_clocks::ModifierClocks;
 
 /// A modifier an effect adds: `id` on `target`, from `applier`, for `duration` when a call names
-/// one.
+/// one, with the params a call gives.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ModifierAdd {
     pub(crate) target: StableId,
     pub(crate) id: ModifierId,
     pub(crate) applier: Applier,
     pub(crate) duration: Option<Ticks>,
+    pub(crate) given: GivenParams,
 }
 
 /// What an added modifier reads of the match and writes: the book, the params and the units
@@ -95,6 +97,7 @@ impl HeldModifierAdds {
             applier: add.applier,
             source: source.as_ref(),
             duration: add.duration,
+            given: add.given,
         };
         let dues = indexes.of(add.target, entity);
         CarriedMut::new(modifiers, clocks, dues).add(&book, at, adding);

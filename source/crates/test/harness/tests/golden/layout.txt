@@ -1,6 +1,6 @@
-data_version 220
+data_version 224
 abilities.scripted_casts 0b2cfc0e80c51bb9
-actions.player_bars 03bd87b5ec7fc232
+actions.player_bars e2716b0d68b65468
 actions.player_cooldowns e392c93f37f118db
 actions.progress f66afd43f948a444
 actions.public_timers 1f551d6f3e1b3b39
@@ -100,6 +100,7 @@ orders.next_scan a53661197d67a547
 orders.next_think fd16837f474306ba
 orders.priority_sets a74003dbde04fe91
 orders.resetting 38f27f78ec03c9db
+orders.stance 72e416650e9a0b78
 orders.target_priorities 26a9c9f9e3d6b1cf
 orders.wander_about 6bef41c0a92d3857
 orders.wanders 38f27f78ec03c9db
@@ -210,6 +211,9 @@ units.variation 2b6b61ddfe1958ed
 units.working_rider f02a058bf58a1b84
 vision.detect_range 7fc5a121f41aa355
 vision.explored_cells 4c28a214e2e8b49f
+vision.own_sight 3a12209b489b8031
+vision.own_watch e13c9343fd39f79f
 vision.reveals e66f255e44d143a7
 vision.sight 855db72791142132
 vision.stealth_clock 9ba3aeba9e1d40a1
+vision.watch 2c6b297e03d6f56c

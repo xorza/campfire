@@ -88,10 +88,13 @@ fn on_match_start(ctx) {
     start_map_scripts(ctx);
 }
 
-// Gives each unit the map places what its params say: the modifiers of its flags, its life, a share
-// of its most, and the levels it gains on a track (campaign.md, A placed unit's state is its
-// params).
+// Gives each unit the map places what its params say: the modifiers of its flags, the life its own
+// most health adds (campaign.md, A map's object holds its own most health), its own sight and
+// watch (campaign.md, A map's object sees by its own range), the levels it gains on a track, and, a tick
+// on, once its stats give its most, its life, a share of that most (campaign.md, A placed unit's
+// state is its params).
 fn start_map_units(ctx) {
+    let wounded = false;
     for placed in ctx.map.units {
         let params = placed.params;
         if params.is_empty() {
@@ -101,15 +104,51 @@ fn start_map_units(ctx) {
         for modifier in params.get("modifiers") ?? [] {
             ctx.add_modifier(unit, modifier);
         }
-        let life = params.get("life");
-        if life != () {
-            ctx.set_pool(unit, "life", unit.pool_max("life") * life);
+        let gain = params.get("life_gain");
+        if gain != () {
+            ctx.add_modifier(unit, "placed_life", #{ life_gain: gain });
+        }
+        let sight = params.get("sight");
+        if sight != () {
+            ctx.set_sight(unit, sight);
+        }
+        let watch = params.get("watch");
+        if watch != () {
+            ctx.set_watch(unit, watch);
+        }
+        if params.get("life") != () {
+            wounded = true;
         }
         let track = params.get("track");
         if track != () {
             ctx.add_levels(unit, track, params.get("levels"));
         }
+        let stance = params.get("stance");
+        if stance != () && takes_mood(unit.owner) {
+            ctx.set_stance(unit.id, stance);
+        }
     }
+    if wounded {
+        ctx.after("placed_lives", 0);
+    }
+}
+
+// Sets each placed unit of a `life` param that is still about to that share of its most, as
+// `ActiveBody::setInitialHealth` takes it of the most `setMaxHealth` set before.
+fn set_placed_lives(ctx) {
+    for placed in ctx.map.units {
+        let life = placed.params.get("life");
+        let unit = placed.unit;
+        if life != () && unit != () {
+            ctx.set_pool(unit, "life", unit.pool_max("life") * life);
+        }
+    }
+}
+
+// Whether the units of `player`, `()` for none, hold a mood: a computer's, as a person's units have
+// none (`AIUpdateInterface::getMoodMatrixValue`) (campaign.md, A unit's mood is a stance).
+fn takes_mood(player) {
+    player == () || !player.is_held || player.is_bot
 }
 
 // Gives each player of a map that declares its players the modifier of the map's difficulty, a
@@ -300,6 +339,7 @@ fn start_map_scripts(ctx) {
         active.push(scripts.at(at).get("active"));
         next.push(0);
     }
+    ctx.state.map_sleeping = [];
     let groups = data.get("groups");
     let on = [];
     for at in 0..groups.len() {
@@ -400,6 +440,8 @@ fn start_map_scripts(ctx) {
 fn on_timer(ctx, name, data) {
     if name == "map_scripts" {
         run_map_scripts(ctx);
+    } else if name == "placed_lives" {
+        set_placed_lives(ctx);
     }
 }
 
@@ -413,6 +455,7 @@ fn run_map_scripts(ctx) {
         frame: ctx.state.map_frame,
         active: ctx.state.map_active,
         next: ctx.state.map_next,
+        sleeping: ctx.state.map_sleeping,
         groups: ctx.state.map_groups,
         counters: ctx.state.map_counters,
         timers: ctx.state.map_timers,
@@ -479,8 +522,8 @@ fn run_map_scripts(ctx) {
     }
     let groups = data.get("groups");
     for at in 0..scripts.len() {
-        // Of the checks `run_map_script` makes, the one that ends most scripts, ahead of its call.
-        if !run.active[at] {
+        // Of the checks `run_map_script` makes, those that end most scripts, ahead of its call.
+        if !run.active[at] || run.frame < run.next[at] {
             continue;
         }
         let script = scripts.at(at);
@@ -509,6 +552,7 @@ fn run_map_scripts(ctx) {
     ctx.state.map_frame = run.frame + 1;
     ctx.state.map_active = run.active;
     ctx.state.map_next = run.next;
+    ctx.state.map_sleeping = run.sleeping;
     ctx.state.map_groups = run.groups;
     ctx.state.map_counters = run.counters;
     ctx.state.map_timers = run.timers;
@@ -542,12 +586,9 @@ fn run_map_scripts(ctx) {
     if data.get("ai") != () {
         learn_map_skills(ctx);
     }
-    // Its base each 2 s.
-    if run.frame % 60 == 0 {
-        let ai = data.get("ai");
-        if ai != () && ai.get("bases") != () {
-            run_map_bases(ctx, ai, run.frame);
-        }
+    let ai = data.get("ai");
+    if ai != () && ai.get("bases") != () {
+        run_map_bases(ctx, ai, run.frame);
     }
 }
 
@@ -639,9 +680,10 @@ fn start_map_ai(ctx, ai, teams) {
 // The memory of the build lists' `entries`, as `AIPlayer::newMap` leaves them: each entry's
 // building, the unit of its place standing at the start, else none; its builds left, -1 for no
 // end; the frame its building fell at, the frame it was ordered at and its builder, none; each
-// side's construction allowed. The mode plays each side of a list a bot holds, a mission's
-// computer side, whose bot has no start to play from (campaign.md, A side builds by its build
-// list).
+// side's construction allowed, and its base pass due and ready at frame 1, as its `AIPlayer`'s
+// `m_structureTimer` of 2 readies it and its `m_buildDelay` of 0 runs it then. The mode plays each
+// side of a list a bot holds, a mission's computer side, whose bot has no start to play from
+// (campaign.md, A side builds by its build list).
 fn start_map_bases(ctx, entries) {
     let memory = [];
     let played = [];
@@ -664,22 +706,82 @@ fn start_map_bases(ctx, entries) {
     let off = [];
     off.pad(ctx.players.len(), false);
     ctx.state.map_bases_off = off;
+    let next = [];
+    next.pad(ctx.players.len(), 1);
+    ctx.state.map_base_next = next;
+    ctx.state.map_base_ready = next;
 }
 
-// A pass of the bases of the map's sides the mode plays, of the build lists of `ai` at `frame`,
-// as each side's `AIPlayer` builds its base every 2 s (`doBaseBuilding`, `processBaseBuilding`)
-// (campaign.md, A side builds by its build list). Each entry of a list holds its building while its
-// player owns it, else one of its type or of its hole's within a build's reach of its point that
-// no entry holds, as an entry holds what it built and the GLA hole its building left; an entry
-// that held one and holds none waits the rebuild delay. Then, of each player that may build its
-// base, a site whose builder fell or stands idle is resumed by another (`aiResumeConstruction`),
-// and the first entry with builds left and no building is built by its nearest idle builder that
-// may build it, at the nearest place round its point where the build passes its placement, once a
-// pass, as `buildStructureWithDozer` takes `findDozer`'s; an entry ordered waits 30 s for its site.
+// Runs the base pass of the side of `owner`, one the mode plays, at the next frame of the map's
+// scripts it is ready at, as `AIPlayer::onStructureProduced` sets `m_buildDelay` to 0; and, as
+// `onUnitProduced` of a dozer sets `m_structureTimer` to 1 too, of `readies`, at the next frame,
+// ready then. Of a side whose base is barred, its frames left from the frame it is allowed again
+// (campaign.md, A side builds by its build list).
+fn map_base_soon(ctx, owner, readies) {
+    let next = ctx.state.map_base_next;
+    if owner == () || !owner.is_bot || owner.player_slot >= next.len() {
+        return;
+    }
+    let player = owner.player_slot;
+    let ready = ctx.state.map_base_ready;
+    let from = if ctx.state.map_bases_off[player] { 0 } else { ctx.state.map_frame };
+    if readies {
+        ready[player] = min(ready[player], from);
+        ctx.state.map_base_ready = ready;
+    }
+    next[player] = min(next[player], max(ready[player], from));
+    ctx.state.map_base_next = next;
+}
+
+// Bars `player`'s side from building its base or allows it again, by `barred`, of the frame's run
+// `this`, as `Player::setCanBuildBase`: its base pass and its readiness run only while it may, as
+// `AIPlayer::doBaseBuilding` counts them down, so each is kept as the frame it comes at while it
+// may, and as the frames it has left while not (campaign.md, A side builds by its build list).
+fn map_bases_paused(ctx, player, barred) {
+    let off = ctx.state.map_bases_off;
+    if player >= off.len() || off[player] == barred {
+        return;
+    }
+    off[player] = barred;
+    ctx.state.map_bases_off = off;
+    let next = ctx.state.map_base_next;
+    let ready = ctx.state.map_base_ready;
+    if barred {
+        next[player] = max(next[player] - this.frame, 0);
+        ready[player] = max(ready[player] - this.frame, 0);
+    } else {
+        next[player] = this.frame + next[player];
+        ready[player] = this.frame + ready[player];
+    }
+    ctx.state.map_base_next = next;
+    ctx.state.map_base_ready = ready;
+}
+
+// A pass of the bases of the map's sides the mode plays that may build theirs and whose pass is
+// due at `frame`, of the build lists of `ai`, as each side's `AIPlayer` builds its base
+// (`doBaseBuilding`, `processBaseBuilding`) (campaign.md, A side builds by its build list). Each
+// entry of a side's list holds its building while its player owns it, else one of its type or of
+// its hole's within a build's reach of its point that no entry holds, as an entry holds what it
+// built and the GLA hole its building left; an entry that held one and holds none waits the
+// rebuild delay. Then a site whose builder fell or stands idle is resumed by another
+// (`aiResumeConstruction`), and the first entry with builds left and no building is built by its
+// nearest idle builder that may build it, at the nearest place round its point where the build
+// passes its placement, once a pass, as `buildStructureWithDozer` takes `findDozer`'s; an entry
+// ordered waits 30 s for its site. A side that built is ready again, and due, after
+// `StructureSeconds`, cut by `StructuresWealthyRate` or `StructuresPoorRate` by its money, a frame at
+// least; any other, due 2 s on.
 fn run_map_bases(ctx, ai, frame) {
+    let off = ctx.state.map_bases_off;
+    let next = ctx.state.map_base_next;
+    let due = [];
+    for player in 0..next.len() {
+        due.push(!off[player] && frame >= next[player] && ctx.players[player].is_bot);
+    }
+    if !due.contains(true) {
+        return;
+    }
     let entries = ai.get("bases");
     let memory = ctx.state.map_bases;
-    let off = ctx.state.map_bases_off;
     let delay = ai.get("values").get("rebuild_delay_s") * 30;
     // The original wiggles a place within 10 cells of 10 (`buildStructureWithDozer`); an entry
     // takes a building within the corners of that grid.
@@ -690,7 +792,7 @@ fn run_map_bases(ctx, ai, frame) {
     let busy = #{};
     for at in 0..entries.len() {
         let builder = memory[at * 5 + 4];
-        if builder >= 0 {
+        if builder >= 0 && due[entries.at(at).get("player")] {
             let unit = ctx.unit(builder);
             if unit != () && unit.is_alive && !ctx.is_idle(unit) {
                 busy[`${builder}`] = true;
@@ -703,10 +805,10 @@ fn run_map_bases(ctx, ai, frame) {
     let needing = [];
     for at in 0..entries.len() {
         let player = entries.at(at).get("player");
-        let me = ctx.players[player];
-        if !me.is_bot {
+        if !due[player] {
             continue;
         }
+        let me = ctx.players[player];
         let key = `${player}`;
         if !(key in owned) {
             owned[key] = map_units_by_type(me.units);
@@ -761,7 +863,7 @@ fn run_map_bases(ctx, ai, frame) {
         let entry = entries.at(at);
         let player = entry.get("player");
         let key = `${player}`;
-        if !(key in owned) || off[player] {
+        if !(key in owned) {
             continue;
         }
         let mine = owned[key];
@@ -809,6 +911,28 @@ fn run_map_bases(ctx, ai, frame) {
         built[key] = true;
     }
     ctx.state.map_bases = memory;
+    let values = ai.get("values");
+    let ready = ctx.state.map_base_ready;
+    for player in 0..due.len() {
+        if !due[player] {
+            continue;
+        }
+        if `${player}` in built {
+            let frames = (values.get("structure_s") * 30).floor();
+            let money = ctx.players[player].resource("money");
+            if money < values.get("poor") {
+                frames = (frames / values.get("structures_poor_rate")).floor();
+            } else if money > values.get("wealthy") {
+                frames = (frames / values.get("structures_wealthy_rate")).floor();
+            }
+            ready[player] = frame + max(frames, 1);
+            next[player] = ready[player];
+        } else {
+            next[player] = frame + 60;
+        }
+    }
+    ctx.state.map_base_ready = ready;
+    ctx.state.map_base_next = next;
 }
 
 // `units` by their unit types.
@@ -851,10 +975,15 @@ fn map_base_builder(ctx, mine, action, point, busy) {
 // A unit a train made, `unit` of `producer`, which an order of a computer side's team may take, as
 // `AIPlayer::onUnitProduced` hands it out: kept for the next pass of the teams, while any is
 // queued, which runs while the queue holds a team, so none is kept past it; none of a producer
-// gone, as no order trains there any more. Its side's pass runs at the next frame.
+// gone, as no order trains there any more. Its side's pass runs at the next frame, and its base
+// pass too once a dozer comes out.
 fn on_unit_trained(ctx, unit, producer) {
+    map_own_made(ctx, unit);
     if producer == () {
         return;
+    }
+    if unit.has_tag("dozer") {
+        map_base_soon(ctx, producer.owner, true);
     }
     map_ai_soon(ctx, producer.owner);
     if ctx.state.map_ai_queue.is_empty() {
@@ -866,10 +995,39 @@ fn on_unit_trained(ctx, unit, producer) {
     ctx.state.map_ai_trained = trained;
 }
 
-// A building `unit` completed, whose side's pass runs at the next frame, as
-// `AIPlayer::onStructureProduced` cuts its delay.
+// A building `unit` completed, whose side's pass runs at the next frame, and its base pass at the
+// next it is ready at, as `AIPlayer::onStructureProduced` cuts both delays.
 fn on_site_complete(ctx, unit) {
+    map_own_made(ctx, unit);
+    map_base_soon(ctx, unit.owner, false);
     map_ai_soon(ctx, unit.owner);
+}
+
+// Gives `unit`, which its player made, its player's own team's set of target priorities and, of a
+// computer's, its mood, as the unit starts on that team (`Player::getDefaultTeam`) and
+// `Object::setTeam` takes its prototype's, before a team it joins later gives it its own: nothing
+// in a match of no map's teams, or of no own team of its player.
+fn map_own_made(ctx, unit) {
+    let players = ctx.state.map_team_players;
+    let owner = unit.owner;
+    if players.is_empty() || owner == () {
+        return;
+    }
+    let teams = ctx.map.data.get("teams");
+    for team in 0..teams.len() {
+        let entry = teams.at(team);
+        if entry.get("kept") != true || players[team] != owner.player_slot {
+            continue;
+        }
+        let sets = ctx.state.map_priority_sets;
+        if team < sets.len() && sets[team] > 0 {
+            ctx.give_target_priorities(unit.id, sets[team] - 1);
+        }
+        if takes_mood(owner) {
+            ctx.set_stance(unit.id, entry.get("stance") ?? "normal");
+        }
+        return;
+    }
 }
 
 // Runs the pass of the side of `owner`, one the mode plays, at the next frame of the map's scripts,
@@ -1277,8 +1435,7 @@ fn map_queue_units(ctx, map, player) {
             }
             if order.factory < 0 && order.done < order.need {
                 let factory = this.map_factory(ctx, map, player, unit_type, record.first);
-                if factory != () {
-                    map_send(ctx, [factory], #{ slot: #{ slot: `train_${unit_type}`, target: "none" } });
+                if factory != () && map_train(ctx, factory, unit_type) {
                     order.factory = factory.id;
                     order.given = this.frame;
                 }
@@ -1571,8 +1728,7 @@ fn map_reinforce(ctx, map, player, least) {
         this.map_order(ctx, [unit], "stop");
     } else {
         let factory = this.map_factory(ctx, map, player, unit_type, false);
-        if factory != () {
-            map_send(ctx, [factory], #{ slot: #{ slot: `train_${unit_type}`, target: "none" } });
+        if factory != () && map_train(ctx, factory, unit_type) {
             order.factory = factory.id;
             order.given = this.frame;
         }
@@ -1732,6 +1888,7 @@ fn map_take(ctx, team, instance, id) {
     this.ids.insert(this.starts[instance + 1], id);
     this.map_shift_starts(instance, 1);
     this.map_prioritize(ctx, team, [id]);
+    this.map_moods(ctx, team, [id]);
     this.others[`${id}`] = true;
     this.kept_changed = true;
     this.map_overrides(ctx);
@@ -1755,8 +1912,9 @@ fn map_gather(ctx, unit, anchor) {
 
 // The factory of `player`'s build list to train `unit_type`, of the frame's run `this`, as
 // `AIPlayer::findFactory` finds one: a building of the list its player owns, no site, that may
-// start the train, the first idle, else, when `busy_ok`, the last busy; `()` of none. One a team's
-// order trains at is busy.
+// start the train whatever its cost, as `isPossibleToMakeUnit` counts none, the first idle, else,
+// when `busy_ok`, the last busy; `()` of none. One a team's order trains at is busy
+// (04-capabilities/production.md, A computer side's team waits for its money).
 fn map_factory(ctx, map, player, unit_type, busy_ok) {
     let entries = map.data.get("ai").get("bases");
     let me = ctx.players[player];
@@ -1772,7 +1930,7 @@ fn map_factory(ctx, map, player, unit_type, busy_ok) {
         }
         let factory = ctx.unit(memory[at * 5]);
         if factory == () || !factory.is_alive || factory.owner != me
-            || factory.site_progress != () || !ctx.can_start(factory, action) {
+            || factory.site_progress != () || !ctx.can_start_unpaid(factory, action) {
             continue;
         }
         if factory.queue.is_empty() && !this.map_trains_at(factory.id) {
@@ -1783,6 +1941,18 @@ fn map_factory(ctx, map, player, unit_type, busy_ok) {
         }
     }
     busy
+}
+
+// Orders `factory` to train a unit of `unit_type` once its side affords it, as `startTraining`'s
+// `queueCreateUnit` queues one only then, so an order short of money tries again: whether it
+// ordered it.
+fn map_train(ctx, factory, unit_type) {
+    let action = `train_${unit_type}`;
+    if !ctx.can_start(factory, action) {
+        return false;
+    }
+    map_send(ctx, [factory], #{ slot: #{ slot: action, target: "none" } });
+    true
 }
 
 // Whether an order of a team being built trains at the factory of the id `id`, of the frame's run
@@ -1943,9 +2113,11 @@ fn run_map_script(ctx, map, scripts, at, depth, step) {
         this.conds.push(instance);
         this.nexts.push(if instance == () { () } else { instance + 1 });
     }
-    let sounds = map.data.get("sounds");
     loop {
         let holds = step != () || this.map_conditions_hold(ctx, map, script.get("conditions"));
+        if step == () && !holds && script.get("sleeps") == true {
+            this.map_sleep(at, script.get("conditions"));
+        }
         let actions = if holds { script.get("actions") } else { script.get("actions_false") };
         for place in 0..actions.len() {
             if step != () && place != step {
@@ -1999,32 +2171,39 @@ fn run_map_script(ctx, map, scripts, at, depth, step) {
                 // not (`adjustTimer`).
                 "add_to_msec_timer" => {
                     this.counters[params.at(1)] += params.at(0);
+                    this.map_wake();
                 }
                 // (`pauseTimer`)
                 "stop_timer" => {
                     this.timers[params.at(0)] = false;
+                    this.map_wake();
                 }
                 // A timer of time left counts down again (`restartTimer`).
                 "restart_timer" => {
                     let counter = params.at(0);
                     if this.counters[counter] > 0 {
                         this.timers[counter] = true;
+                        this.map_wake();
                     }
                 }
                 // (`setCounter`)
                 "set_counter" => {
                     this.counters[params.at(0)] = params.at(1);
+                    this.map_wake();
                 }
                 // (`addCounter`, `subCounter`)
                 "increment_counter" => {
                     this.counters[params.at(1)] += params.at(0);
+                    this.map_wake();
                 }
                 "decrement_counter" => {
                     this.counters[params.at(1)] -= params.at(0);
+                    this.map_wake();
                 }
                 // (`setFlag`)
                 "set_flag" => {
                     this.flags[params.at(0)] = params.at(1);
+                    this.map_wake();
                 }
                 // The script and the group of its name (`enableScript`, `disableScript`).
                 "enable_script" => {
@@ -2096,6 +2275,24 @@ fn run_map_script(ctx, map, scripts, at, depth, step) {
                 // (`groupIdle`, `aiIdle`)
                 "team_stop" | "named_stop" => {
                     this.map_order(ctx, this.map_takers(ctx, map, params.at(0)), "stop");
+                }
+                // A unit a mood may hold takes the mood's stance
+                // (`ScriptActions::updateNamedSetAttitude`, `updateTeamSetAttitude`).
+                "named_set_attitude" | "team_set_attitude" => {
+                    let stance = params.at(1).get("stance");
+                    for unit in this.map_takers(ctx, map, params.at(0)) {
+                        let made = this.fresh[`${unit.id}`];
+                        let player = if made == () {
+                            unit.owner
+                        } else if made.player == () {
+                            ()
+                        } else {
+                            ctx.players[made.player]
+                        };
+                        if takes_mood(player) {
+                            ctx.set_stance(unit.id, stance);
+                        }
+                    }
                 }
                 // Moved nowhere while it is held (`doNamedSetHeld`) (campaign.md, A hold is a modifier).
                 "named_set_held" => {
@@ -2603,7 +2800,7 @@ fn run_map_script(ctx, map, scripts, at, depth, step) {
                 // A sound the package made, heard by everyone as the original plays it to each
                 // local player (`doPlaySoundEffect`).
                 "play_sound_effect" => {
-                    let sound = sounds.at(params.at(0)).get("sound");
+                    let sound = map.data.get("sounds").at(params.at(0)).get("sound");
                     if sound != () {
                         ctx.play_sound(sound);
                     }
@@ -2611,7 +2808,7 @@ fn run_map_script(ctx, map, scripts, at, depth, step) {
                 // Its volume in place of its own, of each play to come and those playing
                 // (`doSoundOverrideVolume`).
                 "audio_override_volume_type" => {
-                    let sound = sounds.at(params.at(0)).get("sound");
+                    let sound = map.data.get("sounds").at(params.at(0)).get("sound");
                     if sound != () {
                         ctx.set_sound_volume(sound, params.at(1));
                     }
@@ -2619,7 +2816,7 @@ fn run_map_script(ctx, map, scripts, at, depth, step) {
                 // Its own volume again, of one sound or of each (`doSoundOverrideVolume`,
                 // `doSoundEnableType`).
                 "audio_restore_volume_type" | "sound_enable_type" => {
-                    let sound = sounds.at(params.at(0)).get("sound");
+                    let sound = map.data.get("sounds").at(params.at(0)).get("sound");
                     if sound != () {
                         ctx.reset_sound_volume(sound);
                     }
@@ -2627,14 +2824,14 @@ fn run_map_script(ctx, map, scripts, at, depth, step) {
                 "audio_restore_volume_all_type" | "sound_enable_all" => ctx.reset_sound_volumes(),
                 // A sound plays no more until it is enabled (`setAudioEventEnabled`).
                 "sound_disable_type" => {
-                    let sound = sounds.at(params.at(0)).get("sound");
+                    let sound = map.data.get("sounds").at(params.at(0)).get("sound");
                     if sound != () {
                         ctx.set_sound_volume(sound, num(0));
                     }
                 }
                 // (`removeAudioEvent`, `removeDisabledEvents`)
                 "sound_remove_type" => {
-                    let sound = sounds.at(params.at(0)).get("sound");
+                    let sound = map.data.get("sounds").at(params.at(0)).get("sound");
                     if sound != () {
                         ctx.stop_sound(sound);
                     }
@@ -2643,14 +2840,14 @@ fn run_map_script(ctx, map, scripts, at, depth, step) {
                 // A sound at a waypoint, or where a unit stands (`doPlaySoundEffectAt`,
                 // `doSoundPlayFromNamed`).
                 "play_sound_effect_at" => {
-                    let sound = sounds.at(params.at(0)).get("sound");
+                    let sound = map.data.get("sounds").at(params.at(0)).get("sound");
                     let at = this.map_waypoint(ctx, params.at(1));
                     if sound != () && at != () {
                         ctx.play_sound_at(sound, at);
                     }
                 }
                 "sound_play_named" => {
-                    let sound = sounds.at(params.at(0)).get("sound");
+                    let sound = map.data.get("sounds").at(params.at(0)).get("sound");
                     let at = this.map_holder_point(ctx, map, params.at(1));
                     if sound != () && at != () {
                         ctx.play_sound_at(sound, at);
@@ -2663,7 +2860,7 @@ fn run_map_script(ctx, map, scripts, at, depth, step) {
                 // A speech alone, or over the others, its subtitle shown for 8 seconds
                 // (`doSpeechPlay`, `SUBTITLE_DURATION`).
                 "speech_play" => {
-                    let speech = sounds.at(params.at(0));
+                    let speech = map.data.get("sounds").at(params.at(0));
                     let sound = speech.get("sound");
                     if sound != () {
                         if params.at(1) {
@@ -2717,20 +2914,30 @@ fn run_map_script(ctx, map, scripts, at, depth, step) {
                     }
                 }
                 // (`doSetMoney`, `doGiveMoney`, which takes as far as none)
-                // Whether the player's `AIPlayer` builds its base (`Player::setCanBuildBase`).
+                // Whether the player builds its base (`Player::setCanBuildBase`): its `AIPlayer`
+                // builds it, and its orders may build a structure (`Player::allowedToBuild`).
                 "player_enable_base_construction" | "player_disable_base_construction" => {
                     let at = params.at(0).get("player");
-                    let off = ctx.state.map_bases_off;
-                    if at != () && at < off.len() {
-                        off[at] = action.get("kind") == "player_disable_base_construction";
-                        ctx.state.map_bases_off = off;
+                    if at != () && at < ctx.players.len() {
+                        let barred = action.get("kind") == "player_disable_base_construction";
+                        this.map_bases_paused(ctx, at, barred);
+                        map_bar_making(ctx, ctx.players[at], "all:structure", barred);
                     }
                 }
+                // Whether the player builds its units (`Player::setCanBuildUnits`): its `AIPlayer`
+                // builds its teams, and its orders may train a unit that is no structure
+                // (`Player::allowedToBuild`), as its factories cancel each such train they queue
+                // but a dozer's (`ProductionUpdate::update`).
                 "player_enable_unit_construction" | "player_disable_unit_construction" => {
                     let at = params.at(0).get("player");
-                    if at != () {
+                    if at != () && at < ctx.players.len() {
                         let on = action.get("kind") == "player_enable_unit_construction";
                         this.map_ai_paused(ctx, at, on);
+                        let player = ctx.players[at];
+                        map_bar_making(ctx, player, "all:!structure", !on);
+                        if !on {
+                            ctx.cancel_trains(player, "all:!structure:!dozer");
+                        }
                     }
                 }
                 "build_team" => {
@@ -3144,7 +3351,7 @@ fn map_condition(ctx, map, condition) {
             }
         }
         // (`Team::someInsideSomeOutside`, `Team::allInside`)
-        "team_inside_area_partially" => this.map_team_stands(ctx, params).inside,
+        "team_inside_area_partially" => this.map_team_inside(ctx, params),
         "team_inside_area_entirely" => {
             let stands = this.map_team_stands(ctx, params);
             stands.inside && !stands.outside
@@ -3152,8 +3359,7 @@ fn map_condition(ctx, map, condition) {
         // None of it inside, of a team of no unit too, as it is neither partially nor entirely
         // inside; not while one made this frame stands nowhere yet (`evaluateTeamOutsideArea`).
         "team_outside_area_entirely" => {
-            let stands = this.map_team_stands(ctx, params);
-            !stands.inside && !stands.fresh
+            !this.map_team_inside(ctx, params) && !this.map_team_fresh(ctx, params.at(0))
         }
         // (`Team::didPartialEnter`, `Team::didAllEnter`, `Team::didPartialExit`)
         "team_entered_area_partially" => this.map_team_moved(ctx, params).entered,
@@ -3456,50 +3662,86 @@ fn map_stands(ctx, map, params) {
 
 // The ids of the units of the team `params` names first whose surfaces it names third, of the
 // frame's run `this`, as `locoSetMatches` takes them: 1 those on the ground, those inside a
-// container among them, 2 those that fly, 3 both; none dead, inert or made this frame, whose
-// `fresh` then holds.
+// container among them, 2 those that fly, 3 both; none dead, inert or made this frame.
 fn map_team_movers(ctx, params) {
-    let movers = #{ ids: [], fresh: false };
+    let movers = [];
     let instance = this.map_instance(ctx, params.at(0));
     if instance == () {
         return movers;
     }
-    let surfaces = params.at(2);
     for at in this.starts[instance]..this.starts[instance + 1] {
         let id = this.ids[at];
-        if this.map_fresh(id) {
-            movers.fresh = true;
-            continue;
-        }
-        let unit = ctx.unit(id);
-        let surface = 1;
-        if unit != () {
-            if !unit.is_alive || unit.has_tag("inert") {
-                continue;
-            }
-            if unit.has_tag("aircraft") {
-                surface = 2;
-            }
-        }
-        if (surfaces & surface) != 0 {
-            movers.ids.push(id);
+        if !this.map_fresh(id) && map_mover(ctx, id, params.at(2)) {
+            movers.push(id);
         }
     }
     movers
 }
 
+// Whether the unit of the id `id`, made before this frame, is of `surfaces`, as
+// `map_team_movers` takes it: in the world, living, not inert, on the ground or flying by its tag;
+// else on the ground.
+fn map_mover(ctx, id, surfaces) {
+    let unit = ctx.unit(id);
+    let surface = 1;
+    if unit != () {
+        if !unit.is_alive || unit.has_tag("inert") {
+            return false;
+        }
+        if unit.has_tag("aircraft") {
+            surface = 2;
+        }
+    }
+    (surfaces & surface) != 0
+}
+
+// Whether a unit of the team `params` names stands in the area it names, of the frame's run
+// `this`, as `map_team_stands` finds one inside: each asked of the area, as the engine found them
+// (09-zero-hour.md, An area's units are the engine's to find).
+fn map_team_inside(ctx, params) {
+    let area = this.map_area(ctx, params.at(1));
+    if area == () {
+        return false;
+    }
+    let instance = this.map_instance(ctx, params.at(0));
+    if instance == () {
+        return false;
+    }
+    for at in this.starts[instance]..this.starts[instance + 1] {
+        let id = this.ids[at];
+        if area.has_unit(id) && map_mover(ctx, id, params.at(2)) {
+            return true;
+        }
+    }
+    false
+}
+
+// Whether a unit of the team `named` names was made this frame, of the frame's run `this`.
+fn map_team_fresh(ctx, named) {
+    if this.fresh.is_empty() {
+        return false;
+    }
+    let instance = this.map_instance(ctx, named);
+    if instance == () {
+        return false;
+    }
+    for at in this.starts[instance]..this.starts[instance + 1] {
+        if this.map_fresh(this.ids[at]) {
+            return true;
+        }
+    }
+    false
+}
+
 // How the units of the team `params` names stand to the area it names, of the frame's run `this`:
-// whether one stands `inside`, one `outside`, and one, made this frame, nowhere yet; none of a
-// name of no area.
+// whether one stands `inside` and one `outside`; none of a name of no area.
 fn map_team_stands(ctx, params) {
-    let stands = #{ inside: false, outside: false, fresh: false };
+    let stands = #{ inside: false, outside: false };
     let area = this.map_area(ctx, params.at(1));
     if area == () {
         return stands;
     }
-    let movers = this.map_team_movers(ctx, params);
-    stands.fresh = movers.fresh;
-    for id in movers.ids {
+    for id in this.map_team_movers(ctx, params) {
         let at = map_place(ctx, id);
         if at != () {
             if area.has_point(at) {
@@ -3520,7 +3762,7 @@ fn map_team_moved(ctx, params) {
     if area == () {
         return moved;
     }
-    for id in this.map_team_movers(ctx, params).ids {
+    for id in this.map_team_movers(ctx, params) {
         moved.entered = moved.entered || area.has_entered(id);
         moved.left = moved.left || area.has_left(id);
     }
@@ -3528,7 +3770,8 @@ fn map_team_moved(ctx, params) {
 }
 
 // The living units in the world of the player `side` names that stand in the area `named` names,
-// but the inert, of the frame's run `this`; `()` for a name of no player or no area.
+// but the inert, of the frame's run `this`, as the area finds them; `()` for a name of no player
+// or no area (09-zero-hour.md, An area's units are the engine's to find).
 fn map_player_inside(ctx, side, named) {
     let at = side.get("player");
     let area = this.map_area(ctx, named);
@@ -3536,8 +3779,8 @@ fn map_player_inside(ctx, side, named) {
         return ();
     }
     let units = [];
-    for unit in ctx.players[at].units {
-        if area.has_point(unit.position) && !unit.has_tag("inert") {
+    for unit in area.units_of(ctx.players[at]) {
+        if !unit.has_tag("inert") {
             units.push(unit);
         }
     }
@@ -3720,6 +3963,48 @@ fn map_party_regard(ctx, a, b) {
 fn set_map_timer(counter, frames) {
     this.counters[counter] = frames;
     this.timers[counter] = true;
+    this.map_wake();
+}
+
+// Puts the script at `at`, which the import marks as one that sleeps, whose `conditions` did not
+// hold, to sleep, of the frame's run `this`: its next evaluation waits for the frame where a
+// counting timer it reads expires or a counter it compares counts down, or for a script's write
+// of a flag, a counter or a timer, as its frames between evaluations are none (09-zero-hour.md,
+// A script of the scripts' state sleeps until that state turns).
+fn map_sleep(at, conditions) {
+    let wake = 1 << 62;
+    for any in 0..conditions.len() {
+        let all = conditions.at(any);
+        for each in 0..all.len() {
+            let condition = all.at(each);
+            let kind = condition.get("kind");
+            if kind != "flag" {
+                let counter = condition.get("params").at(0);
+                if this.timers[counter] && this.counters[counter] >= 0 {
+                    if kind == "counter" {
+                        wake = min(wake, this.frame + 1);
+                    } else if this.counters[counter] >= 1 {
+                        wake = min(wake, this.frame + this.counters[counter]);
+                    }
+                }
+            }
+        }
+    }
+    // A script is listed exactly while its next frame is past 0, as a wake is: one its timer's
+    // frame woke stays listed until a write wakes them all.
+    if this.next[at] == 0 {
+        this.sleeping.push(at);
+    }
+    this.next[at] = wake;
+}
+
+// Wakes each script asleep, of the frame's run `this`, as a script writes a flag, a counter or a
+// timer.
+fn map_wake() {
+    for at in this.sleeping {
+        this.next[at] = 0;
+    }
+    this.sleeping.clear();
 }
 
 // Sets the script and the group `places` names, of the frame's run `this`, active or not.
@@ -3731,6 +4016,15 @@ fn enable_map_script(places, active) {
     let group = places.get("group");
     if group != () {
         this.groups[group] = active;
+    }
+}
+
+// Bars `player` from making the units `filter` selects when `barred`, else allows it again.
+fn map_bar_making(ctx, player, filter, barred) {
+    if barred {
+        ctx.bar_making(player, filter);
+    } else {
+        ctx.allow_making(player, filter);
     }
 }
 
@@ -3927,7 +4221,7 @@ fn map_unhurt(unit) {
 
 // Whether the unit of the id `id` was made this frame, of the frame's run `this`.
 fn map_fresh(id) {
-    `${id}` in this.fresh
+    !this.fresh.is_empty() && `${id}` in this.fresh
 }
 
 // The unit of the id `id`, of the frame's run `this`, living or dead: one made this frame as its
@@ -4061,8 +4355,20 @@ fn map_own(ctx, team) {
     let instance = this.slots[team];
     let start = this.starts[instance];
     let len = this.starts[instance + 1] - start;
-    if this.ids.extract(start, len) != units {
+    let had = this.ids.extract(start, len);
+    if had != units {
         this.map_prioritize(ctx, team, units);
+        let held = #{};
+        for id in had {
+            held[`${id}`] = true;
+        }
+        let joined = [];
+        for id in units {
+            if !(`${id}` in held) {
+                joined.push(id);
+            }
+        }
+        this.map_moods(ctx, team, joined);
         this.ids.splice(start, len, units);
         this.map_shift_starts(instance, units.len() - len);
         this.kept_changed = true;
@@ -4486,9 +4792,11 @@ fn map_leave_instance(instance, kept) {
 
 // Puts the unit `made` holds, made this frame as `map_spawn` gives it, on the instance `instance`,
 // of the frame's run `this`, under the name `named` names unless `()`, with its team's set of target
-// priorities.
+// priorities and its team's mood.
 fn map_join(ctx, instance, made, named) {
-    this.map_prioritize(ctx, this.map_team_of(instance), [made.unit.id]);
+    let team = this.map_team_of(instance);
+    this.map_prioritize(ctx, team, [made.unit.id]);
+    this.map_moods(ctx, team, [made.unit.id]);
     this.ids.insert(this.starts[instance + 1], made.unit.id);
     this.map_shift_starts(instance, 1);
     if named != () {
@@ -4823,6 +5131,20 @@ fn map_prioritize(ctx, team, ids) {
     }
 }
 
+// Gives each unit of the ids `ids`, which join the map's team `team`, the stance of the team's mood,
+// of the frame's run `this`, as `Object::setTeam` sets its attitude to its prototype's: none for a
+// team of a person's, whose units hold no mood (campaign.md, A unit's mood is a stance).
+fn map_moods(ctx, team, ids) {
+    let player = this.map_team_player(ctx, team);
+    if ids.is_empty() || player != () && !takes_mood(ctx.players[player]) {
+        return;
+    }
+    let stance = (ctx.map.data.get("teams") ?? []).at(team).get("stance") ?? "normal";
+    for id in ids {
+        ctx.set_stance(id, stance);
+    }
+}
+
 // The units of the team `from` names join the team `into` names, of the frame's run `this`, and
 // its player, a unit of another player stopped, as `Object::onCapture` idles it, and the team
 // `into` names is set active: its first instance when `getTeamNamed` finds none, as `findTeam`
@@ -4856,6 +5178,7 @@ fn merge_map_teams(ctx, from, into) {
         this.ids.splice(this.starts[target + 1], 0, moved);
         this.map_shift_starts(target, len);
         this.map_prioritize(ctx, team, moved);
+        this.map_moods(ctx, team, moved);
     }
     this.map_activate(target);
 }

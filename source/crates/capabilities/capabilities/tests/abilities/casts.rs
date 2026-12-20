@@ -27,10 +27,12 @@ use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{Capability, Position, SimSystems, SimWorld};
 use campfire_stats::{Pools, StatRule, Stats};
 use campfire_units::internals::Spawn;
-use campfire_units::{Body, Dead, ForcedMove, Life, MoveStep, Owner, StatId, UnitTypeCore, Units};
+use campfire_units::{
+    Body, Dead, ForcedMove, Life, MoveStep, Owner, SeenBy, StatId, UnitTypeCore, Units,
+};
 use campfire_values::{
     ActionStart, Block, DamageKind, FilterData, Named, PackageIndex, PackagePath, Param, Rank,
-    Ranked, ResourceId, ScriptSource, Share, Stat, Team, TypeScope,
+    Ranked, ResourceId, ScriptSource, Share, Stat, TagProperties, Team, TeamSet, TypeScope,
 };
 
 use crate::abilities::{
@@ -947,6 +949,7 @@ fn a_cast_ends_alike_where_its_script_runs_and_where_it_is_predicted() {
         Dead,
         Poor,
         Orphaned,
+        Hidden,
     }
     let declared = [Capability::Stats, Capability::Combat, Capability::Abilities];
     let scripted = || Abilities::match_of(ScriptLimits::ROOMY, &declared);
@@ -988,6 +991,11 @@ fn a_cast_ends_alike_where_its_script_runs_and_where_it_is_predicted() {
             Row::Dead => Combat::queue_damage(&mut game, None, caster, Num::int(1000), "true"),
             Row::Poor => game.part_mut::<Pools>(caster).take(MANA, Num::int(95)),
             Row::Orphaned => Combat::queue_damage(&mut game, None, enemy, Num::int(1000), "true"),
+            Row::Hidden => {
+                let hides = TagProperties::default().with_hidden();
+                Units::hold_properties(&mut game, enemy, hides);
+                game.insert_parts(enemy, SeenBy::new(TeamSet::of(Team::new(1))));
+            }
         }
         game.run_until(10);
         let ready = Abilities::time(&game, caster).ready_at;
@@ -1010,9 +1018,12 @@ fn a_cast_ends_alike_where_its_script_runs_and_where_it_is_predicted() {
         (Row::Stunned, (ordered, Tick::ZERO)),
         // A death ends what is under way.
         (Row::Dead, (None, Tick::ZERO)),
-        // A cost past its pool, or a target that died, stops the cast unpaid.
+        // A cost past its pool, a target that died, or one that hides from the caster's team,
+        // stops the cast unpaid (04-capabilities/vision.md, A hiding unit is no target for those
+        // it hides from).
         (Row::Poor, (None, Tick::ZERO)),
         (Row::Orphaned, (None, Tick::ZERO)),
+        (Row::Hidden, (None, Tick::ZERO)),
     ] {
         assert_eq!(run(scripted(), row), ends, "{row:?}, scripted");
         assert_eq!(run(unscripted(), row), ends, "{row:?}, unscripted");

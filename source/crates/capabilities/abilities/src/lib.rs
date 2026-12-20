@@ -11,7 +11,9 @@ use campfire_actions::{
     Action, ActionBook, ActionTarget, ActionsSystems, CastSpends, OnChannelTick, OnResolve,
 };
 use campfire_common::EnumAll;
-use campfire_declarations::{Declarations, InstallCx, Module, ModuleSystems, SetPlace};
+use campfire_declarations::{
+    ClientForm, Declarations, InstallCx, Module, ModuleSystems, ServerForm, SetPlace,
+};
 use campfire_deliveries::Deliverers;
 use campfire_script::{ApiVersion, ScriptValue, Status, View};
 use campfire_sim::Capability;
@@ -104,11 +106,24 @@ impl Module for Abilities {
         let actions = cx.book::<ActionBook>();
         let channels = actions.is_some_and(|book| book.iter().any(Action::channels));
         let toggles = actions.is_some_and(|book| book.iter().any(Action::toggles));
-        cx.add(AbilitiesSystems::StartCasts, Casts::start_casts);
+        cx.by_role(
+            AbilitiesSystems::StartCasts,
+            Casts::start_casts::<ServerForm>,
+            Casts::start_casts::<ClientForm>,
+        );
         if channels {
-            cx.unscripted(
+            cx.unscripted_by_role(
                 AbilitiesSystems::Resolve,
-                (Casts::predict_casts, Channeling::predict_channels).chain(),
+                (
+                    Casts::predict_casts::<ServerForm>,
+                    Channeling::predict_channels,
+                )
+                    .chain(),
+                (
+                    Casts::predict_casts::<ClientForm>,
+                    Channeling::predict_channels,
+                )
+                    .chain(),
             );
             cx.scripted(
                 AbilitiesSystems::Resolve,
@@ -122,7 +137,11 @@ impl Module for Abilities {
                     .chain(),
             );
         } else {
-            cx.unscripted(AbilitiesSystems::Resolve, Casts::predict_casts);
+            cx.unscripted_by_role(
+                AbilitiesSystems::Resolve,
+                Casts::predict_casts::<ServerForm>,
+                Casts::predict_casts::<ClientForm>,
+            );
             cx.scripted(
                 AbilitiesSystems::Resolve,
                 (

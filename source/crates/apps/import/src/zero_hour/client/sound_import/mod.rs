@@ -17,6 +17,7 @@ use crate::zero_hour::error::NameSpace;
 use crate::zero_hour::error::ZeroHourError;
 use crate::zero_hour::format::ini::audio_ini::{AudioIni, AudioSettings, IniAudioEvent};
 use crate::zero_hour::format::ini::eva_ini::EvaIni;
+use crate::zero_hour::format::ini::object_ini::ini_railroad::IniRailroad;
 use crate::zero_hour::format::ini::object_ini::ini_unit_sounds::IniUnitSounds;
 use crate::zero_hour::format::ini::object_ini::ini_voices::IniVoices;
 use crate::zero_hour::format::ini::special_power_ini::Superweapon;
@@ -28,6 +29,7 @@ use crate::zero_hour::loss::loss_log::LossLog;
 use crate::zero_hour::loss::sound_drop_cause::SoundDropCause;
 use crate::zero_hour::map::map_scripts::script_cues::NamedMusic;
 use crate::zero_hour::rules::claimed_names::ClaimedNames;
+use crate::zero_hour::rules::game_time;
 
 /// The install's audio events as the effects file's sounds, each converted once as a weapon, an
 /// effect or a look first names it (02-engine-core.md, An event is the game's, as data;
@@ -56,14 +58,16 @@ pub(crate) struct SoundImport<'a, R, W> {
 }
 
 /// What a type's unit sounds convert of: its object's sounds; when its ambient sound holds; the
-/// tag its afterburners hold, none for a unit of none, whose afterburners' sound goes; and the
-/// lives of a damaged and a really damaged unit, as `LookFlags::damage_bands` gives them.
+/// tag its afterburners hold, none for a unit of none, whose afterburners' sound goes; the lives
+/// of a damaged and a really damaged unit, as `LookFlags::damage_bands` gives them; and its
+/// `RailroadBehavior`, of a railcar.
 #[derive(Debug)]
 pub(crate) struct UnitSoundSources<'a> {
     pub(crate) sounds: &'a IniUnitSounds,
     pub(crate) ambient: SoundWhen,
     pub(crate) burns: Option<DeclaredName>,
     pub(crate) bands: [LifeShare; 2],
+    pub(crate) railroad: Option<&'a IniRailroad>,
 }
 
 /// What an announcer converts of: EVA's messages; the music's choice, whose values the factions
@@ -181,8 +185,9 @@ where
     /// undamaged one's, while `of.ambient` holds, as `Drawable::startAmbientSound` falls back,
     /// and its rubble's while it is dead; its walk's by whether it is really damaged as the walk
     /// starts, its move's start or, of none, its loop, as `AIInternalMoveToState::startMoveSound`
-    /// picks; its turret's loop; and its afterburners', of a unit that burns them. A sound of
-    /// one file over each damage is of any life.
+    /// picks; its turret's loop; its afterburners', of a unit that burns them; and a railcar's
+    /// (02-engine-core.md, A railcar's sounds follow its run). A sound of one file over each
+    /// damage is of any life.
     pub(crate) fn unit_sounds(
         &mut self,
         of: UnitSoundSources<'_>,
@@ -193,6 +198,7 @@ where
             ambient,
             burns,
             bands: [damaged, really_damaged],
+            railroad,
         } = of;
         let mut converted = Vec::new();
         let [undamaged, ambient_damaged, ambient_really] =
@@ -221,7 +227,11 @@ where
                 burns.map(|tag| SoundWhen::Tags { tags: vec![tag] }),
             ),
         ];
-        for (name, when) in rest {
+        let rail = railroad.map_or_else(
+            || [(None, None), (None, None), (None, None)],
+            Self::rail_sounds,
+        );
+        for (name, when) in rest.into_iter().chain(rail) {
             let (Some(name), Some(when)) = (name, when) else {
                 continue;
             };
@@ -234,6 +244,30 @@ where
             }
         }
         Ok(converted)
+    }
+
+    /// The sounds of a railcar of `railroad`, each with when it holds: an engine's run while it
+    /// drives on, as `RailroadBehavior::update` holds its `RunningSound` from leaving a station until
+    /// it brakes or coasts; its whistle as a quarter of its wait at a stop is left, as it plays its
+    /// `WhistleSound` when its count of the wait's frames, down from their whole, reaches a quarter
+    /// of them; and any car's wheels as its front passes a point of its rail outside a tunnel. A
+    /// wait of no count of frames, of a type that converts to no railcar, whistles none.
+    fn rail_sounds(railroad: &IniRailroad) -> [(Option<&str>, Option<SoundWhen>); 3] {
+        let engine = railroad.locomotive;
+        let wait = game_time::frames_of_duration(railroad.wait_ms).ok();
+        let before_ms =
+            wait.and_then(|frames| u32::try_from(game_time::frames_ms(frames / 4)).ok());
+        [
+            (
+                railroad.running.as_deref().filter(|_| engine),
+                Some(SoundWhen::Hauls),
+            ),
+            (
+                railroad.whistle.as_deref().filter(|_| engine),
+                before_ms.map(|before_ms| SoundWhen::Departs { before_ms }),
+            ),
+            (railroad.clack.as_deref(), Some(SoundWhen::PassesPoint)),
+        ]
     }
 
     /// Pushes to `converted` the sounds of `bands`, lives that follow one another from the least,

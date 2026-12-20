@@ -23,14 +23,14 @@ use bevy::state::condition::in_state;
 use bevy::state::state::{NextState, OnExit};
 use bevy::transform::components::Transform;
 use campfire_capabilities::Order;
+use campfire_declarations::ClientForm;
 use campfire_math::{Num, Vec3 as SimVec3};
 use campfire_net::PendingOrders;
 use campfire_orders::OrdersDirective;
-use campfire_production::{BuildBook, Placement};
+use campfire_production::{BuildBook, Placement, Placer};
 use campfire_sim::{EntityIndex, Position, Unpredicted};
-use campfire_units::{BuildTarget, GroundPoint, UnitGrid};
+use campfire_units::{BuildTarget, GroundPoint, Owner, UnitGrid};
 use campfire_values::Team;
-use campfire_vision::ByHolding;
 
 use crate::input_map::{Act, InputMap};
 use crate::input_mode::InputMode;
@@ -260,23 +260,23 @@ impl BuildPreviewPlugin {
     /// the builder's team, against what the client holds.
     fn judge(
         index: Res<'_, EntityIndex>,
-        builders: Query<'_, '_, &Team, Allow<Unpredicted>>,
+        builders: Query<'_, '_, (&Team, Option<&Owner>), Allow<Unpredicted>>,
         builds: Res<'_, BuildBook>,
-        placement: Placement<'_, '_, ByHolding>,
+        placement: Placement<'_, '_, ClientForm>,
         mut ghost: Single<'_, '_, &mut Ghost>,
     ) {
         let placing = ghost.placing;
-        let team = index
+        let builder = index
             .get(placing.builder)
             .and_then(|builder| builders.get(builder).ok());
-        let (Some(at), Some(&team)) = (ghost.at, team) else {
+        let (Some(at), Some((&team, owner))) = (ghost.at, builder) else {
             return;
         };
         let spec = builds
             .of(placing.action)
             .expect("a build button's action is a build");
         let body = spec.form().at(placing.angle);
-        let fit = if placement.passes(team, at, body, spec) {
+        let fit = if placement.passes(Placer { team, owner }, at, body, spec) {
             Fit::Clear
         } else {
             Fit::Blocked

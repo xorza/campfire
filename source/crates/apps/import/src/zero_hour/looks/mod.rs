@@ -17,6 +17,7 @@ pub(crate) mod model_import;
 pub(crate) mod model_nodes;
 mod model_rests;
 pub(crate) mod object_flight;
+pub(crate) mod own_look;
 pub(crate) mod pivot_nodes;
 pub(super) mod portable_structure;
 pub(crate) mod wreck_import;

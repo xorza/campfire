@@ -21,20 +21,30 @@ pub struct ModifierAppliers {
     pub(crate) passes: Vec<Pass>,
 }
 
-/// A way that applies a modifier of a package.
+/// A way that applies a modifier of a package, and what applies it by the way.
 #[derive(Debug)]
 pub(crate) struct ApplyWay {
     pub(crate) package: PackageIndex,
     pub(crate) modifier: String,
     pub(crate) way: Way,
+    pub(crate) by: AppliedBy,
 }
 
-/// That modifier `to` of a package is applied in each way `from` is.
+/// That modifier `to` of a package is applied in each way `from` is, and what applies it.
 #[derive(Debug)]
 pub(crate) struct Pass {
     pub(crate) package: PackageIndex,
     pub(crate) from: DeclaredName,
     pub(crate) to: String,
+    pub(crate) by: AppliedBy,
+}
+
+/// What applies a modifier: data, which gives it no params, or a script's call, which may
+/// (04-capabilities/stats.md, A call may give a modifier's params).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AppliedBy {
+    Data,
+    Call,
 }
 
 impl Fact for ModifierAppliers {}
@@ -59,14 +69,14 @@ impl ModifierAppliers {
                             Applies::WithAction => way.clone(),
                             Applies::WithoutAction => Way::NoAction,
                         };
-                        appliers.apply(package, &applied.name, way);
+                        appliers.call(package, &applied.name, way);
                     }
                 }
             }
             let modifiers = source.content.get::<ModifiersData>();
             for (id, modifier) in modifiers.into_iter().flat_map(|modifiers| &modifiers.0) {
                 if let Some(aura) = &modifier.aura {
-                    appliers.pass(package, id, aura.modifier.as_str());
+                    appliers.pass(package, id, aura.modifier.as_str(), AppliedBy::Data);
                 }
                 if let Some(player) = &modifier.player {
                     appliers.apply(package, player.as_str(), Way::NoAction);
@@ -76,9 +86,11 @@ impl ModifierAppliers {
                 };
                 for applied in Self::applied(cx, package, script)? {
                     match applied.applies {
-                        Applies::WithAction => appliers.pass(package, id, &applied.name),
+                        Applies::WithAction => {
+                            appliers.pass(package, id, &applied.name, AppliedBy::Call);
+                        }
                         Applies::WithoutAction => {
-                            appliers.apply(package, &applied.name, Way::NoAction);
+                            appliers.call(package, &applied.name, Way::NoAction);
                         }
                     }
                 }
@@ -99,12 +111,22 @@ impl ModifierAppliers {
         Ok(appliers)
     }
 
-    /// Adds that `way` applies `modifier`, of the package at `package`.
+    /// Adds that data applies `modifier`, of the package at `package`, by `way`.
     pub fn apply(&mut self, package: PackageIndex, modifier: &str, way: Way) {
+        self.add(package, modifier, way, AppliedBy::Data);
+    }
+
+    /// Adds that a script's call applies `modifier`, of the package at `package`, by `way`.
+    fn call(&mut self, package: PackageIndex, modifier: &str, way: Way) {
+        self.add(package, modifier, way, AppliedBy::Call);
+    }
+
+    fn add(&mut self, package: PackageIndex, modifier: &str, way: Way, by: AppliedBy) {
         self.applied.push(ApplyWay {
             package,
             modifier: modifier.to_owned(),
             way,
+            by,
         });
     }
 
@@ -118,16 +140,17 @@ impl ModifierAppliers {
         by: PackageIndex,
     ) -> Result<(), BookError> {
         for applied in Self::applied(cx, at.package, at.path)? {
-            self.apply(by, &applied.name, Way::NoAction);
+            self.call(by, &applied.name, Way::NoAction);
         }
         Ok(())
     }
 
-    fn pass(&mut self, package: PackageIndex, from: &DeclaredName, to: &str) {
+    fn pass(&mut self, package: PackageIndex, from: &DeclaredName, to: &str, by: AppliedBy) {
         self.passes.push(Pass {
             package,
             from: from.clone(),
             to: to.to_owned(),
+            by,
         });
     }
 

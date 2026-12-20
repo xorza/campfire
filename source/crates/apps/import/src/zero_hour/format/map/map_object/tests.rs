@@ -1,9 +1,9 @@
-use std::collections::BTreeSet;
-
 use super::*;
+use crate::zero_hour::format::look_conditions::LookConditions;
 use crate::zero_hour::format::map::chunk_reader::samples::ChunkWriter;
-use crate::zero_hour::format::map::map_object::object_state::{ObjectProperty, PanelFlag};
+use crate::zero_hour::format::map::map_object::object_state::PanelFlag;
 use crate::zero_hour::format::map::map_object::samples::body;
+use crate::zero_hour::format::map::mood::Mood;
 
 #[test]
 fn an_angle_turns_to_degrees_as_the_game_normalizes_it() {
@@ -147,8 +147,8 @@ fn an_object_keeps_the_properties_that_make_it_other_than_its_template() {
         entry("objectTargetable", 0, vec![1]),
         entry("objectTargetable", 1, int(1)),
     ];
-    // The editor's own values change nothing: a most health of -1, and a mood, a time and a
-    // weather of 0.
+    // The editor's own values change nothing but the mood, normal over its team's: a most health
+    // of -1, and a mood, a time and a weather of 0.
     let defaults = [
         entry("objectMaxHPs", 1, int(-1)),
         entry("objectAggressiveness", 1, int(0)),
@@ -168,6 +168,46 @@ fn an_object_keeps_the_properties_that_make_it_other_than_its_template() {
         entry("objectWeather", 1, int(2)),
         entry("objectTime", 1, int(1)),
     ];
+    // A most health of another type, or the editor's −1 after one, is none; of 0, one.
+    let mosts = [
+        entry("objectMaxHPs", 2, 1.0_f32.to_le_bytes().to_vec()),
+        entry("objectMaxHPs", 1, int(0)),
+    ];
+    let sights = [
+        entry("objectShroudClearingDistance", 1, int(-5)),
+        entry(
+            "objectShroudClearingDistance",
+            2,
+            1.0_f32.to_le_bytes().to_vec(),
+        ),
+    ];
+    let watches = [
+        entry("objectVisualRange", 1, int(-5)),
+        entry("objectVisualRange", 2, 1.0_f32.to_le_bytes().to_vec()),
+    ];
+    let moods = [
+        entry("objectAggressiveness", 1, int(7)),
+        entry("objectAggressiveness", 2, 1.0_f32.to_le_bytes().to_vec()),
+    ];
+    let owns = [
+        entry("objectTime", 1, int(2)),
+        entry("objectWeather", 1, int(1)),
+        entry("objectTime", 1, int(3)),
+        entry("objectWeather", 2, 1.0_f32.to_le_bytes().to_vec()),
+    ];
+    let mut grant = |place: &str, upgrade: &str| {
+        let key = format!("objectGrantUpgrade{place}");
+        entry(&key, 3, ChunkWriter::text(upgrade.as_bytes()))
+    };
+    let granted = [
+        grant("1", "Upgrade_B"),
+        grant("0", "Upgrade_A"),
+        grant("3", "Upgrade_D"),
+        grant("01", "Upgrade_X"),
+        grant("+2", "Upgrade_X"),
+    ];
+    let unset = grant("1", "");
+    let retyped = [granted[1].clone(), entry("objectGrantUpgrade0", 1, int(3))];
     let state = |entries: &[Vec<u8>]| {
         let bytes = body([0.0; 3], 0.0, 0, "Rock", entries);
         let object = MapObject::read(&mut ChunkReader::new(&bytes), &writer.table());
@@ -184,21 +224,85 @@ fn an_object_keeps_the_properties_that_make_it_other_than_its_template() {
             (PanelFlag::Recruitable, false),
         ])
     );
-    assert_eq!(state(&defaults), ObjectState::default());
+    let empty = ObjectState {
+        grants: BTreeMap::from([(0, String::new())]),
+        mood: Some(Mood::Normal),
+        ..ObjectState::default()
+    };
+    assert_eq!(state(&defaults), empty);
+    assert_eq!(state(&defaults).upgrades().count(), 0);
     let held = state(&given);
     assert_eq!((held.health_percent, held.veterancy), (Some(25), 2));
-    let every = [
-        ObjectProperty::MostHealth,
-        ObjectProperty::Mood,
-        ObjectProperty::Sight,
-        ObjectProperty::Upgrade,
-        ObjectProperty::Weather,
-        ObjectProperty::Time,
-    ];
-    assert_eq!(held.others, every.into());
+    assert_eq!(held.most_health, Some(500));
+    // Its own sight of 300; one below 0 is 0, and of another type none.
+    assert_eq!(held.sight, Some(300));
+    assert_eq!(empty.sight, None);
+    assert_eq!(state(std::slice::from_ref(&sights[0])).sight, Some(0));
+    assert_eq!(state(&[given[5].clone(), sights[1].clone()]).sight, None);
+    // Its own watch of 300, of `objectVisualRange` apart from its sight; one below 0 is 0, and of
+    // another type none.
+    let watch = |entry: &Vec<u8>| state(std::slice::from_ref(entry)).watch;
+    assert_eq!((held.watch, empty.watch), (Some(300), None));
+    assert_eq!(watches.each_ref().map(watch), [Some(0), None]);
+    let most = |value: &Vec<u8>| state(&[given[2].clone(), value.clone()]).most_health;
+    assert_eq!(most(&mosts[0]), None);
+    assert_eq!(most(&defaults[0]), None);
+    assert_eq!(most(&mosts[1]), Some(0));
+    assert!(held.others.is_empty());
+    // Its own snow of a weather of 2 and its own day of a time of 1; the editor's 0, of
+    // neither, and a value past 2 or of another type, of neither too.
+    assert_eq!((held.snow, held.night), (Some(true), Some(false)));
+    assert_eq!((empty.snow, empty.night), (None, None));
+    let own = |entry: &Vec<u8>| {
+        let state = state(std::slice::from_ref(entry));
+        [state.night, state.snow]
+    };
+    assert_eq!(own(&owns[0]), [Some(true), None]);
+    assert_eq!(own(&owns[1]), [None, Some(false)]);
+    assert_eq!(own(&owns[2]), [None, None]);
+    assert_eq!(own(&owns[3]), [None, None]);
     // A later default takes an earlier value back.
-    let mood = [given[3].clone(), defaults[1].clone()];
-    assert_eq!(state(&mood).others, BTreeSet::new());
+    let back = [given[7].clone(), defaults[3].clone()];
+    assert_eq!(state(&back).snow, None);
+    // The conditions a look draws in: the map's, but its own.
+    let map = LookConditions {
+        night: true,
+        snow: false,
+    };
+    let drawn = held.look(map);
+    assert_eq!((drawn.night, drawn.snow), (false, true));
+    assert_eq!(empty.look(map), map);
+    // Its mood of −2 sleeps; a later 0 is normal, a value past the moods normal too, and one of
+    // another type none.
+    assert_eq!(held.mood, Some(Mood::Sleep));
+    let mood = |value: Vec<u8>| state(&[given[3].clone(), value]).mood;
+    assert_eq!(mood(defaults[1].clone()), Some(Mood::Normal));
+    assert_eq!(mood(moods[0].clone()), Some(Mood::Normal));
+    assert_eq!(mood(moods[1].clone()), None);
+    let moods = (-3..=3).map(Mood::of).collect::<Vec<_>>();
+    let all = [
+        Mood::Normal,
+        Mood::Sleep,
+        Mood::Passive,
+        Mood::Normal,
+        Mood::Alert,
+        Mood::Aggressive,
+        Mood::Normal,
+    ];
+    assert_eq!(moods, all);
+    // The upgrades given are those from `objectGrantUpgrade0` on, up to the first missing or
+    // empty, in the order of their places, whatever the map's order; a key of a leading 0 or a
+    // sign is no place, and a value of another type takes a place's upgrade back. The given
+    // upgrade of place 1 alone, with no 0, is none.
+    assert_eq!(held.upgrades().count(), 0);
+    let upgrades = |entries: &[Vec<u8>]| {
+        let state = state(entries);
+        state.upgrades().map(str::to_owned).collect::<Vec<_>>()
+    };
+    assert_eq!(upgrades(&granted), ["Upgrade_A", "Upgrade_B"]);
+    let gap = [granted[1].clone(), unset, granted[2].clone()];
+    assert_eq!(upgrades(&gap), ["Upgrade_A"]);
+    assert_eq!(upgrades(&retyped), Vec::<String>::new());
 
     // A script's name of a flag is whole and of its case.
     assert_eq!(

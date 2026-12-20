@@ -2,12 +2,12 @@ use bevy_ecs::system::SystemState;
 use bevy_ecs::world::World;
 use campfire_actions::ActionSlots;
 use campfire_common::PlayerSlot;
+use campfire_declarations::ServerForm;
 use campfire_players::{RefusedScriptedCommands, ScriptedCommands};
 use campfire_production::BuildPlaces;
 use campfire_script::{ApiError, Checked, Ctx, Effect, EffectKind, Frame};
 use campfire_sim::{EntityIndex, StableId};
 use campfire_units::{Dead, Owner};
-use campfire_vision::ByVision;
 
 use crate::order::directive::Directive;
 use crate::order::mode_refs::{ModeRefs, QueuedRefs, UnitRefs};
@@ -76,7 +76,7 @@ impl Effect for OrderEffect {
         // makes once: a mode's orders are few each tick, and few of them builds.
         let mut places = self
             .searches
-            .then(|| SystemState::<BuildPlaces<'_, '_, ByVision>>::new(world));
+            .then(|| SystemState::<BuildPlaces<'_, '_, ServerForm>>::new(world));
         let places = places.as_mut().map(|state| {
             (state.get(world)).expect("a match of builds holds what their places read")
         });

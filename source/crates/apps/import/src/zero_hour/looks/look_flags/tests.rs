@@ -14,8 +14,14 @@ fn each_flag_tests_its_part_of_a_unit_and_any_other_none() {
     let test = |flag: &str| flags.condition(flag).unwrap().test.expect("a tested flag");
     let untested = |flag: &str| flags.condition(flag).unwrap().test.is_none();
     let [quarter, half] = [4, 2].map(|part| Num::from_bits(Num::ONE.to_bits() / part));
-    assert_eq!(test("night"), ConditionTest::Map);
-    assert_eq!(test("snow"), ConditionTest::Map);
+    // A map's night and snow, which a unit holds or lacks by its own tags.
+    let own = |held: &str, lacked: &str| {
+        let [held, lacked] = [held, lacked].map(|name| DeclaredName::new(name).unwrap());
+        let own = Some(OwnCondition { held, lacked });
+        ConditionTest::Map { own }
+    };
+    assert_eq!(test("night"), own("own_night", "own_day"));
+    assert_eq!(test("snow"), own("own_snow", "own_clear"));
     // Damaged above a quarter and at most half; really damaged above none and at most a
     // quarter.
     assert_eq!(

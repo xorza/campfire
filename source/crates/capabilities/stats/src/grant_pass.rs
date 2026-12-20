@@ -6,6 +6,7 @@ use campfire_values::Rank;
 use crate::application::{Adding, ApplyAt};
 use crate::applier::Applier;
 use crate::carried_mut::CarriedMut;
+use crate::given_params::GivenParams;
 use crate::grants::{Grant, GrantChange, Grants};
 use crate::modifier_book::ModifierBook;
 use crate::modifier_data::Reapply;
@@ -89,6 +90,7 @@ impl GrantPass {
                         applier,
                         source,
                         duration: None,
+                        given: GivenParams::NONE,
                     };
                     let mut application = book.application(at, adding);
                     if let Some(reapply) = reapply {

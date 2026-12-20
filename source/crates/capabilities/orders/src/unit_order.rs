@@ -15,7 +15,7 @@ use campfire_sim::{
 };
 use campfire_states::{Replication, SentPredicted};
 use campfire_units::{
-    BuildTarget, Destination, GroundPoint, OrderKind, SpawnPoint, UnitEntity, UnitOrdered,
+    BuildTarget, Destination, GroundPoint, OrderKind, Owner, SpawnPoint, UnitEntity, UnitOrdered,
     WalkGoal, WalkPace,
 };
 use campfire_values::RegionId;
@@ -27,6 +27,8 @@ use crate::formation::{Formation, FormationPlace};
 use crate::guard::{Guard, GuardSpan, GuardTargets};
 use crate::hunt::Hunt;
 use crate::resetting::Resetting;
+use crate::stance_data::{StanceData, StanceMoves};
+use crate::unit_stance::UnitStance;
 use crate::wander_about::WanderAbout;
 use crate::waypoints::Waypoints;
 
@@ -130,6 +132,8 @@ pub(crate) struct OrderedUnit {
     pub(crate) waypoints: Option<&'static mut Waypoints>,
     pub(crate) formation: Option<&'static mut Formation>,
     pub(crate) pace: Option<&'static mut WalkPace>,
+    pub(crate) stance: Option<&'static UnitStance>,
+    pub(crate) owner: Option<&'static Owner>,
 }
 
 /// The indexes an order pushes its unit into: of its actions' progress, of its route's ask, of
@@ -225,11 +229,12 @@ impl UnitOrder {
     /// walk, and an attack cancels a charge; but any order other than a stop that a channel which
     /// winds down takes, or a wind-down, waits in the unit's held order, in place of any held
     /// before, until the wind-down ends, and a stop ends both at once (04-capabilities/actions.md,
-    /// A channel with no end). A move, or a waypoint to a unit on no move, starts a move of no path
-    /// beyond its point; a waypoint to one on a move appends its point, clamped to the bounds at
-    /// the unit's height, to the path, and the unit keeps its walk; any other order but an exit or
-    /// an evacuation drops the path (04-capabilities/control.md, Any order other than a waypoint
-    /// drops the path). A formation's move walks at its pace, and any other walk an order sets at
+    /// A channel with no end). A move or an attack-move, or a waypoint to a unit on no move, starts
+    /// a move of no path beyond its point; a waypoint to one on a move appends its point, clamped
+    /// to the bounds at the unit's height, to the path, and the unit keeps its walk; any other
+    /// order but an exit or an evacuation drops the path (04-capabilities/control.md, Any order
+    /// other than a waypoint drops the path; 04-capabilities/control.md, An attack-move may walk a
+    /// path). A formation's move walks at its pace, and any other walk an order sets at
     /// the unit's own step; a formation takes the unit's place in it at once, held or not, and is
     /// not announced, as it changes no loop of the unit; an aim is given at once, held or not, and
     /// changes nothing of the unit's but its announce. A guard walks the unit to its point, which
@@ -237,6 +242,23 @@ impl UnitOrder {
     /// scanning first in this tick (04-capabilities/control.md, A guard is a standing order at a
     /// point). What it does to the unit's progress, its route and its path makes the unit due in
     /// `dues`. None for an order it holds, and for a formation.
+    /// This order as a unit of `stance` on the path `waypoints` takes it: a move, or a waypoint
+    /// that starts one, as an attack-move where its stance walks so, as Zero Hour's mood makes an
+    /// attack-move of a computer's move (`AIUpdateInterface::getMoodMatrixActionAdjustment`), and
+    /// any other order as it is (04-capabilities/control.md, A unit may hold a stance).
+    pub(crate) fn held(self, stance: StanceData, waypoints: Option<&Waypoints>) -> Self {
+        if stance.moves == StanceMoves::Move {
+            return self;
+        }
+        match self {
+            Self::Move { x, z, party, .. } => Self::AttackMove { x, z, party },
+            Self::Waypoint { x, z } if !waypoints.is_some_and(Waypoints::takes_more) => {
+                Self::AttackMove { x, z, party: None }
+            }
+            order => order,
+        }
+    }
+
     pub(crate) fn give(
         self,
         unit: OrderedUnitItem<'_, '_>,
@@ -266,6 +288,8 @@ impl UnitOrder {
             mut waypoints,
             formation,
             pace,
+            stance: _,
+            owner: _,
         } = unit;
         if let Self::Formation { place } = self {
             if let Some(mut formation) = formation {
@@ -340,7 +364,7 @@ impl UnitOrder {
                     waypoints.append(ground(x, z));
                     return Some(given);
                 }
-                Self::Move { .. } | Self::Waypoint { .. } => {
+                Self::Move { .. } | Self::AttackMove { .. } | Self::Waypoint { .. } => {
                     debug_assert!(
                         !matches!(self, Self::Waypoint { .. }) || waypoints.path().is_none(),
                         "a waypoint past a path's most points drops at its check"

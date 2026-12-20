@@ -49,7 +49,7 @@ pub use crate::scripts::player_handle::PlayerHandle;
 pub use crate::scripts::role_set::RoleSet;
 pub use crate::scripts::script_api::ScriptApi;
 pub use crate::scripts::script_api::api_builder::ApiBuilder;
-pub use crate::scripts::script_api::api_member::{ApiMember, FormOutput};
+pub use crate::scripts::script_api::api_member::{ApiMember, FormOutput, FormTypes};
 pub use crate::scripts::script_api::data_field::DataField;
 pub use crate::scripts::script_api::enum_record::EnumRecord;
 pub use crate::scripts::script_api::hook_status::HookStatus;

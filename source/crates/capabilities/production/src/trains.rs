@@ -162,21 +162,18 @@ impl Trains {
             let purse = Purse::of(pools.read(), resources.of(held_by)).priced(price);
             let owner = held_by.map(|owner| owner.player_slot());
             let no_target = |_| Relation::Friendly;
-            let started = times.start(
-                ActionCheck {
-                    player: None,
-                    book,
-                    now,
-                    caster: Caster::of(tags, Motion::Own, None),
-                    slots,
-                    purse,
-                    aim: ordered,
-                    rank: CheckRank::Slots,
-                    relation: no_target,
-                    living: |_| None,
-                },
-                None,
-            );
+            let started = times.start(ActionCheck {
+                player: None,
+                book,
+                now,
+                caster: Caster::of(tags, Motion::Own, None),
+                slots,
+                purse,
+                aim: ordered,
+                rank: CheckRank::Slots,
+                relation: no_target,
+                living: |_| None,
+            });
             let Some(StartChecked { checked, .. }) = started else {
                 continue;
             };

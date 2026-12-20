@@ -12,7 +12,7 @@ use crate::mode_data::ModeParam;
 /// A unit of the map, names resolved: on its path, if it names one, or its rail, turned by its
 /// angle in degrees if it has a box body, of its variation, if it names one, of the name its map's
 /// scripts call it by, if it has one, of its owner, the map's player of its player slot, if it has
-/// one, and of its params.
+/// one, of its params, and dead from the start if it stands so.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlacedUnit {
     pub(crate) unit_type: UnitType,
@@ -22,6 +22,7 @@ pub struct PlacedUnit {
     pub position: Vec3,
     pub(crate) angle: Num,
     pub(crate) variation: Option<Variation>,
+    pub(crate) dead: bool,
     pub(crate) name: Option<Box<str>>,
     pub owner: Option<PlayerSlot>,
     pub(crate) params: BTreeMap<DeclaredName, ModeParam>,

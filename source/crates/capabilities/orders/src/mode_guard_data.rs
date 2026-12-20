@@ -4,7 +4,7 @@ use campfire_script::{ApiVersion, DataSection, DataTable, Status};
 use serde::{Deserialize, Deserializer, Serialize};
 
 /// The mode's `[guard]` (04-capabilities/control.md, The mode's `[guard]` gives its numbers): the
-/// inner and outer ranges of a guard as ratios of its unit's sight, how long, in milliseconds, it
+/// inner and outer ranges of a guard as ratios of its unit's watch, how long, in milliseconds, it
 /// chases a target out of the inner range, and how often it scans at its point and on its way back.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ModeGuardData {

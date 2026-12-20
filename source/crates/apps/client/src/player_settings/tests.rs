@@ -67,6 +67,7 @@ fn the_settings_scale_the_mode_s_own_volumes_and_scroll() {
         zoom_notch: 10.0,
         zoom_key: 300.0,
         edge: 3.0,
+        background: [0, 0, 0],
     };
     assert_eq!(
         player_settings::camera(&settings, camera),

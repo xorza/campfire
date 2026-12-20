@@ -3222,7 +3222,8 @@ fn production(ctx, t) {
 // bot holds less than the share `team_resources_to_start` of the cost of its units, each type at
 // the middle of its least and most; "no" when a type has no factory, or, to want `idle`, no
 // factory of them idles. A factory is a building of the build list that may start the type's
-// train, which the bot reads only with its cost paid.
+// train whatever its cost, as `AIPlayer::findFactory` finds one by `isPossibleToMakeUnit`
+// (04-capabilities/production.md, A computer side's team waits for its money).
 fn possible(ctx, t, idle) {
     let any_idle = false;
     let cost = 0;
@@ -3232,7 +3233,7 @@ fn possible(ctx, t, idle) {
         let action = `train_${kind}`;
         let found = false;
         for factory in this.seen.base {
-            if factory != () && ctx.can_start(factory, action) {
+            if factory != () && ctx.can_start_unpaid(factory, action) {
                 found = true;
                 if factory.queue.is_empty() && !this.seen.busy.contains(factory.id) {
                     any_idle = true;
@@ -3501,11 +3502,12 @@ fn reinforce(ctx, least) {
     true
 }
 
-// Whether a factory of the build list that idles may start the train of `kind`.
+// Whether a factory of the build list that idles may start the train of `kind` whatever its cost,
+// as `AIPlayer::findFactory` finds one.
 fn idle_factory(ctx, kind) {
     for factory in this.seen.base {
         if factory != () && factory.queue.is_empty() && !this.seen.busy.contains(factory.id)
-            && ctx.can_start(factory, `train_${kind}`) {
+            && ctx.can_start_unpaid(factory, `train_${kind}`) {
             return true;
         }
     }

@@ -43,6 +43,7 @@ mod light_pulse;
 mod list_scorch;
 mod list_tracer;
 mod lobby_menu;
+mod map_colors;
 mod map_conditions;
 mod map_lights;
 mod map_preview;
@@ -116,7 +117,7 @@ pub use crate::client_unit::{
 pub use crate::client_units::{ClientUnits, ClientUnitsFields};
 pub use crate::colors_file::{ColorsFile, PlayerColors};
 pub use crate::condition_test::{
-    AttackPhase, ConditionTest, DoorStage, LifeShare, SiteStage, SteerStage,
+    AttackPhase, ConditionTest, DoorStage, LifeShare, OwnCondition, SiteStage, SteerStage,
 };
 pub use crate::damage_look::{
     DamageLook, DamageStage, NodeSpread, StageEffect, StagePlace, StagePlay, StageWhen, TagWhen,
@@ -150,6 +151,7 @@ pub use crate::hud_file::panel_grid::{ButtonLook, GridCell, PanelGrid, PlaceOrde
 pub use crate::hud_file::power_bar::{PowerBar, PowerFills};
 pub use crate::hud_file::promotion_mark::PromotionMark;
 pub use crate::hud_file::radar_mark::{RadarMark, RadarSpin};
+pub use crate::hud_file::selection_flash::SelectionFlash;
 pub use crate::hud_file::tag_icon::TagIcon;
 pub use crate::hud_file::tag_mark::{MarkTint, TagMark};
 pub use crate::hud_file::{ButtonProgress, HitMark, HudFile, IdleWorkers, ShownBars};
@@ -166,6 +168,7 @@ pub use crate::light_pulse::LightPulse;
 pub use crate::list_scorch::ListScorch;
 pub use crate::list_tracer::ListTracer;
 pub use crate::lobby_menu::{LobbyChat, LobbyMenu, LobbyMenuFields, LobbyName, LobbySession};
+pub use crate::map_colors::MapColors;
 pub use crate::map_conditions::MapConditions;
 pub use crate::map_lights::{MapLight, MapLights};
 pub use crate::map_preview::MapPreview;
@@ -191,7 +194,7 @@ pub use crate::player_setting::PlayerSetting;
 pub use crate::radius_decal::{RadiusDecal, RadiusDecalFields, SizedDecal};
 pub use crate::ridden::Ridden;
 pub use crate::scorch_marks::{ScorchCell, ScorchMarks};
-pub use crate::score_picks::{ScorePicks, ScoreSides, SideGroup};
+pub use crate::score_picks::{ScorePicks, ScoreSides, SideBackdrop, SideGroup};
 pub use crate::selecting_file::SelectingFile;
 pub use crate::set_match::SetMatch;
 pub use crate::settings_file::SettingsFile;

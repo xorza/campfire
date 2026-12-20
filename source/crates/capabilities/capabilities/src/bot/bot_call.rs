@@ -3,6 +3,7 @@ use std::sync::Arc;
 use bevy_ecs::world::World;
 use campfire_common::DeclaredName;
 use campfire_mode::{InputData, ModeParam};
+use campfire_production::StartCost;
 use campfire_script::{
     CallError, CallExtension, CallParams, CallStart, Commit, DataTree, ParamScope, ScriptRole,
     ScriptValue,
@@ -26,9 +27,9 @@ pub struct BotCall {
     /// `params` as script values, converted once for each set of params a think readies, as the
     /// mode's params are, so a read clones a value and converts none.
     values: Vec<(DeclaredName, ScriptValue)>,
-    /// Each unit of the bot, by stable id, with each action of its slots it may start, the units
-    /// rising.
-    startable: Vec<(StableId, ActionId)>,
+    /// Each unit of the bot, by stable id, with each action of its slots it may start whatever its
+    /// cost, and what it costs, the units rising.
+    startable: Vec<(StableId, ActionId, StartCost)>,
     /// Each unit of the bot whose action has begun, by stable id, with the action, the units
     /// rising.
     begun: Vec<(StableId, ActionId)>,
@@ -37,13 +38,13 @@ pub struct BotCall {
 }
 
 /// What a bot's think reads of its units that only the world's systems tell, which its driver
-/// writes before the think: each unit, by stable id, with each action of its slots it may start,
-/// the units rising, and each unit whose action has begun, with
+/// writes before the think: each unit, by stable id, with each action of its slots it may start
+/// whatever its cost, and what it costs, the units rising, and each unit whose action has begun, with
 /// the action, the units rising (03-game-scripting.md, A bot reads what its units may start;
 /// 04-capabilities/control.md, A bot gathers).
 #[derive(Debug)]
 pub struct BotFacts<'a> {
-    pub startable: &'a mut Vec<(StableId, ActionId)>,
+    pub startable: &'a mut Vec<(StableId, ActionId, StartCost)>,
     pub begun: &'a mut Vec<(StableId, ActionId)>,
 }
 
@@ -106,12 +107,16 @@ impl BotCall {
         Some(self.begun[at].1)
     }
 
-    /// The actions the unit `id` may start, as its think began.
-    pub(crate) fn startable(&self, id: StableId) -> impl Iterator<Item = ActionId> + '_ {
-        let from = self.startable.partition_point(|&(unit, _)| unit < id);
+    /// The actions the unit `id` may start whatever their cost, with what each costs, as its
+    /// think began.
+    pub(crate) fn startable(
+        &self,
+        id: StableId,
+    ) -> impl Iterator<Item = (ActionId, StartCost)> + '_ {
+        let from = self.startable.partition_point(|&(unit, ..)| unit < id);
         let held = self.startable[from..].iter();
-        held.take_while(move |&&(unit, _)| unit == id)
-            .map(|&(_, action)| action)
+        held.take_while(move |&&(unit, ..)| unit == id)
+            .map(|&(_, action, cost)| (action, cost))
     }
 
     /// Moves the orders the last think gave into `out`, in the order it gave them.

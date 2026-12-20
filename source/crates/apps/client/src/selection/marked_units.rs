@@ -6,25 +6,25 @@ use campfire_units::{Leader, LivingSpawns};
 
 use crate::selection::Selection;
 
-/// The units the HUD marks as selected, by their bars and rings, in stable id order, each once:
-/// each the player selected, a selected leader as its living spawns (02-engine-core.md, A member
-/// picks as its leader).
+/// The units marked as selected, by the HUD's bars and rings and the view's flash, in stable id
+/// order, each once: each the player selected, a selected leader as its living spawns
+/// (02-engine-core.md, A member picks as its leader).
 #[derive(Resource, Debug, Default)]
-pub(super) struct MarkedUnits(Vec<StableId>);
+pub(crate) struct MarkedUnits(Vec<StableId>);
 
 impl MarkedUnits {
     /// The marked units, in stable id order.
-    pub(super) fn units(&self) -> &[StableId] {
+    pub(crate) fn units(&self) -> &[StableId] {
         &self.0
     }
 
-    pub(super) fn contains(&self, unit: StableId) -> bool {
+    pub(crate) fn contains(&self, unit: StableId) -> bool {
         self.0.binary_search(&unit).is_ok()
     }
 
-    /// Lists the units the HUD marks as selected, as the selection or a selected leader's spawns
+    /// Lists the units marked as selected, as the selection or a selected leader's spawns
     /// change; the list changes only as they do.
-    pub(super) fn mark_selected(
+    pub(crate) fn mark_selected(
         (selection, index): (Res<'_, Selection>, Res<'_, EntityIndex>),
         leaders: Query<'_, '_, &LivingSpawns, With<Leader>>,
         mut marked: ResMut<'_, Self>,

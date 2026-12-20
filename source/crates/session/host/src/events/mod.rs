@@ -28,6 +28,7 @@ pub(crate) mod receipt_unsaved;
 pub(crate) mod save_loaded;
 pub(crate) mod seeds_ran_out;
 pub(crate) mod server_frame;
+pub(crate) mod server_rate_refused;
 pub(crate) mod session_aborted;
 pub(crate) mod session_refused;
 pub(crate) mod session_restored;

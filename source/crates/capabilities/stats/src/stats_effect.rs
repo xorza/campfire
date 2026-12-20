@@ -9,6 +9,7 @@ use campfire_values::ModifierId;
 use crate::Stats;
 use crate::applier::Applier;
 use crate::carried_mut::CarriedMut;
+use crate::given_params::GivenParams;
 use crate::modifier_adds::{HeldModifierAdds, ModifierAdd};
 use crate::modifier_book::ModifierBook;
 use crate::modifier_handle::ModifierHandle;
@@ -18,11 +19,13 @@ use crate::stats_world::StatsWorld;
 /// A change to a unit's modifiers that a call queued.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum StatsEffect {
-    /// Modifier `id` on `target`, for `duration` when the call names one.
+    /// Modifier `id` on `target`, for `duration` when the call names one, with the params it
+    /// gives.
     Add {
         target: StableId,
         id: ModifierId,
         duration: Option<Ticks>,
+        given: GivenParams,
     },
     /// Modifier `id` held by `player`, for the units it owns.
     AddPlayer { player: PlayerSlot, id: ModifierId },
@@ -72,12 +75,14 @@ impl StatsEffect {
                 target,
                 id,
                 duration,
+                given,
             } => {
                 let add = ModifierAdd {
                     target,
                     id,
                     applier,
                     duration,
+                    given,
                 };
                 HeldModifierAdds::add(world, add);
             }

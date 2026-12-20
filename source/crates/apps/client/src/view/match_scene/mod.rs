@@ -20,6 +20,7 @@ use campfire_units::MapBook;
 
 use crate::engine_text::{EngineMessage, EngineText};
 use crate::own_result::OwnResult;
+use crate::view::camera_rig::CameraRig;
 use crate::view::client_data::ClientLoad;
 use crate::view::float_num::FloatNum;
 use crate::view::match_colors::MatchColors;
@@ -38,7 +39,7 @@ pub(crate) struct MatchScene;
 pub(super) struct SceneGround;
 
 impl MatchScene {
-    /// Sets the background, the map's lights or one plain sun, the view's own ground over the
+    /// Sets the background, the camera file's, the map's lights or one plain sun, the view's own ground over the
     /// map's bounds unless the map has a terrain, and the palette.
     pub(super) fn set(
         (load, colors, map): (Res<'_, ClientLoad>, Res<'_, MatchColors>, Res<'_, MapBook>),
@@ -46,7 +47,8 @@ impl MatchScene {
         mut meshes: ResMut<'_, Assets<Mesh>>,
         mut materials: ResMut<'_, Assets<StandardMaterial>>,
     ) {
-        commands.insert_resource(ClearColor(Color::srgb(0.08, 0.09, 0.11)));
+        let [r, g, b] = load.camera.unwrap_or(CameraRig::DEFAULT).background;
+        commands.insert_resource(ClearColor(Color::srgb_u8(r, g, b)));
         match &load.lights {
             Some(lights) => {
                 let SceneLights { ambient, suns } = SceneLights::of(lights);

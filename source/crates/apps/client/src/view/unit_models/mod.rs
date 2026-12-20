@@ -147,25 +147,29 @@ impl UnitModelsPlugin {
 
     /// Places each of the map's client objects (09-zero-hour.md, The multiplayer rule for client
     /// objects): a root on the ground at its point, at its height above the heightmap, turned by
-    /// its angle as a placed unit is, and its look's models over it, each at its scale, swaying
-    /// of a look that sways, each by its own factors, drawn in the map's order from one seed; a
-    /// look the mode's package lacks is logged, and its object not drawn.
+    /// its angle as a placed unit is, and its look's models over it in its conditions or else the
+    /// map's, each at its scale, swaying of a look that sways, each by its own factors, drawn in
+    /// the map's order from one seed; a look the mode's package lacks is logged, and its object
+    /// not drawn.
     fn place_objects(
         (load, heights): (Res<'_, ClientLoad>, Option<Res<'_, GroundHeights>>),
         (assets, mut loaded): (Res<'_, AssetServer>, ResMut<'_, ModelScenes>),
         mut scenes: ResMut<'_, LookScenes>,
         mut commands: Commands<'_, '_>,
     ) {
+        type Resolved<'a> =
+            BTreeMap<(&'a DeclaredName, &'a [DeclaredName]), (Vec<LookModel>, Option<SwayLook>)>;
         let Some(looks) = load.packages.first().map(|package| &package.units) else {
             return;
         };
         let heights = heights.as_deref();
-        // Each look's models resolve once, for every object of it.
-        let mut resolved: BTreeMap<&DeclaredName, (Vec<LookModel>, Option<SwayLook>)> =
-            BTreeMap::new();
+        // Each look's models resolve once in each set of conditions, for every object of it.
+        let mut resolved = Resolved::new();
         let mut dice = ViewDice::new(Self::SWAY_SEED);
         for object in &load.objects.objects {
-            let (models, sway) = match resolved.entry(&object.look) {
+            let conditions = object.conditions.as_deref();
+            let conditions = conditions.unwrap_or(&load.map_conditions);
+            let (models, sway) = match resolved.entry((&object.look, conditions)) {
                 Entry::Occupied(models) => models.into_mut(),
                 Entry::Vacant(new) => {
                     let Some(look) = looks.objects().get(&object.look) else {
@@ -174,7 +178,7 @@ impl UnitModelsPlugin {
                         continue;
                     };
                     let still = ModelSource::still(PackageIndex::MODE);
-                    let models = LookModel::all(still, &look.models, &mut scenes);
+                    let models = LookModel::all(still, look.models_in(conditions), &mut scenes);
                     new.insert((models, look.sway))
                 }
             };

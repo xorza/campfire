@@ -8,12 +8,12 @@ use campfire_client_files::{
     ActionLook, AttackMark, BeaconPulse, ButtonLook, ButtonProgress, CameraFile, ClientFile,
     ClientModel, ClientObjects, ClientUnit, ClientUnits, ClientUnitsFields, ColorsFile,
     EffectsFields, EffectsFile, EndFile, FogFile, FogLevel, HitMark, HudFile, IdleWorkers, Key,
-    KeysFile, LayoutFile, MapConditions, MapLights, MapPreview, MapSky, MapWeather, MarkTint,
-    Minimap, ModelScale, ModelTop, ObjectLook, PanelGrid, PanelIcon, PanelPlaces, PerkPage,
-    PerkPlace, PerksFile, PickingFile, PixelRadius, PlaceOrder, PowerBar, PowerFills,
-    PromotionMark, RadarMark, RadarShown, RadarSpin, SelectingFile, ShellFile, ShownBars,
-    SizedDecal, SoundFile, SoundWhen, SpeedScale, TagIcon, TagMark, TerrainFile, TrackMarks,
-    TreadDust, WreckGround,
+    KeysFile, LayoutFile, MapColors, MapConditions, MapLights, MapPreview, MapSky, MapWeather,
+    MarkTint, Minimap, ModelScale, ModelTop, ObjectLook, PanelGrid, PanelIcon, PanelPlaces,
+    PerkPage, PerkPlace, PerksFile, PickingFile, PixelRadius, PlaceOrder, PowerBar, PowerFills,
+    PromotionMark, RadarMark, RadarShown, RadarSpin, SelectingFile, SelectionFlash, ShellFile,
+    ShownBars, SizedDecal, SoundFile, SoundWhen, SpeedScale, TagIcon, TagMark, TerrainFile,
+    TrackMarks, TreadDust, WreckGround,
 };
 use campfire_codec::Toml;
 use campfire_common::{DeclaredName, MapName};
@@ -35,6 +35,7 @@ use crate::zero_hour::client::sound_import::{
 use crate::zero_hour::error::{NameClash, NameError, NameSpace, ZeroHourError};
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::game_frames;
+use crate::zero_hour::format::ini::game_data_ini::IniSelectionFlash;
 use crate::zero_hour::format::ini::object_ini::draw_module::DrawModule;
 use crate::zero_hour::format::ini::object_ini::ini_beacon_pulse::IniBeaconPulse;
 use crate::zero_hour::format::ini::object_ini::ini_damage_fx::IniDamageFx;
@@ -54,6 +55,7 @@ use crate::zero_hour::looks::looks_import::{ImportedLooks, LooksImport};
 use crate::zero_hour::looks::model_assets::ModelAssets;
 use crate::zero_hour::looks::model_converter::ConvertedFiles;
 use crate::zero_hour::looks::model_import::laid_model::LaidModel;
+use crate::zero_hour::looks::own_look::OwnLook;
 use crate::zero_hour::looks::wreck_import::WreckSources;
 use crate::zero_hour::loss::dropped::Dropped;
 use crate::zero_hour::loss::effect_drop_cause::EffectDropCause;
@@ -71,6 +73,8 @@ use crate::zero_hour::map::map_scripts::script_cues::ScriptCues;
 use crate::zero_hour::map::map_scripts::{MapScripts, MapScriptsFile};
 use crate::zero_hour::map::road_pieces::RoadPieces;
 use crate::zero_hour::map::solo_modifier::SoloModifier;
+use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
+use crate::zero_hour::modifiers::mode_modifiers::ModifierSource;
 use crate::zero_hour::rules::game_time;
 use crate::zero_hour::rules::import_name::ImportName;
 use crate::zero_hour::rules::rules_names::RulesNames;
@@ -190,6 +194,8 @@ struct WrittenMaps {
     bridges: BTreeMap<MapName, MapBridgeCounts>,
     textures: BTreeSet<ArchivePath>,
     texts: BTreeMap<String, TextPattern>,
+    /// The modifiers of the upgrades the maps' objects are given.
+    granted: BTreeSet<DeclaredName>,
 }
 
 /// What the effects and the sounds read beside the looks: the weapons combat converted, the powers
@@ -253,6 +259,8 @@ impl<'r> GameWrite<'r> {
         start.declare(&mut stores.modifiers)?;
         MapScripts::declare(&mut stores.modifiers, &game.names)?;
         FlagModifier::declare(&mut stores.modifiers, &game.names)?;
+        MapImport::declare(&mut stores.modifiers, &game.names)?;
+        OwnLook::declare(&mut stores.modifiers, &game.names)?;
         SoloModifier::declare(&mut stores.modifiers, &game.game_data.solo, &game.names)?;
         let money = game.multiplayer.money()?;
         let mut names = names.into_production();
@@ -294,6 +302,12 @@ impl<'r> GameWrite<'r> {
             veterancy: &veterancy,
         };
         let upgrades = UpgradeImport::convert(sources, &names, &mut stores)?;
+        // An upgrade a map's object is given is its modifier, as every upgrade a research gives
+        // or a module reads (campaign.md, A map's object holds the upgrades it is given).
+        for granted in &maps.granted {
+            let nothing = ImportedModifier::default();
+            (stores.modifiers).insert(ModifierSource::Upgrade, granted.clone(), nothing)?;
+        }
         PropagandaImport::convert(game, &names, &mut stores)?;
         HordeImport::convert(game, &names, &mut stores)?;
         let heals = HealImport::convert(game, &names, &mut stores)?;
@@ -538,6 +552,7 @@ impl<'r> GameWrite<'r> {
             bridges: BTreeMap::new(),
             textures: BTreeSet::new(),
             texts: BTreeMap::new(),
+            granted: BTreeSet::new(),
         };
         let mut paths = BTreeMap::<MapName, ArchivePath>::new();
         let mut bridge_models = BridgeModels::default();
@@ -628,6 +643,9 @@ impl<'r> GameWrite<'r> {
                 .write(MapConditions::path(&name), &imported.conditions)?;
             self.writer
                 .write(MapLights::path(&name), &imported.lights)?;
+            if let Some(colors) = &imported.colors {
+                self.writer.write(MapColors::path(&name), colors)?;
+            }
             if weather.snows {
                 self.write_weather(&name, &weather, &mut written, losses)?;
             }
@@ -685,6 +703,7 @@ impl<'r> GameWrite<'r> {
                     area,
                 });
             }
+            written.granted.extend(imported.granted);
             for property in imported.lost_properties {
                 losses.drop(ImportLoss::Placed {
                     map: name.clone(),
@@ -977,6 +996,10 @@ impl<'r> GameWrite<'r> {
                 Self::flash_mark(MapScripts::FLASHES[1], MarkTint::Color([Num::ONE; 3])),
                 Self::disabled_mark(&game.names, disabled),
             ],
+            selection_flash: Some(Self::selection_flash(
+                game.game_data.selection_flash,
+                losses,
+            )),
             idle_workers: IdleWorkers::Counted,
             control_bar: None,
             messages: Some(ChatImport::messages(&game.in_game_ui)),
@@ -1178,6 +1201,23 @@ impl<'r> GameWrite<'r> {
         }
     }
 
+    /// The flash of a selected unit: its house's color, `MarkTint::Worn`, which loses the game's
+    /// saturation, or white saturated as `Drawable::saturateRGB` saturates it, each channel times
+    /// the factor less half of it; faded out over a tint envelope's 4 frames, as
+    /// `flashAsSelected` plays it with no attack and 4 frames of decay.
+    fn selection_flash(flash: IniSelectionFlash, losses: &mut LossLog) -> SelectionFlash {
+        let tint = if flash.house_color {
+            losses.drop(ImportLoss::HouseFlash);
+            MarkTint::Worn
+        } else {
+            let white = flash.saturation - flash.saturation / 2.0;
+            let white = game_float::to_num(white).expect("a factor from 0 to 4 is a number");
+            MarkTint::Color([white; 3])
+        };
+        let fade_ms = u32::try_from(game_time::frames_ms(4)).expect("4 frames' milliseconds");
+        SelectionFlash { tint, fade_ms }
+    }
+
     /// The mark of a unit a script flashes, of the tag `tag`, in `tint`: whole each 15 frames,
     /// `DRAWABLE_FRAMES_PER_FLASH`, and faded out over a tint envelope's 4, `DEF_DECAY_FRAMES`
     /// (campaign.md, A flash is a modifier).
@@ -1367,6 +1407,7 @@ impl<'r> GameWrite<'r> {
                     ambient,
                     burns: jet.then(|| afterburner.clone()),
                     bands,
+                    railroad: object.railroad(),
                 };
                 look.sounds = sounds.unit_sounds(sources, losses)?;
                 look.radar = match object.radar_priority() {

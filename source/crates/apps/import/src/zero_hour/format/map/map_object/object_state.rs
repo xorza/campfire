@@ -3,16 +3,38 @@ use std::fmt::{self, Display, Formatter};
 
 use serde::{Deserialize, Serialize};
 
+use crate::zero_hour::format::latin_1;
+use crate::zero_hour::format::look_conditions::LookConditions;
 use crate::zero_hour::format::map::map_dict::DictValue;
+use crate::zero_hour::format::map::mood::Mood;
 
 /// What a placed object's properties give it besides its place, as
 /// `Object::updateObjValuesFromMapProperties` reads them: each panel flag it names, its health as
-/// a percent of its most, its veterancy from 0, and the other properties that change what it is.
+/// a percent of its most, its veterancy from 0, the upgrade each `objectGrantUpgrade<n>` names by
+/// its `n`, and the other properties that change what it is.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct ObjectState {
     pub(crate) flags: BTreeMap<PanelFlag, bool>,
     pub(crate) health_percent: Option<i32>,
+    /// Its own most health, `objectMaxHPs`, which the editor's −1 and another type of value
+    /// leave none, as `updateObjValuesFromMapProperties` reads it.
+    pub(crate) most_health: Option<i32>,
+    /// Its own night and snow, as an `objectTime` or an `objectWeather` of 2 sets its look's
+    /// `NIGHT` or `SNOW` and one of 1 clears it; none for the map's, as another value leaves it.
+    pub(crate) night: Option<bool>,
+    pub(crate) snow: Option<bool>,
+    /// How far it clears the shroud in place of its type's, `objectShroudClearingDistance`, at
+    /// least 0, as `updateObjValuesFromMapProperties` takes one below for 0.
+    pub(crate) sight: Option<i32>,
+    /// How far it watches for enemies in place of its type's, `objectVisualRange`, at least 0, as
+    /// `updateObjValuesFromMapProperties` takes one below for 0.
+    pub(crate) watch: Option<i32>,
+    /// Its mood in place of its team's, `objectAggressiveness`, which the editor gives every
+    /// object; none for one of another type of value, as `updateObjValuesFromMapProperties` reads
+    /// none.
+    pub(crate) mood: Option<Mood>,
     pub(crate) veterancy: i32,
+    pub(crate) grants: BTreeMap<u32, String>,
     pub(crate) others: BTreeSet<ObjectProperty>,
 }
 
@@ -33,11 +55,7 @@ pub(crate) enum PanelFlag {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum ObjectProperty {
     MostHealth,
-    Mood,
-    Sight,
     Upgrade,
-    Weather,
-    Time,
     Script,
 }
 
@@ -88,18 +106,39 @@ impl PanelFlag {
 impl Display for ObjectProperty {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::MostHealth => "their most health",
-            Self::Mood => "their mood",
-            Self::Sight => "their sight",
-            Self::Upgrade => "their upgrades",
-            Self::Weather => "their look in snow",
-            Self::Time => "their look at night",
+            Self::MostHealth => "their most health of none",
+            Self::Upgrade => "their upgrades of a name past what a name holds",
             Self::Script => "their script",
         })
     }
 }
 
 impl ObjectState {
+    /// The conditions its look draws in on a map of `map`: the map's, but its own night and snow.
+    pub(crate) fn look(&self, map: LookConditions) -> LookConditions {
+        LookConditions {
+            night: self.night.unwrap_or(map.night),
+            snow: self.snow.unwrap_or(map.snow),
+        }
+    }
+
+    /// The `n` of a key `objectGrantUpgrade<n>`, as `updateObjValuesFromMapProperties` writes the
+    /// keys it reads, of `n` in digits with no leading 0.
+    fn grant_place(key: &[u8]) -> Option<u32> {
+        let digits = key.strip_prefix(b"objectGrantUpgrade")?;
+        let place: u32 = std::str::from_utf8(digits).ok()?.parse().ok()?;
+        (place.to_string().as_bytes() == digits).then_some(place)
+    }
+
+    /// The upgrades it is given, in order: the names of its `objectGrantUpgrade<n>` from `n` 0 on,
+    /// up to the first it lacks or holds empty, as `updateObjValuesFromMapProperties` counts them.
+    pub(crate) fn upgrades(&self) -> impl Iterator<Item = &str> {
+        (0..)
+            .map_while(|place| self.grants.get(&place))
+            .take_while(|upgrade| !upgrade.is_empty())
+            .map(String::as_str)
+    }
+
     /// Takes the property `key` of `value`, if it is one of its own; one set twice keeps its last
     /// value, and a flag's of another type is none, as the game's `Dict` reads it.
     pub(crate) fn take(&mut self, key: &[u8], value: DictValue<'_>) {
@@ -110,33 +149,52 @@ impl ObjectState {
             };
             return;
         }
-        // A property at the value the editor gives every object changes nothing
-        // (`objectMaxHPs` of −1, an `objectTime` or an `objectWeather` of the map's).
-        let (property, changes) = match (key, value) {
+        if let Some(place) = Self::grant_place(key) {
+            match value.text() {
+                Some(upgrade) => self.grants.insert(place, latin_1::text(upgrade)),
+                None => self.grants.remove(&place),
+            };
+            return;
+        }
+        let own = |value| match value {
+            DictValue::Int(1) => Some(false),
+            DictValue::Int(2) => Some(true),
+            _ => None,
+        };
+        match key {
+            b"objectTime" => return self.night = own(value),
+            b"objectWeather" => return self.snow = own(value),
+            _ => {}
+        }
+        if key == b"objectAggressiveness" {
+            self.mood = match value {
+                DictValue::Int(mood) => Some(Mood::of(mood)),
+                _ => None,
+            };
+            return;
+        }
+        let range = |value| match value {
+            DictValue::Int(range) => Some(range.max(0)),
+            _ => None,
+        };
+        match key {
+            b"objectShroudClearingDistance" => return self.sight = range(value),
+            b"objectVisualRange" => return self.watch = range(value),
+            _ => {}
+        }
+        if key == b"objectMaxHPs" {
+            self.most_health = match value {
+                DictValue::Int(most) if most >= 0 => Some(most),
+                _ => None,
+            };
+            return;
+        }
+        match (key, value) {
             (b"objectInitialHealth", DictValue::Int(percent)) => {
                 self.health_percent = Some(percent);
-                return;
             }
-            (b"objectVeterancy", DictValue::Int(level)) => {
-                self.veterancy = level;
-                return;
-            }
-            (b"objectMaxHPs", DictValue::Int(most)) => (ObjectProperty::MostHealth, most >= 0),
-            (b"objectAggressiveness", DictValue::Int(mood)) => (ObjectProperty::Mood, mood != 0),
-            (b"objectVisualRange" | b"objectShroudClearingDistance", DictValue::Int(_)) => {
-                (ObjectProperty::Sight, true)
-            }
-            (b"objectTime", DictValue::Int(time)) => (ObjectProperty::Time, time != 0),
-            (b"objectWeather", DictValue::Int(weather)) => (ObjectProperty::Weather, weather != 0),
-            (_, DictValue::Text(upgrade)) if key.starts_with(b"objectGrantUpgrade") => {
-                (ObjectProperty::Upgrade, !upgrade.is_empty())
-            }
-            _ => return,
-        };
-        if changes {
-            self.others.insert(property);
-        } else {
-            self.others.remove(&property);
+            (b"objectVeterancy", DictValue::Int(level)) => self.veterancy = level,
+            _ => {}
         }
     }
 }

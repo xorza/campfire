@@ -22,7 +22,7 @@ use campfire_math::{Num, Rng, RngStream, Vec3};
 use campfire_navigation::{Navigation, Paths};
 use campfire_orders::{HeldOrder, OrderDropCause, Orders, OrdersDirective, Resetting, UnitOrder};
 use campfire_players::{DroppedOrders, PlayersWorld};
-use campfire_production::StartChecks;
+use campfire_production::{StartChecks, StartCost};
 use campfire_progression::{Experience, TrackBook, TrackSet};
 use campfire_script::FailureKind;
 use campfire_script::internals::FailedCall;
@@ -1398,18 +1398,19 @@ fn a_cooldown_its_player_keeps_is_shared_by_its_units_through_a_restore_a_cut_an
             .map(|&slot| checks.may_start(unit, slot, now))
             .collect::<Vec<_>>()
     };
+    let afforded = Some(StartCost::Afforded);
     assert_eq!(
         may_start(&mut game, second, &[0, 3, 4, 5]),
-        [false, false, true, true]
+        [None, None, afforded, afforded]
     );
-    assert_eq!(may_start(&mut game, other, &[0, 3]), [true, true]);
+    assert_eq!(may_start(&mut game, other, &[0, 3]), [afforded; 2]);
     Abilities::casts(
         &mut game,
         &[(second, ActionTarget::None), (other, ActionTarget::None)],
     );
     assert_eq!(mana(&game), [90, 100, 90]);
     game.run_until(30);
-    assert_eq!(may_start(&mut game, second, &[0, 3]), [true, true]);
+    assert_eq!(may_start(&mut game, second, &[0, 3]), [afforded; 2]);
     Abilities::cast(&mut game, second, ActionTarget::None);
     assert_eq!(mana(&game), [90, 90, 90]);
     // A save and a restore keep the player's cooldown, now to tick 60.

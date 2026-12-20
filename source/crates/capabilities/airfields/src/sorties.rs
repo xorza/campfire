@@ -13,6 +13,7 @@ use campfire_common::{Tick, Ticks};
 use campfire_declarations::ById;
 use campfire_math::{Num, Rounding, Vec3};
 use campfire_navigation::FlightData;
+use campfire_players::OnMatch;
 use campfire_production::{Doors, FramePoint, HeldPlaces, MadeAt, ProducerSpec, Rehome, Sold};
 use campfire_projectiles::Decoys;
 use campfire_sim::{EntityIndex, Keyed, MatchRate, Ordered, Position, SimTick, SimWorld, StableId};
@@ -20,7 +21,7 @@ use campfire_units::{
     AimOffset, DashTo, Dead, Destination, DriveSet, Facing, FlightGoal, ForcedMove, ForcedStep,
     LeaveCause, Life, MoveStep, Owner, StatusTags, Unfinished, UnitsWorld,
 };
-use campfire_values::{ActionId, Allegiance, Team, UnitType};
+use campfire_values::{ActionId, Allegiance, Relation, Relations, Team, UnitType};
 
 use crate::Airfields;
 use crate::airfield_spec::AirfieldSpec;
@@ -147,6 +148,9 @@ type SortieBooks<'w> = (
     Option<Res<'w, ById<ActionId, Weapon>>>,
 );
 
+/// The producers that hold places and live, whose units are not of a gone airfield.
+type LivingFields<'w, 's> = Query<'w, 's, (), (With<HeldPlaces>, Without<Dead>)>;
+
 /// Where a sortie's airfield stands: its place and facing, and its airfield's own points.
 #[derive(Debug, Clone, Copy)]
 struct Field {
@@ -236,8 +240,8 @@ impl Sorties {
     /// approach it sinks toward the approach's height and circles until it holds the runway, glides
     /// to its end at its least speed, rolls to its start, lets it go, taxis back to its place and
     /// reloads its clips, all in the longest time a clip's reload takes for the share it lacks, its
-    /// shots back as the time goes. One whose airfield is gone takes the nearest airfield of its
-    /// team with a free place; with none, as it goes home it circles where it stands, stranded,
+    /// shots back as the time goes. One whose airfield is gone takes the nearest airfield of a team
+    /// its own regards as friendly, its own among them, with a free place; with none, as it goes home it circles where it stands, stranded,
     /// until one takes it. It is held, its walk and its attacks blocked, from its runway's approach
     /// to the approach as it takes off.
     pub(crate) fn step(
@@ -245,7 +249,7 @@ impl Sorties {
         books: SortieBooks<'_>,
         mut units: Sortied<'_, '_>,
         mut fields: Fields<'_, '_>,
-        living: Query<'_, '_, (), (With<HeldPlaces>, Without<Dead>)>,
+        (living, relations): (LivingFields<'_, '_>, OnMatch<'_, '_, Relations>),
         (mut indexes, mut commands, mut order): (
             ProgressIndexes<'_>,
             Commands<'_, '_>,
@@ -255,6 +259,7 @@ impl Sorties {
         let now = tick.start();
         let (airfields, sorties, producers, flights, weapons) = books;
         let hz = NonZeroI64::from(rate.hz()).get();
+        let relations = relations.get();
         let ordered = units
             .iter()
             .map(|((entity, &id, ..), ..)| Keyed { id, entity });
@@ -285,22 +290,24 @@ impl Sorties {
                 .max()
                 .unwrap_or(Ticks::ZERO);
             let producer = index.get(made.producer);
-            // An airfield of another team is no home: one that flies takes another of its own.
-            let ours = |field: Entity| fields.get(field).is_ok_and(|(_, (_, &of), _)| of == team);
+            // An airfield of a team its own does not regard as friendly is no home: one that flies
+            // takes another, as `findSuitableAirfield` takes one of `ALLOW_ALLIES`.
+            let allied = |of: Team| relations.between(team, of) == Relation::Friendly;
+            let ours = |field: Entity| fields.get(field).is_ok_and(|(_, (_, &of), _)| allied(of));
             let mut field = producer.filter(|&field| ours(field));
-            // A unit of a gone airfield that flies takes another of its team's with a free place;
+            // A unit of a gone airfield that flies takes another of a friendly team with a free place;
             // one of a living producer of no runways keeps its place there.
             let gone = producer.is_none_or(|producer| {
                 !living.contains(producer) || fields.contains(producer) && !ours(producer)
             });
-            // One ordered to dock at another airfield of its team takes a free place there and
+            // One ordered to dock at another airfield of a friendly team takes a free place there and
             // lets its own go, as Zero Hour's `doLandingCommand` reserves a place and releases the
             // old (04-capabilities/airfields.md, A hurt aircraft lands at its airfield to heal).
             let docks = dock.get().filter(|_| sortie.flies());
             if let Some(target) = docks.filter(|&target| target != made.producer)
                 && let Some(entity) = index.get(target)
                 && let Ok((_, (_, &of), (_, held, _))) = fields.get(entity)
-                && of == team
+                && allied(of)
                 && let Some(place) = held.free()
             {
                 if let Some(old) = field {
@@ -321,7 +328,7 @@ impl Sorties {
                     fields
                         .iter()
                         .filter_map(|((&field, &place, _), (_, &of), (_, held, _))| {
-                            let free = held.free().filter(|_| of == team)?;
+                            let free = held.free().filter(|_| allied(of))?;
                             Some((place.get().ground_offset(at).length(), field, free))
                         });
                 if let Some((_, taken, place)) = free.min() {

@@ -3,7 +3,7 @@ use bevy_ecs::system::RunSystemOnce;
 use bevy_ecs::world::World;
 use campfire_geometry::Polygon;
 use campfire_math::Num;
-use campfire_sim::{EntityIndex, IdAllocator, Position, SimResource};
+use campfire_sim::{EntityIndex, IdAllocator, Position, SimResource, StableId};
 use campfire_units::{BodyUnit, Dead, MapRegion, RegionBook};
 use campfire_values::RegionId;
 
@@ -49,6 +49,18 @@ fn a_watched_region_knows_who_came_and_who_left_since_the_tick_before() {
     assert!(visits.has_entered(visit(second, both)));
     assert!(!visits.has_entered(visit(second, near)));
     assert!(!visits.has_entered(visit(unwatched, near)));
+    let holds = |visits: &RegionVisits, region, units: [StableId; 3]| {
+        units.map(|unit| visits.holds(visit(region, unit)))
+    };
+    assert_eq!(
+        holds(&visits, first, [near, both, out]),
+        [true, true, false]
+    );
+    assert_eq!(holds(&visits, unwatched, [near, both, out]), [false; 3]);
+    assert_eq!(
+        holds(&visits, second, [near, both, out]),
+        [false, true, false]
+    );
     // A tick of no move came to nothing, and writes no more after it.
     let visits = step(&mut world);
     assert_eq!((visits.inside, visits.entered), (here, vec![]));
@@ -69,6 +81,15 @@ fn a_watched_region_knows_who_came_and_who_left_since_the_tick_before() {
     assert_eq!(visits.left, [visit(first, both)]);
     assert!(visits.has_left(visit(first, both)));
     assert!(!visits.has_left(visit(first, near)));
+    // The dead one stands in none, the rider where it rides.
+    assert_eq!(
+        holds(&visits, first, [near, both, out]),
+        [false, false, true]
+    );
+    assert_eq!(
+        holds(&visits, second, [near, both, out]),
+        [false, true, false]
+    );
     // A restore refuses a visit of a region no one watches, one twice, and one that came and is
     // not in.
     let one = |region| RegionVisits {

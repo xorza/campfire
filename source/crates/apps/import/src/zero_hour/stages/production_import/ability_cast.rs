@@ -13,8 +13,8 @@ use serde::Serialize;
 /// unit at what `targeting` picks, a unit of its filters `range` meters off, or none, that
 /// resolves after `windup_ms`, its unpack and its preparation, and is ready again `reload_ms`
 /// after, its power's `ReloadTime` of its unit's own timer; what it does as it resolves, and
-/// again at each tick of its persistence, whether its unit is spent as it resolves, and its
-/// action's kind.
+/// again at each tick of its persistence, how far its unit then walks back from its target,
+/// whether its unit is spent as it resolves, and its action's kind.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct AbilityCast {
     pub(crate) targeting: Targeting,
@@ -23,6 +23,7 @@ pub(crate) struct AbilityCast {
     pub(crate) reload_ms: u32,
     pub(crate) persists: Option<Persistence>,
     pub(crate) effect: AbilityEffect,
+    pub(crate) withdraw: Option<Distance>,
     pub(crate) spending: Spending,
     pub(crate) kind: AbilityKind,
 }
@@ -209,6 +210,9 @@ enum Effect<'a> {
         reach: Num,
         scan_ms: u64,
     },
+    Withdraw {
+        distance: Distance,
+    },
 }
 
 /// A case of a `first`, as its table writes it.
@@ -346,8 +350,10 @@ impl AbilityCast {
     }
 
     /// Its table under `[actions]`, of `keys`: a cast's section, with a drop's delivery, and its
-    /// effects at its target as it resolves, then the removal of its unit when it is spent, and,
-    /// while it persists, at each tick, each list of none left out.
+    /// effects at its target as it resolves, then its unit's withdrawal from it when it has one
+    /// (04-capabilities/control.md, A caster may withdraw from what it reached) and the removal
+    /// of its unit when it is spent, and, while it persists, at each tick, each list of none left
+    /// out.
     pub(crate) fn table(&self, keys: &ActionKeys) -> TomlTable {
         let mut table = match (self.kind, &self.effect) {
             (AbilityKind::Cast, AbilityEffect::Drop { bomb }) => {
@@ -360,6 +366,12 @@ impl AbilityCast {
         let mut list = self.effect.list();
         if self.persists.is_some() && !list.is_empty() {
             table.insert("on_channel_tick".to_owned(), TomlValue::of(&list));
+        }
+        if let Some(distance) = self.withdraw {
+            list.push(Listed {
+                effect: Effect::Withdraw { distance },
+                to: None,
+            });
         }
         if self.spending == Spending::Spent {
             list.push(Listed {

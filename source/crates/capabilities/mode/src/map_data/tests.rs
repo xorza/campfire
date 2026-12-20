@@ -103,7 +103,7 @@ fn a_map_reads_its_own_fields_and_each_section_apart() {
 }
 
 #[test]
-fn a_placed_unit_stands_its_height_above_the_ground_or_on_it() {
+fn a_placed_unit_stands_its_height_above_the_ground_or_on_it_and_may_stand_dead() {
     let map = read(
         r#"
         bounds = { min = [0, 0], max = [4, 4] }
@@ -118,6 +118,7 @@ fn a_placed_unit_stands_its_height_above_the_ground_or_on_it() {
         team = "neutral"
         position = [3, 2]
         name = "Player1 Garrison1"
+        dead = true
         "#,
     )
     .unwrap();
@@ -136,6 +137,7 @@ fn a_placed_unit_stands_its_height_above_the_ground_or_on_it() {
             ),
             PlacedUnitData {
                 name: Some("Player1 Garrison1".to_owned()),
+                dead: true,
                 ..rock(MapPoint::ground(3, 2), Num::ZERO, Num::ZERO)
             },
         ]

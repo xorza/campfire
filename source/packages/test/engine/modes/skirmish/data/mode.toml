@@ -4,7 +4,7 @@ name = "mode-name"
 scripts = [{ package = "zero-hour", path = "scripts/mode.rhai" }]
 # The timer and the state the rules package's mode runs a map's scripts by, as the import declares
 # them.
-timers = ["map_scripts"]
+timers = ["map_scripts", "placed_lives"]
 
 # The name players see of each team.
 [teams.player_1]
@@ -218,6 +218,11 @@ tags = ["targetable"]
 [modifiers.script_unstealthed]
 tags = ["script_unstealthed"]
 
+# The modifier of a placed unit's own most health, as the import declares it.
+[modifiers.placed_life]
+given = ["life_gain"]
+stats = { life = { param = "life_gain" } }
+
 # The modifier of a vehicle no pilot drives, as the import declares it.
 [modifiers.unmanned]
 tags = ["unmanned"]
@@ -235,6 +240,9 @@ type = "int"
 type = "bool_list"
 
 [state.map_next]
+type = "int_list"
+
+[state.map_sleeping]
 type = "int_list"
 
 [state.map_groups]
@@ -314,6 +322,12 @@ type = "int_list"
 
 [state.map_bases_off]
 type = "bool_list"
+
+[state.map_base_next]
+type = "int_list"
+
+[state.map_base_ready]
+type = "int_list"
 
 [state.map_units_on]
 type = "bool_list"

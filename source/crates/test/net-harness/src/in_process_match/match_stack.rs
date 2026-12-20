@@ -8,7 +8,7 @@ use campfire_app_threads::OneThreadPlugins;
 use campfire_host::internals::TickHashes;
 use campfire_host::{Hosting, JoinRole, Os, Pace, ServerPin, SessionSigner, UnixClock};
 use campfire_math::TickRate;
-use campfire_net::{LocalPacePlugin, SimClientPlugin, SimServerPlugins};
+use campfire_net::{LocalPacePlugin, ServerPacePlugin, SimClientPlugin, SimServerPlugins};
 use campfire_net_prediction::{PredictionSetup, RollbackMode};
 use campfire_net_stepper::StackLayer;
 use campfire_net_sync::LocalTimelineSync;
@@ -89,7 +89,6 @@ impl StackLayer for MatchStack {
         app.add_plugins(sim_client);
         app.add_plugins(LocalPacePlugin {
             pace: Arc::clone(&self.pace),
-            tick_rate: InProcessMatch::rate(&self.packages).rate(),
         });
         let world = app.world_mut();
         world.resource_mut::<PredictionSetup>().rollback_setup.mode = rollback;
@@ -104,10 +103,15 @@ impl StackLayer for MatchStack {
             capabilities: manifest.capabilities,
             hosting: Hosting::Local,
         });
-        app.add_plugins(LocalPacePlugin {
-            pace: Arc::clone(&self.pace),
-            tick_rate: InProcessMatch::rate(&self.packages).rate(),
-        });
+        app.add_plugins((
+            ServerPacePlugin {
+                pace: Arc::clone(&self.pace),
+                tick_rate: InProcessMatch::rate(&self.packages).rate(),
+            },
+            LocalPacePlugin {
+                pace: Arc::clone(&self.pace),
+            },
+        ));
         app.init_resource::<TickHashes>();
         if self.links == LinkLayout::Reversed {
             app.init_resource::<LinkRows>();

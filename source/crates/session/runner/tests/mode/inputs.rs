@@ -1,8 +1,8 @@
 use bevy_ecs::lifecycle::Add;
 use bevy_ecs::observer::On;
 use bevy_ecs::resource::Resource;
-use bevy_ecs::system::{Query, ResMut};
-use campfire_players::{GainKind, PlayerSlotHolder};
+use bevy_ecs::system::{Query, ResMut, SystemState};
+use campfire_players::{GainKind, ModePlays, PersonPlayers, PlayerSlotHolder};
 use campfire_script::CapabilityRefusal;
 use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{Addressee, UnreadCause, UnreadCommand};
@@ -561,6 +561,14 @@ fn take_input(ctx, player, name, value) {
         _ => 'h',
     });
     assert_eq!(Mode::field(&game, "kind"), StateValue::Text(start));
+    // A person plays a player slot held at its start that no bot plays and the mode does not
+    // (04-capabilities/navigation.md, A person's routes stay in the play area).
+    let persons = |game: &mut Match| {
+        let mut state = SystemState::<PersonPlayers<'_, '_>>::new(game);
+        let persons = state.get(game).unwrap();
+        [0, 1, 2].map(|slot| persons.play(Some(&Owner::new(PlayerSlot::new(slot)))))
+    };
+    assert_eq!(persons(&mut game), [true, false, false]);
     // A player who joins the bot's player slot plays it from the join's tick on; a leave gives
     // it to no bot.
     Mode::tick_inputs(&mut game, &[(0, input("probe", "bots"))]);
@@ -568,6 +576,11 @@ fn take_input(ctx, player, name, value) {
     assert_eq!(Mode::field(&game, "kind"), StateValue::Text(bot_at_2));
     let (joined, left) = (PlayerSlotEventKind::Joined, PlayerSlotEventKind::Left);
     Mode::tick_player_slots(&mut game, &[(2, joined)]);
+    assert_eq!(persons(&mut game), [true, false, true]);
+    let first = game.player_entity(PlayerSlot::new(0)).unwrap();
+    game.entity_mut(first).insert(ModePlays);
+    assert_eq!(persons(&mut game), [false, false, true]);
+    game.entity_mut(first).remove::<ModePlays>();
     Mode::tick_player_slots(&mut game, &[(2, left)]);
     Mode::tick_inputs(&mut game, &[(0, input("probe", "bots"))]);
     assert_eq!(Mode::field(&game, "kind"), StateValue::Text(marks(|_| '-')));

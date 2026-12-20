@@ -254,6 +254,34 @@ fn a_call_counts_its_native_work_on_the_meter_it_was_made_with() {
 }
 
 #[test]
+fn an_array_finds_an_integer_or_a_text_by_its_type_and_charges_each_element_it_visits() {
+    let mut host = host();
+    let mut found = |body: &str| run(&mut host, body).unwrap();
+    // An element of the value's type compares natively, one of another through `==`: a `Num`'s
+    // with an integer holds, and a text, a map and a unit of none equal no integer.
+    let at = found(r#"["5", #{}, (), num(4), 7, 5].index_of(5)"#);
+    assert_eq!(at.as_int(), Ok(5));
+    assert_eq!(found("[num(4), 7].index_of(4)").as_int(), Ok(0));
+    assert_eq!(found("[5, 7].index_of(9)").as_int(), Ok(-1));
+    assert_eq!(found("[].index_of(9)").as_int(), Ok(-1));
+    assert_eq!(found(r#"[5, "a", "b"].index_of("b")"#).as_int(), Ok(2));
+    assert_eq!(found(r#""c" in ["a", "b"]"#).as_bool(), Ok(false));
+    assert_eq!(found("const HELD = [1, 2]; 2 in HELD").as_bool(), Ok(true));
+    assert_eq!(found("[#{}].contains(5)").as_bool(), Ok(false));
+    // A search charges a step for each element it visits: the last of five four more than the
+    // first, with Rhai's own operations alike.
+    let mut spent = |body: &str| {
+        assert!(run(&mut host, body).unwrap().is_int());
+        host.spent()
+    };
+    let first = spent("[1, 2, 3, 4, 5].index_of(1)");
+    let last = spent("[1, 2, 3, 4, 5].index_of(5)");
+    let none = spent("[1, 2, 3, 4, 5].index_of(6)");
+    assert_eq!(last - first, 4);
+    assert_eq!(none - first, 4);
+}
+
+#[test]
 fn calls_fail_at_their_limits_the_same_way_in_every_build() {
     let mut host = host();
     let spin = host.compile("fn spin() { loop {} }").unwrap();

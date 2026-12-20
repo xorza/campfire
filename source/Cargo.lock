@@ -2151,6 +2151,7 @@ dependencies = [
  "campfire-capabilities",
  "campfire-codec",
  "campfire-common",
+ "campfire-declarations",
  "campfire-geometry",
  "campfire-harness",
  "campfire-interaction",
@@ -2736,6 +2737,7 @@ dependencies = [
  "bevy_ecs",
  "campfire-common",
  "campfire-values",
+ "serde",
 ]
 
 [[package]]

@@ -47,4 +47,6 @@ fn the_shipped_camera_scrolls_turns_and_zooms_at_the_games_speeds() {
     );
     // The edge's 3 pixels.
     assert_eq!(camera.edge, 3.0);
+    // A frame cleared to black, as `W3DDisplay` clears it.
+    assert_eq!(camera.background, [0, 0, 0]);
 }

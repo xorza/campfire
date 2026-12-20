@@ -13,6 +13,7 @@ use campfire_values::{ActionId, ModifierId, NameId, Rank, Team};
 use campfire_visibility::DataKind;
 
 use crate::error::StatsRefusal;
+use crate::given_params::GivenParams;
 use crate::level::Level;
 use crate::modifier_book::ModifierBook;
 use crate::modifier_handle::{HandleOf, HandleSetup, ModifierHandle};
@@ -303,6 +304,19 @@ impl StatsColumn {
                 .modifier_book
                 .check_way(id, action, rank, call.params(), rate);
             Ok(checked.map_err(|problem| StatsRefusal::param(problem).fail())?)
+        })
+    }
+
+    /// The params of `given`'s names and values a call gives modifier `id`; an error for a name
+    /// `id` does not take from its call, or one it takes that `given` lacks.
+    pub(crate) fn given<'a>(
+        view: &View,
+        id: ModifierId,
+        given: impl IntoIterator<Item = (&'a str, Num)>,
+    ) -> Checked<GivenParams> {
+        Self::read(view, |column| {
+            let given = column.modifier_book.given(id, given);
+            Ok(given.map_err(StatsRefusal::fail)?)
         })
     }
 

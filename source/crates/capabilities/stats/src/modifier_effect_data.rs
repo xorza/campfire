@@ -6,13 +6,16 @@ use campfire_common::DeclaredName;
 use campfire_common::Ticks;
 use campfire_declarations::{BookError, Listed};
 use campfire_script::{
-    ApiBuilder, Applies, CallError, Checked, Ctx, Frame, MemberDecl, ScriptTicks, Unit, View,
+    ApiBuilder, Applies, CallError, CapabilityRefusal, Checked, Ctx, Frame, MemberDecl, ScriptMap,
+    ScriptTicks, Unit, View,
 };
 use campfire_script::{ApiVersion, Status};
 use campfire_sim::Capability;
 use campfire_values::{ModifierId, Number};
 use serde::Deserialize;
 
+use crate::error::StatsRefusal;
+use crate::given_params::GivenParams;
 use crate::modifier_handle::ModifierHandle;
 use crate::stats_call::StatsCall;
 use crate::stats_column::StatsColumn;
@@ -55,33 +58,63 @@ impl Listed for ModifierEffectData {
     fn api(api: &mut ApiBuilder<'_>) {
         let add = MemberDecl::call(
             "add_modifier",
-            &[&["unit", "id"], &["unit", "id", "duration_ms"]],
+            &[
+                &["unit", "id"],
+                &["unit", "id", "duration_ms"],
+                &["unit", "id", "given"],
+                &["unit", "id", "duration_ms", "given"],
+            ],
             "applies the modifier `id` of the package that names the script to `unit` from the \
              acting unit, with the call's action at its rank, which gives each param the modifier \
-             reads and does not declare, and returns its handle",
+             reads and does not declare, but those `given` gives by name, each that the modifier \
+             takes from its call, and returns its handle",
         )
         .applies(Applies::WithAction);
         api.call(add, |ctx: &mut Ctx, target: Unit, id: ModifierId| {
-            add_modifier(ctx, &target, id, None)
+            add_modifier(ctx, &target, id, None, None)
         })
         .call(
             add,
             |ctx: &mut Ctx, target: Unit, id: ModifierId, ms: ScriptTicks| {
-                add_modifier(ctx, &target, id, Some(ms.get()))
+                add_modifier(ctx, &target, id, Some(ms.get()), None)
+            },
+        )
+        .call(
+            add,
+            |ctx: &mut Ctx, target: Unit, id: ModifierId, given: ScriptMap| {
+                add_modifier(ctx, &target, id, None, Some(&given))
+            },
+        )
+        .call(
+            add,
+            |ctx: &mut Ctx, target: Unit, id: ModifierId, ms: ScriptTicks, given: ScriptMap| {
+                add_modifier(ctx, &target, id, Some(ms.get()), Some(&given))
             },
         );
     }
 }
 
 /// Queues modifier `id` of the call's package on `target`, from the acting unit, for `duration`
-/// when given, and gives its handle; an error when the call's action at its rank does not give a
-/// param `id` reads.
+/// when given, with the params `given` gives, and gives its handle; an error when the call's
+/// action at its rank does not give a param `id` reads, or `given` does not give each param `id`
+/// takes from its call as a number, and no other (04-capabilities/stats.md, A call may give a
+/// modifier's params).
 fn add_modifier(
     ctx: &Ctx,
     target: &Unit,
     id: ModifierId,
     duration: Option<Ticks>,
+    given: Option<&ScriptMap>,
 ) -> Checked<ModifierHandle> {
+    let mut values = Vec::with_capacity(given.map_or(0, |given| given.iter().len()));
+    for (name, value) in given.into_iter().flat_map(ScriptMap::iter) {
+        let value = value.as_num();
+        values.push((
+            name,
+            value.ok_or_else(|| StatsRefusal::GivenNotNumber.fail())?,
+        ));
+    }
+    let given = StatsColumn::given(ctx.view(), id, values)?;
     let mut frame = ctx.write()?;
     let (source, action, rank) = (frame.acting(), frame.action(), frame.rank());
     let call = StatsCall::of_mut(&mut frame);
@@ -91,6 +124,7 @@ fn add_modifier(
         target: target.id,
         id,
         duration,
+        given,
     });
     Ok(handle)
 }
@@ -161,6 +195,7 @@ impl ListedSpec for ModifierEffectSpec {
             target: at.unit(),
             id: self.id,
             duration,
+            given: GivenParams::NONE,
         });
         Ok(())
     }

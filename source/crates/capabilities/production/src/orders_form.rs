@@ -1,6 +1,7 @@
 use bevy_ecs::change_detection::Mut;
 use bevy_ecs::query::QueryData;
-use campfire_vision::{ByHolding, ByVision, TeamSight};
+use campfire_declarations::{ClientForm, ServerForm};
+use campfire_vision::TeamSight;
 
 use crate::rally::Rally;
 
@@ -15,7 +16,7 @@ pub(crate) trait OrdersForm: TeamSight {
     fn rally<'w>(read: <Self::Rally as QueryData>::Item<'w, '_>) -> Option<Mut<'w, Rally>>;
 }
 
-impl OrdersForm for ByVision {
+impl OrdersForm for ServerForm {
     type Rally = Option<&'static mut Rally>;
 
     fn rally<'w>(read: <Self::Rally as QueryData>::Item<'w, '_>) -> Option<Mut<'w, Rally>> {
@@ -23,7 +24,7 @@ impl OrdersForm for ByVision {
     }
 }
 
-impl OrdersForm for ByHolding {
+impl OrdersForm for ClientForm {
     type Rally = ();
 
     fn rally<'w>((): <Self::Rally as QueryData>::Item<'w, '_>) -> Option<Mut<'w, Rally>> {

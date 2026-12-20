@@ -15,8 +15,10 @@ use serde::{Deserialize, Serialize};
 
 /// The attack-move of a unit that scans, a part of each unit of a type with an idle scan from
 /// its spawn: none until an attack-move order gives a goal, which every other order drops. While
-/// it holds a goal, its scan looks as it walks, and once the scan's target is gone it walks on
-/// (04-capabilities/control.md, An army attack-moves).
+/// it holds a goal, its scan looks as it walks, and once the scan's target is gone it walks on;
+/// at its goal, the walk on of its waypoint path gives it the path's next point as its goal
+/// (04-capabilities/control.md, An army attack-moves; 04-capabilities/control.md, An attack-move
+/// may walk a path).
 #[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AttackMove {
     #[default]

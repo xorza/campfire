@@ -17,8 +17,9 @@ pub(crate) struct PlayerTemplateIni {
 /// with, its `StartingBuilding` and its `StartingUnit0` to `StartingUnit9`, the sciences its
 /// player holds from the start, `IntrinsicSciences`, and the command sets of the sciences it buys,
 /// `PurchaseScienceCommandSetRank1`, `Rank3` and `Rank8`, its faction's icon, its
-/// `SideIconImage`, its powers' shortcut bar, and the object its player's beacon is,
-/// `BeaconName`, each none or no when absent, as the template starts.
+/// `SideIconImage`, the backdrop of its single player's score screen, `ScoreScreenImage`, its
+/// powers' shortcut bar, and the object its player's beacon is, `BeaconName`, each none or no
+/// when absent, as the template starts.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct PlayerTemplate {
     pub(crate) playable: bool,
@@ -30,6 +31,7 @@ pub(crate) struct PlayerTemplate {
     pub(crate) intrinsic: Vec<String>,
     pub(crate) purchases: [Option<String>; 3],
     pub(crate) side_icon: Option<String>,
+    pub(crate) score_image: Option<String>,
     pub(crate) shortcuts: ShortcutFields,
     pub(crate) beacon: Option<String>,
 }
@@ -132,6 +134,7 @@ impl PlayerTemplate {
                 self.purchases[2] = Some(at.value()?.to_owned());
             }
             ("sideiconimage", _) => self.side_icon = Some(at.value()?.to_owned()),
+            ("scorescreenimage", _) => self.score_image = Some(at.value()?.to_owned()),
             ("beaconname", _) => self.beacon = Some(at.value()?.to_owned()),
             ("specialpowershortcutcommandset", _) => {
                 self.shortcuts.set = Some(at.value()?.to_owned());
@@ -154,8 +157,8 @@ impl PlayerTemplate {
 #[cfg(test)]
 pub(crate) mod samples {
     /// `Data\INI\PlayerTemplate.ini` of the fixture install: the observer's, which no player
-    /// plays and starts with nothing, and America's, whose skirmish starts it with a command
-    /// center and a dozer.
+    /// plays and starts with nothing, and America's, in blue, whose skirmish starts it with a
+    /// command center and a dozer.
     pub(crate) const PLAYER_TEMPLATES: &str = "PlayerTemplate FactionObserver\r
   Side = Observer\r
   PlayableSide = No\r
@@ -163,12 +166,14 @@ End\r
 PlayerTemplate FactionAmerica\r
   Side = America\r
   BaseSide = USA\r
+  PreferredColor = R:0 G:0 B:255\r
   PlayableSide = Yes\r
   StartingBuilding = AmericaCommandCenter\r
   StartingUnit0 = AmericaVehicleDozer ; the builder\r
   IntrinsicSciences = SCIENCE_AMERICA\r
   PurchaseScienceCommandSetRank3 = SCIENCE_AMERICA_CommandSetRank3\r
   SideIconImage = SSUSA\r
+  ScoreScreenImage = America_ScoreScreen\r
   SpecialPowerShortcutCommandSet  = SpecialPowerShortcutUSA\r
   SpecialPowerShortcutWinName     = GenPowersShortcutBarUS.wnd\r
   SpecialPowerShortcutButtonCount = 3\r
@@ -200,6 +205,7 @@ mod tests {
         );
         assert_eq!(america.side.as_deref(), Some("America"));
         assert_eq!(america.side_icon.as_deref(), Some("SSUSA"));
+        assert_eq!(america.score_image.as_deref(), Some("America_ScoreScreen"));
         assert_eq!(
             america.shortcuts,
             ShortcutFields {
@@ -244,7 +250,11 @@ mod tests {
         let civilian = ini.named("FactionCivilian").unwrap();
         assert_eq!(civilian.color, Some([255; 3]));
         assert!(civilian.intrinsic.is_empty());
-        assert_eq!(ini.named("FactionAmerica").unwrap().color, None);
+        assert_eq!(
+            ini.named("FactionAmerica").unwrap().color,
+            Some([0, 0, 255])
+        );
+        assert_eq!(ini.named("FactionObserver").unwrap().color, None);
         let wrong = b"PlayerTemplate A\n PreferredColor = R:256 G:0 B:0\nEnd\n";
         let refused = PlayerTemplateIni::default().read(wrong);
         assert_eq!(refused, Err(IniError::Range { line: 2 }));

@@ -9,12 +9,18 @@ fn objects_write_and_read_back_their_looks_and_exact_places() {
         position: [Num::int(30), Num::int(-5) / Num::int(2)],
         height: Num::int(-9) / Num::int(2),
         angle: Num::from_bits(-1_493_172_476),
+        conditions: None,
+    };
+    let snowy = ClientObject {
+        conditions: Some(vec![DeclaredName::new("snow").unwrap()]),
+        ..object.clone()
     };
     let objects = ClientObjects {
-        objects: vec![object],
+        objects: vec![object, snowy],
     };
     let text = Toml::write(&objects);
     assert_eq!(Toml::parse::<ClientObjects>(&text).unwrap(), objects);
+    assert_eq!(text.matches("conditions").count(), 1);
     // A place reads from integers too, as a map's does; a field the format lacks is refused.
     let read = |text: &str| Toml::parse::<ClientObjects>(text);
     let whole =

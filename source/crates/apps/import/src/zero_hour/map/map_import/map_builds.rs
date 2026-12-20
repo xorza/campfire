@@ -7,12 +7,13 @@ use campfire_units::MapPoint;
 
 use crate::zero_hour::error::MapError;
 use crate::zero_hour::format::ini::object_ini::ini_hole_expose::IniHoleExpose;
+use crate::zero_hour::format::look_conditions::LookConditions;
 use crate::zero_hour::format::map::map_object::MapObject;
 use crate::zero_hour::format::map::map_object::object_state::ObjectProperty;
 use crate::zero_hour::format::map::map_side::{MapBuild, MapSide};
 use crate::zero_hour::format::map::team_template::TeamTemplate;
 use crate::zero_hour::looks::axes;
-use crate::zero_hour::map::map_import::MapImport;
+use crate::zero_hour::map::map_import::{MapImport, PlacedObject};
 use crate::zero_hour::map::map_players::MapPlayers;
 use crate::zero_hour::map::map_scripts::{AiEntry, BuildListEntry};
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
@@ -44,6 +45,8 @@ struct SideBuild {
 /// gives units and their types.
 #[derive(Debug)]
 pub(crate) struct BuildSources<'a, 'r> {
+    /// The conditions of the map, which a building's look draws in.
+    pub(crate) look: LookConditions,
     pub(crate) sides: &'a [MapSide],
     pub(crate) teams: &'a [TeamTemplate],
     pub(crate) rules: &'r ZeroHourRules,
@@ -67,6 +70,7 @@ impl MapBuilds {
         lost: &mut BTreeSet<ObjectProperty>,
     ) -> Result<Self, MapError> {
         let BuildSources {
+            look,
             sides,
             teams,
             rules,
@@ -136,22 +140,27 @@ impl MapBuilds {
                         from: None,
                         rail: None,
                         variation: variation.map(|placed| placed.place),
+                        dead: MapImport::placed_dead(&state, body),
                         name,
                         owner: None,
                         params: MapImport::unit_params(
-                            &state,
-                            template,
-                            body,
-                            &rules.names.veterancy,
+                            PlacedObject {
+                                state: &state,
+                                template,
+                                body,
+                                map: look,
+                                team: team.mood(),
+                            },
+                            rules,
                         ),
                     });
-                    builds.teams.push(team.to_owned());
+                    builds.teams.push(team.name.clone());
                     Some(builds.units.len() - 1)
                 } else {
                     None
                 };
                 builds.entries.push(SideBuild {
-                    team: team.to_owned(),
+                    team: team.name.clone(),
                     entry: BuildListEntry {
                         player: 0,
                         unit_type,
@@ -190,14 +199,13 @@ impl MapBuilds {
         Some(AiEntry { values, bases })
     }
 
-    /// The name of the default team of the side `side`, as `SidesList` names it, `team` and the
+    /// The default team of the side `side`, of the name `SidesList` gives it, `team` and the
     /// side's name; none for a side the map gives no such team.
-    fn default_team<'t>(teams: &'t [TeamTemplate], side: &str) -> Option<&'t str> {
+    fn default_team<'t>(teams: &'t [TeamTemplate], side: &str) -> Option<&'t TeamTemplate> {
         let name = format!("team{side}");
-        let team = teams
+        teams
             .iter()
-            .find(|team| team.name == name && team.owner == side);
-        team.map(|team| team.name.as_str())
+            .find(|team| team.name == name && team.owner == side)
     }
 
     /// How many times `build`'s entry builds its building, none for no end: its rebuilds, and,

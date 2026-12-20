@@ -15,6 +15,7 @@ use campfire_values::{Relations, TagSet, Team, UnitTags};
 use crate::application::{Adding, ApplyAt};
 use crate::applier::Applier;
 use crate::carried_mut::CarriedMut;
+use crate::given_params::GivenParams;
 use crate::held_modifiers::{Held, HeldModifiers};
 use crate::lifetime::Hold;
 use crate::modifier_carriers::ModifierCarriers;
@@ -251,6 +252,7 @@ impl HeldPass {
                     applier,
                     source: source.as_ref(),
                     duration: None,
+                    given: GivenParams::NONE,
                 };
                 carried.add(&book, at, adding);
             }

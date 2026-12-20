@@ -108,6 +108,7 @@ fn a_landmark_stands_on_its_towers_pushed_out_from_its_corners() {
         position: [Num::int(x), Num::int(z)],
         height: Num::int(7),
         angle,
+        conditions: None,
     };
     assert_eq!(
         towers,

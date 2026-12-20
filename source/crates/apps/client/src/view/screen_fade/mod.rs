@@ -13,11 +13,12 @@ use bevy::picking::Pickable;
 use bevy::ui::{GlobalZIndex, Node, PositionType, Val};
 use bevy::ui_render::UiMaterialPlugin;
 use bevy::ui_render::ui_material::MaterialNode;
-use campfire_common::Tick;
+use campfire_common::{Tick, Ticks};
 use campfire_mode::{FadeBlend, MatchFade};
-use campfire_sim::{SimTick, Unpredicted};
+use campfire_sim::{MatchRate, SimTick, Unpredicted};
 
 use crate::view::float_num::FloatNum;
+use crate::view::new_cues::NewCues;
 use crate::view::screen_fade::fade_material::FadeMaterial;
 use crate::view::view_systems::ViewSystems;
 
@@ -29,9 +30,8 @@ mod fade_material;
 #[derive(Debug)]
 pub(crate) struct ScreenFadePlugin;
 
-/// The fade the client shows: the tick of the client's it first held the match's fade in, from
-/// which it steps it, as the client sees the fade a while after the server set it, so it shows
-/// the whole of a short one; and whether it drew any the last frame.
+/// The fade the client shows: the tick it steps the match's fade from, and whether it drew any
+/// the last frame.
 #[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ShownFade {
     begun: Tick,
@@ -88,21 +88,21 @@ impl ScreenFadePlugin {
         }
     }
 
-    /// Draws the match's fade at the client's tick, from the tick it first held it in: each pass
-    /// shows its look, or hides of none; a pass whose look stays as it was is left as it was.
+    /// Draws the match's fade at the client's tick, from the tick `ShownFade::begun` gives as the
+    /// client first holds it: each pass shows its look, or hides of none; a pass whose look stays
+    /// as it was is left as it was.
     pub(crate) fn draw(
-        (tick, fades): (
-            Res<'_, SimTick>,
-            Query<'_, '_, Ref<'_, MatchFade>, Allow<Unpredicted>>,
-        ),
+        (tick, rate): (Res<'_, SimTick>, Res<'_, MatchRate>),
+        fades: Query<'_, '_, Ref<'_, MatchFade>, Allow<Unpredicted>>,
         mut shown: ResMut<'_, ShownFade>,
         mut passes: Query<'_, '_, (&FadePass, &MaterialNode<FadeMaterial>, &mut Visibility)>,
         mut materials: ResMut<'_, Assets<FadeMaterial>>,
     ) {
         let now = tick.start();
         let fade = fades.single().ok();
-        if fade.as_ref().is_some_and(DetectChanges::is_changed) {
-            shown.begun = now;
+        if let Some(fade) = fade.as_ref().filter(|fade| fade.is_changed()) {
+            let back = rate.window(NewCues::JOINED_MS);
+            shown.begun = ShownFade::begun(fade, fade.is_added(), now, back);
         }
         let look = fade.and_then(|fade| FadeLook::of(&fade, shown.begun, now));
         shown.drawn = look.is_some();
@@ -124,6 +124,16 @@ impl ScreenFadePlugin {
 }
 
 impl ShownFade {
+    /// The tick the client steps `fade` from, which it first holds at its tick `now`: `now`, as
+    /// the client sees a fade a while after the server set it, so it shows the whole of a short
+    /// one; but its start, the server's tick, for one it first holds at its join or after a load,
+    /// `joined`, that began more than `back` ago, so a late joiner sees only what is left of it, as
+    /// it hears only the cues of the last second (03-game-scripting.md, A cue plays once).
+    fn begun(fade: &MatchFade, joined: bool, now: Tick, back: Ticks) -> Tick {
+        let late = joined && now.since(fade.start).is_some_and(|since| since > back);
+        if late { fade.start } else { now }
+    }
+
     /// Whether the match's fade is drawn over the world.
     pub(crate) const fn is_drawn(self) -> bool {
         self.drawn

@@ -22,7 +22,7 @@ fn templates() -> PlayerTemplateIni {
 fn each_named_side_is_a_player_of_its_own_team_and_each_pair_regards_as_its_sides_do() {
     // The neutral side; Civ, of the observer's template, which no player plays; The_Player, of
     // America's, whom a person plays; GLA, of a template the install lacks; and Ally, of
-    // America's. GLA calls The_Player and Ally enemies and Civ an ally; The_Player calls GLA an
+    // America's, in a color of its own. GLA calls The_Player and Ally enemies and Civ an ally; The_Player calls GLA an
     // enemy; Ally calls The_Player and GLA allies.
     let mut player = side("The_Player", "FactionAmerica", &[], &["GLA"]);
     player.is_human = true;
@@ -31,7 +31,10 @@ fn each_named_side_is_a_player_of_its_own_team_and_each_pair_regards_as_its_side
         side("Civ", "FactionObserver", &[], &[]),
         player,
         side("GLA", "FactionGLA", &["Civ"], &["The_Player", "Ally"]),
-        side("Ally", "FactionAmerica", &["The_Player", "GLA"], &[]),
+        MapSide {
+            color: Some([1, 2, 3]),
+            ..side("Ally", "FactionAmerica", &["The_Player", "GLA"], &[])
+        },
     ];
     let team = |name: &str, owner: &str| TeamTemplate {
         name: name.to_owned(),
@@ -62,6 +65,12 @@ fn each_named_side_is_a_player_of_its_own_team_and_each_pair_regards_as_its_side
             player("GLA", "player_3", MapPlays::Nobody, &none),
             player("Ally", "player_4", MapPlays::Nobody, &america),
         ]
+    );
+    // Civ wears its template's color, of none, black; The_Player America's blue; GLA, of no
+    // template, the neutral player's white; and Ally its side's own.
+    assert_eq!(
+        read.colors,
+        [[0, 0, 0], [0, 0, 255], [255, 255, 255], [1, 2, 3]]
     );
     // Each pair once, the earlier side first: how it regards the other, and, where the other
     // regards it otherwise, how that does.

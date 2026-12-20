@@ -6,9 +6,11 @@ use campfire_script::{
 use campfire_values::{TagProperty, Team};
 
 use crate::reveals::RevealArea;
+use crate::sight::Sight;
 use crate::vision_column::VisionColumn;
 use crate::vision_data::VisionData;
 use crate::vision_effect::VisionEffect;
+use crate::watch::Watch;
 
 /// The script API and data of `vision` beside the queries the view answers: the sight range, the
 /// reveal, and the hidden and detects tag properties.
@@ -42,6 +44,34 @@ impl VisionApi {
              radius: Distance,
              ms: ScriptLasting,
              team: Team| { Self::reveal(ctx, team, position, radius, ms) },
+        )
+        .call(
+            MemberDecl::call(
+                "set_sight",
+                &[&["unit", "range"]],
+                "gives `unit` a sight of `range` in meters in place of its type's, which its stats scale as they scale its type's, from this tick's Vision stage",
+            ),
+            |ctx: &mut Ctx, unit: Unit, range: Distance| {
+                let sight = Sight::new(range.get()).expect("a distance is no negative sight");
+                ctx.queue(VisionEffect::OwnSight {
+                    unit: unit.id,
+                    sight,
+                })
+            },
+        )
+        .call(
+            MemberDecl::call(
+                "set_watch",
+                &[&["unit", "range"]],
+                "gives `unit` a watch of `range` in meters in place of its type's, the range its guard's and its retaliation's ranges scale, which its stats scale as they scale its type's, from this tick's Vision stage",
+            ),
+            |ctx: &mut Ctx, unit: Unit, range: Distance| {
+                let watch = Watch::new(range.get()).expect("a distance is no negative watch");
+                ctx.queue(VisionEffect::OwnWatch {
+                    unit: unit.id,
+                    watch,
+                })
+            },
         )
         .tag_property(TagProperty::Hidden, Status::Runs(ApiVersion::FIRST))
         .tag_property(TagProperty::Detects, Status::Runs(ApiVersion::FIRST))

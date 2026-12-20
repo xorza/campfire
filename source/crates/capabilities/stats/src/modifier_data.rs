@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU32;
 
 use campfire_common::{DeclaredName, Ticks};
@@ -56,6 +56,10 @@ pub struct ModifierData {
     pub player: Option<DeclaredName>,
     #[serde(default)]
     pub params: BTreeMap<DeclaredName, Param>,
+    /// The params its stat changes read that each call that applies it gives, by the names it
+    /// reads them (04-capabilities/stats.md, A call may give a modifier's params).
+    #[serde(default)]
+    pub given: BTreeSet<DeclaredName>,
     #[serde(default)]
     pub state: BTreeMap<DeclaredName, StateDecl>,
 }

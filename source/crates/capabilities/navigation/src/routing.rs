@@ -7,13 +7,14 @@ use bevy_ecs::system::{Local, Query, Res, ResMut};
 use campfire_common::Tick;
 use campfire_math::Vec3;
 use campfire_sim::{DueIndex, DueUnit, Position, Removals, SimTick, StableId, UnitDues};
-use campfire_units::{Body, Dead, Destination, MoveStep};
+use campfire_units::{Body, Dead, Destination, MoveStep, Owner};
 use campfire_values::Team;
 
 use crate::aside_depth::AsideDepth;
 use crate::body_index::BodyIndex;
 use crate::crowd_costs::{CrowdCosts, CrowdWalls};
 use crate::footing::Footing;
+use crate::held_areas::HeldAreas;
 use crate::hemmed::Hemmed;
 use crate::path_walker::PathWalker;
 use crate::pathing_grid::PathingGrid;
@@ -66,11 +67,13 @@ impl Routing {
                     Option<&Team>,
                     Has<Trampler>,
                     Option<&Footing>,
+                    Option<&Owner>,
                 ),
                 Option<&PathWalker>,
             ),
             (With<MoveStep>, Without<Dead>),
         >,
+        areas: HeldAreas<'_, '_>,
         (mut lived, mut returned): (Removals<'_, '_, Dead>, Local<'_, Vec<Entity>>),
         (mut asks, mut excused): (ResMut<'_, DueIndex<Route>>, Local<'_, Vec<Range<usize>>>),
     ) {
@@ -84,7 +87,7 @@ impl Routing {
             destination,
             mut route,
             (mut progress, mut depth, mut hemmed),
-            (body, team, tramples, footing),
+            (body, team, tramples, footing, owner),
             path,
         ) in &mut units
         {
@@ -115,6 +118,7 @@ impl Routing {
                     let straight = from.filter(|_| route.is_reached() && route.asked().is_none());
                     let mut blocks = |from| {
                         grid.as_ref().is_some_and(|grid| {
+                            let area = areas.of(grid.grid(), owner);
                             let price = crowd.as_deref().and_then(|crowd| {
                                 let excused = goal.unit().and_then(|unit| {
                                     crowd.excuse(unit, (walker, team.copied()), &mut excused)
@@ -124,7 +128,8 @@ impl Routing {
                             });
                             let walkable = Walkable::of(grid.clearance(walker), &statics)
                                 .priced(price)
-                                .ignoring(goal.unit());
+                                .ignoring(goal.unit())
+                                .held_to(area.as_ref());
                             walkable.blocks(Segment::new(from, goal.at()))
                         })
                     };
@@ -181,7 +186,7 @@ impl Routing {
             Option<Res<'_, CrowdCosts>>,
         ),
         mut planner: Option<(ResMut<'_, RoutePlanner>, ResMut<'_, RouteBudget>)>,
-        mut units: AskingUnits<'_, '_>,
+        (mut units, areas): (AskingUnits<'_, '_>, HeldAreas<'_, '_>),
         (mut asks, mut index, mut held): (
             Local<'_, RouteAsks>,
             ResMut<'_, DueIndex<Route>>,
@@ -200,7 +205,7 @@ impl Routing {
             asking
         });
         asks.read(held.iter().map(|&DueUnit { id, entity }| {
-            let (_, _, &at, route, (body, tramples, footing), team, progress, leaving) =
+            let (_, _, &at, route, (body, tramples, footing, owner), team, progress, leaving) =
                 units.get(entity).expect("a walker that asks");
             // A stuck walker's route walls the friends hemmed in and the units of other teams, as
             // one of them may be what holds it (04-capabilities/navigation.md, A friend that
@@ -224,6 +229,9 @@ impl Routing {
                     walls,
                     goal: route.goal().expect("a unit that asked a route has a goal"),
                     ignores: route.unit().or_else(|| leaving?.container()),
+                    area: grid
+                        .as_deref()
+                        .and_then(|grid| areas.of(grid.grid(), owner)),
                 },
             }
         }));

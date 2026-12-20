@@ -59,6 +59,11 @@ impl RegionVisits {
         visits.inside.clone_from(&inside);
     }
 
+    /// Whether `visit`'s unit stands in its region.
+    pub(crate) fn holds(&self, visit: Visit) -> bool {
+        self.inside.binary_search(&visit).is_ok()
+    }
+
     /// Whether `visit`'s unit came into its region since the tick before.
     pub(crate) fn has_entered(&self, visit: Visit) -> bool {
         self.entered.binary_search(&visit).is_ok()

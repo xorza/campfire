@@ -16,22 +16,23 @@ use campfire_actions::{
     StartChecked, StartFrom, Targets, UseGroup,
 };
 use campfire_common::{PlayerSlot, Tick, Ticks};
+use campfire_declarations::ServerForm;
 use campfire_deliveries::{Deliverers, Delivering, Launcher};
 use campfire_math::{Num, RngStream, Rounding, Vec3};
 use campfire_players::{
     OnMatch, PlayerResources, PlayerRows, PlayerRowsMut, PlayersCall, PlayersWorld,
 };
 use campfire_script::{
-    ActionCast, Answered, CallError, CallStart, Ctx, ScriptBatch, ScriptId, ScriptValue,
-    ScriptsWorld, View,
+    ActionCast, Answered, CallError, CallStart, Ctx, LivingUnit, ScriptBatch, ScriptId,
+    ScriptValue, ScriptsWorld, View,
 };
 use campfire_sim::{
     DueUnit, Keyed, Ordered, Position, SimRng, SimTick, SimWorld, StableId, TickClock,
 };
 use campfire_stats::{PoolBook, StatsWorld, UnitPools, UnitPoolsReadOnly};
 use campfire_units::{
-    Body, Casting, Dead, Due, ForcedMove, HostTraps, Life, NotCasting, Owner, PoolPayer,
-    UnitsWorld, Walk, WalkGoal, WalkItem,
+    Body, Casting, Dead, Due, ForcedMove, HostTraps, Life, NotCasting, Owner, PoolPayer, SeenBy,
+    UnitSight, UnitsWorld, Walk, WalkGoal, WalkItem,
 };
 use campfire_values::{
     ActionId, ActionStart, Allegiance, DashDelivery, Motion, Rank, Relation, Relations, Team,
@@ -144,12 +145,12 @@ impl Casts {
     /// forced move keep from casting, or that lives no more, keeps its order, and stands: a cast
     /// it started or walked in range for goes back to it, and a charge ends, spending nothing. A
     /// charge its order released, or that is full, resolves.
-    pub(super) fn start_casts(
+    pub(super) fn start_casts<S: UnitSight>(
         (tick, rng): (Res<'_, SimTick>, Res<'_, SimRng>),
         book: Res<'_, ActionBook>,
         (resources, life): (PlayerRows<'_, '_, PlayerResources>, Res<'_, PoolBook>),
         mut cooldowns: PlayerRowsMut<'_, '_, PlayerCooldowns>,
-        targets: Targets<'_, '_>,
+        targets: Targets<'_, '_, S>,
         mut units: Query<
             '_,
             '_,
@@ -277,8 +278,8 @@ impl Casts {
                 aim,
                 rank: CheckRank::Slots,
             };
-            let check = reads.check(cast, relation, |id| targets.target(id));
-            let Some(StartChecked { checked, reach }) = times.start(check, Some(from)) else {
+            let check = reads.check(cast, relation, |id| targets.target_for(team, id));
+            let Some(StartChecked { checked, reach }) = times.start_from(check, from) else {
                 Self::drop_cast(&mut progress, walk.as_mut(), approached, dues);
                 continue;
             };
@@ -550,12 +551,12 @@ impl Casts {
     /// runs: one that passes its checks again cools down, and every due cast stops; one whose
     /// caster's tags keep it from casting, or that lives no more, goes back to its order. Its
     /// cost and its effects come from the server.
-    pub(super) fn predict_casts(
+    pub(super) fn predict_casts<S: UnitSight>(
         clock: TickClock<'_>,
         book: Res<'_, ActionBook>,
         (resources, life): (PlayerRows<'_, '_, PlayerResources>, Res<'_, PoolBook>),
         mut cooldowns: PlayerRowsMut<'_, '_, PlayerCooldowns>,
-        targets: Targets<'_, '_>,
+        targets: Targets<'_, '_, S>,
         mut casters: Query<
             '_,
             '_,
@@ -615,7 +616,7 @@ impl Casts {
                 progress.interrupt(dues);
                 continue;
             }
-            let living = |id| targets.target(id);
+            let living = |id| targets.target_for(team, id);
             let relation = |other| targets.relation(team, other);
             let cast = CastAt {
                 book: &book,
@@ -624,7 +625,7 @@ impl Casts {
                 rank: CheckRank::Started(rank),
             };
             let check = reads.check(cast, relation, living);
-            let resolved = times.start(check, None).map(|started| {
+            let resolved = times.start(check).map(|started| {
                 started.checked.resolved(ActionCall {
                     aim: casting,
                     start,
@@ -729,6 +730,17 @@ impl Casts {
         pools.pay(&prepared.resolved.values.cost);
     }
 
+    /// The living unit `id` of the scripts' view, when it does not hide from `team`, as the
+    /// server's last Vision stage tells (04-capabilities/vision.md, A hiding unit is no target for
+    /// those it hides from).
+    fn living_for(world: &World, view: &View, team: Team, id: StableId) -> Option<LivingUnit> {
+        let target = view.living(id)?;
+        let entity = world.entity_of(id)?;
+        let unit = world.entity(entity);
+        let sees = ServerForm::sees(unit.get::<SeenBy>(), team);
+        (!<Targets<'_, '_>>::hides(unit.get::<UnitTags>(), sees)).then_some(target)
+    }
+
     /// The cast of `entity` checked again, as `Prepared::of` gives it; `None` when it no longer
     /// passes its checks. A
     /// caster out of the scripts' view, a rider that works inside, casts with no script, as its
@@ -778,7 +790,7 @@ impl Casts {
                 .and_then(|owner| world.player_entity(owner.player_slot()))
                 .and_then(|player| world.get::<PlayerCooldowns>(player)),
         };
-        let living = |id| view.living(id);
+        let living = |id| Self::living_for(world, view, team, id);
         let relation = |other| view.relation(team, other);
         let cast = CastAt {
             book,
@@ -786,9 +798,7 @@ impl Casts {
             aim: casting,
             rank: CheckRank::Started(rank),
         };
-        let checked = times
-            .start(reads.check(cast, relation, living), None)?
-            .checked;
+        let checked = times.start(reads.check(cast, relation, living))?.checked;
         let passed = PassedCast {
             caster,
             allegiance: Allegiance {

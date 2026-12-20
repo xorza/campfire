@@ -1546,6 +1546,8 @@ pub(crate) mod samples {
         Coords = Left:1 Top:0 Right:3 Bottom:4\nEnd\n\
         MappedImage Buttons-Right\n Texture = Sign.tga\n Coords = Left:3 Top:0 Right:4 Bottom:4\nEnd\n\
         MappedImage SSUSA\n Texture = Sign.tga\n Coords = Left:2 Top:2 Right:4 Bottom:4\nEnd\n\
+        MappedImage America_ScoreScreen\n Texture = Sign.tga\n \
+        Coords = Left:0 Top:1 Right:4 Bottom:4\nEnd\n\
         MappedImage SAOptions\n Texture = Sign.tga\n Coords = Left:0 Top:0 Right:2 Bottom:2\nEnd\n\
         MappedImage SAOptionsH\n Texture = Sign.tga\n Coords = Left:2 Top:0 Right:4 Bottom:2\nEnd\n\
         MappedImage InGameUIAmericaBase\n Texture = Sign.tga\n \

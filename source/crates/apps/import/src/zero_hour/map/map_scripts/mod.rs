@@ -25,6 +25,7 @@ use crate::zero_hour::format::map::map_script_list::MapScriptList;
 use crate::zero_hour::format::map::map_script_list::map_script::{MapScript, MapScriptCall};
 use crate::zero_hour::format::map::map_script_list::script_param::{ParamType, ScriptParam};
 use crate::zero_hour::format::map::map_side::MapSide;
+use crate::zero_hour::format::map::mood::Mood;
 use crate::zero_hour::format::map::team_template::TeamTemplate;
 use crate::zero_hour::looks::axes;
 use crate::zero_hour::map::flag_modifier::FlagModifier;
@@ -89,7 +90,8 @@ impl<C> MapScriptsFile<C> {
 /// evaluations, 0 for every frame, its conditions as a list of lists, any one of which holds when
 /// all of its own hold, its actions, its actions when its conditions do not hold, and the place of
 /// the team its conditions name whose every instance it runs for, as `ScriptEngine` picks a
-/// script's condition team: one of several instances, else a singleton's.
+/// script's condition team: one of several instances, else a singleton's; and whether it sleeps
+/// while it does not hold.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub(crate) struct ScriptEntry {
     pub(crate) name: String,
@@ -105,6 +107,25 @@ pub(crate) struct ScriptEntry {
     pub(crate) actions_false: Vec<CallEntry>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) team: Option<i64>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) sleeps: bool,
+}
+
+impl ScriptEntry {
+    /// Whether it may sleep while it does not hold: one that is no subroutine, keeps no
+    /// condition team, waits no frames between its evaluations and does nothing when it does not
+    /// hold, whose conditions read only the flags, the counters and the timers, so an evaluation
+    /// that does not hold changes nothing and its conditions turn only as those do.
+    fn may_sleep(&self) -> bool {
+        let framed = !self.subroutine && self.team.is_none() && self.delay_frames == 0;
+        let state = |condition: &CallEntry| {
+            matches!(
+                condition.kind.as_str(),
+                MapScripts::FLAG | MapScripts::COUNTER | MapScripts::TIMER_EXPIRED
+            )
+        };
+        framed && self.actions_false.is_empty() && self.conditions.iter().flatten().all(state)
+    }
 }
 
 /// A group of scripts: its name, whether it is active and a subroutine, and the places of its
@@ -151,7 +172,8 @@ pub(crate) struct CallEntry {
 /// [[<x>, <z>], [<x>, <z>]] }`; a path's label, a table `{ path = "<label>" }`; a unit type, a
 /// table `{ unit_type = "<type>" }`; a button, by its place among the file's buttons, a table `{
 /// button = <place> }`; a panel flag, by its modifier and the value it is held at, a table `{
-/// modifier = "<modifier>", when = <truth> }`; the team or the unit the script runs for, a table
+/// modifier = "<modifier>", when = <truth> }`; a mood, by its stance, a table `{ stance =
+/// "<stance>" }`; the team or the unit the script runs for, a table
 /// `{ this = "team" }` or `{ this = "unit" }`; a name of nothing of the map, as the original names it, a table `{ lost =
 /// "<name>" }`, which names no place; or the places of the script and the group a script's name
 /// names, a table of `script` and `group`, each absent where none holds the name.
@@ -177,6 +199,7 @@ pub(crate) enum MapParam {
     Button(ButtonPlace),
     Press(PressPlace),
     Flag(FlagModifier),
+    Stance(StanceName),
     This(ThisParam),
     Lost(LostName),
     Script(ScriptPlaces),
@@ -215,6 +238,12 @@ pub(crate) struct AreaPlace {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct TagName {
     pub(crate) tag: DeclaredName,
+}
+
+/// The stance of a mood.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct StanceName {
+    pub(crate) stance: DeclaredName,
 }
 
 /// A list's place among the file's lists of unit types.
@@ -272,9 +301,10 @@ pub(crate) struct TypeName {
 /// it is a singleton, whose one instance a name finds only while active, whether an instance of it
 /// stays once empty, as a player's own team does, the places of the subroutine each new instance
 /// of it runs as the frame it is set active in ends, its unit types, what a reinforcement of it
-/// brings, and how its player's side builds and recruits it (campaign.md, A team is its
-/// prototype's newest instance; campaign.md, A player's own team is its units of no other;
-/// campaign.md, A side builds and recruits its teams).
+/// brings, how its player's side builds and recruits it, and the stance of the mood of each unit
+/// that joins it, none for a normal one (campaign.md, A team is its prototype's newest instance;
+/// campaign.md, A player's own team is its units of no other; campaign.md, A side builds and
+/// recruits its teams; campaign.md, A unit's mood is a stance).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct TeamEntry {
     pub(crate) name: String,
@@ -294,6 +324,8 @@ pub(crate) struct TeamEntry {
     pub(crate) reinforcement: Option<TeamReinforcement>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) ai: Option<TeamAi>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) stance: Option<DeclaredName>,
 }
 
 /// What `CREATE_REINFORCEMENT_TEAM` makes of a team, as `doCreateReinforcements` reads its
@@ -549,14 +581,15 @@ struct Resolve<'a> {
 impl MapScripts {
     /// The kinds of the conditions, then of the actions, that the rules package's mode runs,
     /// `packages/zero-hour/scripts/mode.rhai`, whose test finds each there.
-    pub(crate) const RUN: [RunKind; 234] = {
+    pub(crate) const RUN: [RunKind; 236] = {
         use ParamType::{
-            Angle, AttackPrioritySet, Boolean, Boundary, CommandButton, CommandButtonAbility,
-            CommandButtonAllAbilities, Comparison, Counter, Dialog, Flag, Int, KindOfParam,
-            LeftOrRight, Music, ObjectPanelFlag, ObjectStatus, ObjectType, ObjectTypeList, Point,
-            RadarEventType, Real, Relation, RevealName, Science, ScienceAvailability, Script,
-            ScriptSubroutine, ShakeIntensity, Side, Sound, SpecialPower, SurfacesAllowed, Team,
-            TextString, TriggerArea, Unit, Waypoint, WaypointPath,
+            AiMood, Angle, AttackPrioritySet, Boolean, Boundary, CommandButton,
+            CommandButtonAbility, CommandButtonAllAbilities, Comparison, Counter, Dialog, Flag,
+            Int, KindOfParam, LeftOrRight, Music, ObjectPanelFlag, ObjectStatus, ObjectType,
+            ObjectTypeList, Point, RadarEventType, Real, Relation, RevealName, Science,
+            ScienceAvailability, Script, ScriptSubroutine, ShakeIntensity, Side, Sound,
+            SpecialPower, SurfacesAllowed, Team, TextString, TriggerArea, Unit, Waypoint,
+            WaypointPath,
         };
         const OF_TEAM: &[ParamType] = &[Team, TriggerArea, SurfacesAllowed];
         const FADE: &[ParamType] = &[Real, Real, Int, Int, Int];
@@ -771,6 +804,8 @@ impl MapScripts {
             kind("team_stop", &[Team]),
             kind("named_stop", &[Unit]),
             kind("named_set_held", &[Unit, Boolean]),
+            kind("named_set_attitude", &[Unit, AiMood]),
+            kind("team_set_attitude", &[Team, AiMood]),
             kind("set_train_held", &[Unit, Boolean]),
             kind("named_set_evac_left_or_right", &[Unit, LeftOrRight]),
             kind(
@@ -910,13 +945,16 @@ impl MapScripts {
     /// The places of a command set, `MAX_COMMANDS_PER_SET`.
     const SET_PLACES: RangeInclusive<u8> = 1..=18;
 
-    /// The conditions that ask who came into or left an area, which the mode then watches.
-    const WATCHES: [&str; 5] = [
+    /// The conditions that ask who came into or left an area, or whether a team stands in it,
+    /// which the mode then watches (09-zero-hour.md, An area's units are the engine's to find).
+    const WATCHES: [&str; 7] = [
         "named_entered_area",
         "named_exited_area",
         "team_entered_area_partially",
         "team_entered_area_entirely",
         "team_exited_area_partially",
+        "team_inside_area_partially",
+        "team_outside_area_entirely",
     ];
 
     /// The areas a skirmish's scripts name by the player whose they are, each with the area of the
@@ -989,6 +1027,11 @@ impl MapScripts {
     /// The action that shows the map's sky.
     const SKY: &str = "draw_skybox_begin";
 
+    /// The conditions that read a flag, a counter and a timer.
+    const FLAG: &str = "flag";
+    const COUNTER: &str = "counter";
+    const TIMER_EXPIRED: &str = "timer_expired";
+
     /// The action that turns the view to and fro by a place.
     const TREMOR: &str = "camera_add_shaker_at";
 
@@ -1015,12 +1058,12 @@ impl MapScripts {
 
     /// The fields of the mode's state that hold what the map's scripts change, none sent to a
     /// client: the frames run, and, by place, whether each script and each group is active, the
-    /// frame each script is next evaluated at, each counter's value and whether it counts down, a
-    /// timer, each flag's value, and how each player regards each, a row of the players' count a
-    /// player; each team a script's relation override names, in the order they came, and each
-    /// override, the pair of those it relates and how the first regards the second; the units the
-    /// scripts keep, on a team or of a name: the id of each, each instance's first among them, each
-    /// team's first instance, newest first, each instance's state, each team's player, -1 for the
+    /// frame each script is next evaluated at, the scripts asleep, each counter's value and
+    /// whether it counts down, a timer, each flag's value, and how each player regards each, a row
+    /// of the players' count a player; each team a script's relation override names, in the order
+    /// they came, and each override, the pair of those it relates and how the first regards the
+    /// second; the units the scripts keep, on a team or of a name: the id of each, each instance's
+    /// first among them, each team's first instance, newest first, each instance's state, each team's player, -1 for the
     /// neutral side, and whether one was set created, and the unit each name holds, -1 for none, as
     /// a unit gone leaves the list of units alone;
     /// whether each type of the lists is in its own; the frame each sound a condition asked the end
@@ -1038,8 +1081,9 @@ impl MapScripts {
     /// unit a train made with its factory, by their ids, for the next frame to hand out, and of
     /// each team its production priority and the frame its conditions next let it be built at,
     /// and of each player the skill set it buys from and its points as it last bought
-    /// (09-zero-hour.md, The scripts' memory is the mode's state; campaign.md, A team is its
-    /// prototype's newest instance; campaign.md, A side builds by its build list; campaign.md, A
+    /// (09-zero-hour.md, The scripts' memory is the mode's state; 09-zero-hour.md, A script of the
+    /// scripts' state sleeps until that state turns; campaign.md, A team is its prototype's newest
+    /// instance; campaign.md, A side builds by its build list; campaign.md, A
     /// side builds and recruits its teams; campaign.md, A side builds the team its conditions call
     /// for).
     pub(crate) fn state() -> BTreeMap<DeclaredName, StateFieldDecl> {
@@ -1051,6 +1095,7 @@ impl MapScripts {
             ("map_frame", StateType::Int),
             ("map_active", StateType::BoolList),
             ("map_next", StateType::IntList),
+            ("map_sleeping", StateType::IntList),
             ("map_groups", StateType::BoolList),
             ("map_counters", StateType::IntList),
             ("map_timers", StateType::BoolList),
@@ -1077,6 +1122,8 @@ impl MapScripts {
             ("map_tunnel_guards", StateType::IntList),
             ("map_bases", StateType::IntList),
             ("map_bases_off", StateType::BoolList),
+            ("map_base_next", StateType::IntList),
+            ("map_base_ready", StateType::IntList),
             ("map_units_on", StateType::BoolList),
             ("map_ai_next", StateType::IntList),
             ("map_ai_timer", StateType::IntList),
@@ -1459,7 +1506,7 @@ impl MapScripts {
             .collect::<Result<_, _>>()?;
         let actions = self.actions(&script.actions, &script.name, resolve)?;
         let actions_false = self.actions(&script.actions_false, &script.name, resolve)?;
-        Ok(ScriptEntry {
+        let mut entry = ScriptEntry {
             name: script.name.clone(),
             group,
             active: script.active,
@@ -1471,7 +1518,10 @@ impl MapScripts {
             actions,
             actions_false,
             team: Self::condition_team(script, resolve),
-        })
+            sleeps: false,
+        };
+        entry.sleeps = entry.may_sleep();
+        Ok(entry)
     }
 
     /// The entries of `calls`, an action list of the script `script`: each as `call` gives it, but
@@ -1622,6 +1672,8 @@ impl MapScripts {
             members,
             reinforcement,
             ai,
+            stance: (template.mood() != Mood::Normal)
+                .then(|| resolve.rules.stance(template.mood()).clone()),
             ..base.clone()
         }
     }
@@ -1721,6 +1773,9 @@ impl MapScripts {
                 // One of `Relationship`'s three.
                 ParamType::Relation if (0..=2).contains(int) => MapParam::Int(i64::from(*int)),
                 ParamType::Relation => return Err(refused()),
+                ParamType::AiMood => MapParam::Stance(StanceName {
+                    stance: resolve.rules.stance(Mood::of(*int)).clone(),
+                }),
                 ParamType::Sound | ParamType::Dialog | ParamType::Music | ParamType::TextString => {
                     let names = match kind {
                         ParamType::Music => &mut resolve.music,

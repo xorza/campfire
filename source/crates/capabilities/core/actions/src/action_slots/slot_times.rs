@@ -11,7 +11,7 @@ use campfire_sim::{SimComponent, StableId};
 use campfire_states::{Replication, SentPredicted};
 use campfire_visibility::DataKind;
 
-use campfire_units::{Body, PoolCost, PoolPayer, PoolPurse, UnitEntity};
+use campfire_units::{Body, PoolCost, PoolPayer, PoolPurse, UnitEntity, UnitSight};
 use campfire_values::{ActionId, Rank, Relation, Team, UnitTags};
 use serde::de::Error;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -177,10 +177,10 @@ impl SlotTime {
 /// Where a start measures the reach of an action from: the unit's place and body, as `targets`
 /// measure reach.
 #[derive(Debug, Clone, Copy)]
-pub struct StartFrom<'a, 'w, 's> {
+pub struct StartFrom<'a, 'w, 's, S: UnitSight> {
     pub position: Vec3,
     pub body: Option<&'a Body>,
-    pub targets: &'a Targets<'w, 's>,
+    pub targets: &'a Targets<'w, 's, S>,
 }
 
 /// An action its start checked: what passed its checks, and how its target lies against its
@@ -194,8 +194,7 @@ pub struct StartChecked<'b> {
 impl SlotTimes {
     /// The start step of every kind of action, which each kind's own system takes at its own
     /// moment (04-capabilities/actions.md, Each kind calls the shared steps): `check`'s checks,
-    /// and with `from` its point target clamped into its range, as its aim clamps, and its reach
-    /// tested; none when it fails a check.
+    /// measured from no place, so within reach; none when it fails a check.
     pub fn start<'b>(
         &self,
         check: ActionCheck<
@@ -205,13 +204,28 @@ impl SlotTimes {
             impl Fn(StableId) -> Option<LivingUnit>,
             impl PoolPurse,
         >,
-        from: Option<StartFrom<'_, '_, '_>>,
+    ) -> Option<StartChecked<'b>> {
+        let checked = self.checked_action(check)?;
+        let reach = RangeFit::Within;
+        Some(StartChecked { checked, reach })
+    }
+
+    /// The start step, as `start` takes it, of an action measured from `from`: its point target
+    /// clamped into its range, as its aim clamps, and its reach tested.
+    pub fn start_from<'b, S: UnitSight>(
+        &self,
+        check: ActionCheck<
+            'b,
+            '_,
+            impl Fn(Team) -> Relation,
+            impl Fn(StableId) -> Option<LivingUnit>,
+            impl PoolPurse,
+        >,
+        from: StartFrom<'_, '_, '_, S>,
     ) -> Option<StartChecked<'b>> {
         let mut checked = self.checked_action(check)?;
-        let reach = from.map_or(RangeFit::Within, |from| {
-            checked.clamp(from.position, Body::shape_of(from.body), from.targets);
-            checked.reach(from.position, from.body, from.targets)
-        });
+        checked.clamp(from.position, Body::shape_of(from.body), from.targets);
+        let reach = checked.reach(from.position, from.body, from.targets);
         Some(StartChecked { checked, reach })
     }
 

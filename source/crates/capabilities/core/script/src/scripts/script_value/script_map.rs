@@ -16,6 +16,11 @@ impl ScriptMap {
         Dynamic::from_map(self.0)
     }
 
+    /// Each name it holds, in the order of the names, with its value.
+    pub fn iter(&self) -> impl ExactSizeIterator<Item = (&str, ScriptValue)> {
+        (self.0.iter()).map(|(name, value)| (name.as_str(), ScriptValue::of_engine(value.clone())))
+    }
+
     /// The value of `name`; none for a name the table lacks.
     pub fn get(&self, name: &str) -> Option<ScriptValue> {
         self.0.get(name).cloned().map(ScriptValue::of_engine)

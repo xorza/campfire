@@ -98,6 +98,7 @@ fn unit(name: Option<&str>) -> PlacedUnitData {
         from: None,
         rail: None,
         variation: None,
+        dead: false,
         name: name.map(str::to_owned),
         owner: None,
         params: BTreeMap::new(),
@@ -1215,6 +1216,14 @@ fn flags_subroutines_and_regards_take_their_places() {
                     param(ParamType::Relation, 2, ""),
                 ],
             ),
+            call(
+                "NAMED_SET_ATTITUDE",
+                vec![tank(), param(ParamType::AiMood, -2, "")],
+            ),
+            call(
+                "NAMED_SET_ATTITUDE",
+                vec![tank(), param(ParamType::AiMood, 5, "")],
+            ),
         ],
     );
     let folder = ScriptGroup {
@@ -1304,6 +1313,12 @@ fn flags_subroutines_and_regards_take_their_places() {
     };
     let of = |player| MapParam::Player(PlayerPlace { player });
     let places = |script, group| MapParam::Script(ScriptPlaces { script, group });
+    // A mood is its stance, a value past the moods the normal one's.
+    let stance = |name: &str| {
+        MapParam::Stance(StanceName {
+            stance: DeclaredName::new(name).unwrap(),
+        })
+    };
     assert_eq!(
         file.scripts[1].conditions,
         [[
@@ -1321,9 +1336,15 @@ fn flags_subroutines_and_regards_take_their_places() {
             entry("call_subroutine", vec![places(Some(0), None)]),
             entry("call_subroutine", vec![places(None, Some(0))]),
             entry("player_relates_player", vec![of(0), of(1), int(2)]),
+            entry("named_set_attitude", vec![the_tank(), stance("sleep")]),
+            entry("named_set_attitude", vec![the_tank(), stance("normal")]),
         ]
     );
     assert_eq!(file.scripts[0].actions, [entry("no_op", Vec::new())]);
+    // `Sub` is a subroutine and `Init` reads a unit, so neither sleeps; `First`, `Second` and
+    // `Relates`, of no condition, do.
+    let sleeps: Vec<bool> = file.scripts.iter().map(|script| script.sleeps).collect();
+    assert_eq!(sleeps, [false, false, true, true, true]);
     // A relation of no `Relationship`, past `ALLIES`, is refused.
     let converted = MapScripts::of_sides(&sides(3), &players, names);
     assert!(
@@ -1350,6 +1371,7 @@ fn units_the_scripts_make_and_move_name_their_teams_waypoints_and_types() {
         members: Vec::new(),
         reinforcement: None,
         ai: None,
+        stance: None,
     };
     let teams = [
         team("Raiders", Some(0)),
@@ -1569,6 +1591,7 @@ fn a_team_brings_its_reinforcement_runs_its_creation_and_holds_its_scripts_insta
         members: Vec::new(),
         reinforcement: None,
         ai: None,
+        stance: None,
     };
     // The scripts name `teamThe_Player`, so the file holds `Camp`, a team of its player's with a
     // placed unit that no script names, after those they do; `Empty`, of none, and `Foe`, another
@@ -1821,6 +1844,7 @@ fn areas_kinds_and_lists_of_types_take_their_places_and_the_entered_areas_are_wa
         members: Vec::new(),
         reinforcement: None,
         ai: None,
+        stance: None,
     }];
     let area = |name| param(ParamType::TriggerArea, 0, name);
     let of_type = |name| param(ParamType::ObjectType, 0, name);
@@ -2206,4 +2230,59 @@ fn reveals_take_their_players_and_places_and_borders_their_corners() {
     let below = vec![at("Gate"), real(-1.0), side_of("Enemy")];
     let refused = converted(vec![call("MAP_REVEAL_AT_WAYPOINT", below)]);
     assert_eq!(refused, Err(MapError::ScriptParam("Reveals".to_owned())));
+}
+
+#[test]
+fn a_script_of_the_flags_counters_and_timers_alone_sleeps() {
+    let call = |kind: &str, params: Vec<MapParam>| CallEntry {
+        kind: kind.to_owned(),
+        params,
+    };
+    let flag = call("flag", vec![MapParam::Int(0), MapParam::Bool(true)]);
+    let less = MapParam::Operator("<");
+    let counter = call("counter", vec![MapParam::Int(1), less, MapParam::Int(3)]);
+    let expired = call("timer_expired", vec![MapParam::Int(0)]);
+    let unit = MapParam::Unit(UnitPlace {
+        name: 0,
+        unit: Some(0),
+    });
+    let world = call("named_not_destroyed", vec![unit]);
+    let entry = |conditions: Vec<Vec<CallEntry>>| ScriptEntry {
+        name: String::new(),
+        group: None,
+        active: true,
+        one_shot: false,
+        subroutine: false,
+        levels: [true; 3],
+        delay_frames: 0,
+        conditions,
+        actions: Vec::new(),
+        actions_false: Vec::new(),
+        team: None,
+        sleeps: false,
+    };
+    let state = || vec![vec![flag.clone()], vec![counter.clone(), expired.clone()]];
+    // Of the state alone, of two lists, and of none, which never holds.
+    assert!(entry(state()).may_sleep());
+    assert!(entry(Vec::new()).may_sleep());
+    // A condition of the world; a subroutine, one evaluated each 30 frames, one that runs
+    // actions when it does not hold, and one of a condition team.
+    assert!(!entry(vec![vec![flag.clone(), world]]).may_sleep());
+    let changed: [fn(&mut ScriptEntry); 4] = [
+        |script| script.subroutine = true,
+        |script| script.delay_frames = 30,
+        |script| {
+            let none = CallEntry {
+                kind: "no_op".to_owned(),
+                params: Vec::new(),
+            };
+            script.actions_false = vec![none];
+        },
+        |script| script.team = Some(0),
+    ];
+    for change in changed {
+        let mut script = entry(state());
+        change(&mut script);
+        assert!(!script.may_sleep(), "{script:?}");
+    }
 }

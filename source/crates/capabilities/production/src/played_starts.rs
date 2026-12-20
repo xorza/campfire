@@ -10,14 +10,15 @@ use campfire_units::PlayerUnits;
 use campfire_values::ActionId;
 
 use crate::start_checks::StartChecks;
+use crate::start_cost::StartCost;
 
 /// What the units of the players the mode plays may start as the tick begins: each train, research
-/// and build, by unit, then by action, rising, as the order's own checks find them, which the mode
-/// reads (03-game-scripting.md, The mode reads what a player it plays may start). None in a match
+/// and build whatever its cost, with whether its player affords it, by unit, then by action,
+/// rising, as the order's own checks find them, which the mode reads (03-game-scripting.md, The mode reads what a player it plays may start). None in a match
 /// whose mode plays no player, so a skirmish pays nothing.
 #[derive(Resource, Debug, Default)]
 pub(crate) struct PlayedStarts {
-    starts: Vec<(StableId, ActionId)>,
+    starts: Vec<(StableId, ActionId, StartCost)>,
 }
 
 /// What the list reads besides the checks: the players the mode plays, their units, each unit's
@@ -68,8 +69,11 @@ impl PlayedStarts {
                             ActionKind::Train | ActionKind::Research | ActionKind::Build
                         )
                     });
-                    if starts && checks.may_start(id, at, now) {
-                        list.starts.push((id, action));
+                    if !starts {
+                        continue;
+                    }
+                    if let Some(cost) = checks.may_start(id, at, now) {
+                        list.starts.push((id, action, cost));
                     }
                 }
             }
@@ -79,7 +83,7 @@ impl PlayedStarts {
     }
 
     /// The list, by unit, rising, then by action.
-    pub(crate) fn starts(&self) -> &[(StableId, ActionId)] {
+    pub(crate) fn starts(&self) -> &[(StableId, ActionId, StartCost)] {
         &self.starts
     }
 }

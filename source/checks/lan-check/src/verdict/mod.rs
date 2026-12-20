@@ -3,8 +3,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use campfire_codec::JsonValue;
 use campfire_common::{PlayerSlot, Tick};
 use campfire_host::{
-    BoundNear, InputLogged, InputsDiscarded, Listening, MatchStarted, OrdersSent, SessionWritten,
-    VitalsSampled,
+    BoundNear, InputLogged, InputsDiscarded, JournalSyncSlow, Listening, MatchStarted, OrdersSent,
+    SessionWritten, VitalsSampled,
 };
 use campfire_log::{LogEvent, LogLevel};
 use campfire_net::{LinkLossCause, LinkLost, ServerVitals};
@@ -78,13 +78,15 @@ impl Verdict {
     }
 
     /// Checks that `process` logged no warning or error but the inputs a resume discarded, which
-    /// the orders' check counts, and no bound near its end (11-net-stack/testing.md, The LAN check
-    /// judges by vitals), and keeps its last sample of its vitals.
+    /// the orders' check counts, and a slow sync of a journal, its disk's (11-net-stack/testing.md,
+    /// The LAN check takes a slow disk), and no bound near its end (11-net-stack/testing.md, The
+    /// LAN check judges by vitals), and keeps its last sample of its vitals.
     fn read_lines(&mut self, process: Process, log: &ProcessLog) {
         let mut last = None;
         for line in log.lines() {
-            let discarded = matches!(line.read::<InputsDiscarded>(), Ok(Some(_)) | Err(_));
-            if line.level >= LogLevel::Warn && !discarded {
+            let taken = matches!(line.read::<InputsDiscarded>(), Ok(Some(_)))
+                || matches!(line.read::<JournalSyncSlow>(), Ok(Some(_)));
+            if line.level >= LogLevel::Warn && !taken {
                 self.failures.push(CheckFailure::Warned {
                     process,
                     level: line.level,

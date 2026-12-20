@@ -179,7 +179,7 @@ pub use crate::payer::Payer;
 pub use crate::pipeline_field::PipelineField;
 pub use crate::planned_effect::PlannedEffect;
 pub use crate::player_bars::{
-    BarredOrder, PlayerBars, StartBarBook, TypeBar, TypeBarredData, UnitCommand,
+    BarredOrder, MakingBar, PlayerBars, StartBarBook, TypeBar, TypeBarredData, UnitCommand,
 };
 pub use crate::player_cooldowns::{PlayerCooldown, PlayerCooldowns};
 pub use crate::price::Price;

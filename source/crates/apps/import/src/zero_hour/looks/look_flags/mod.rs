@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use campfire_airfields::Airfields;
 use campfire_client_files::{
-    AttackPhase, ConditionTest, DoorStage, LifeShare, SiteStage, SteerStage,
+    AttackPhase, ConditionTest, DoorStage, LifeShare, OwnCondition, SiteStage, SteerStage,
 };
 use campfire_common::DeclaredName;
 use campfire_math::Num;
@@ -16,6 +16,7 @@ use crate::zero_hour::format::ini::object_ini::ObjectIni;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::UpgradeEffect;
 use crate::zero_hour::format::ini::object_ini::set_condition::{SetCondition, SetKind};
+use crate::zero_hour::looks::own_look::OwnLook;
 use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::types::upgrade_tag;
 
@@ -55,6 +56,8 @@ pub(crate) struct LookFlags {
     burned: DeclaredName,
     riders: [DeclaredName; 8],
     upgraded: BTreeSet<DeclaredName>,
+    night: OwnCondition,
+    snow: OwnCondition,
 }
 
 /// A flag's condition: its name, and its test, none for a condition no test says.
@@ -137,6 +140,8 @@ impl LookFlags {
             ]
             .map(|rider| names.set_condition(SetKind::Weapon, rider).clone()),
             upgraded,
+            night: OwnLook::night(names),
+            snow: OwnLook::snow(names),
         })
     }
 
@@ -207,7 +212,12 @@ impl LookFlags {
             attack if let Some(test) = Self::attack(attack) => test,
             door if let Some(test) = Self::door(door) => test,
             rider if let Some(test) = self.rider(rider) => test,
-            "night" | "snow" => ConditionTest::Map,
+            "night" => ConditionTest::Map {
+                own: Some(self.night.clone()),
+            },
+            "snow" => ConditionTest::Map {
+                own: Some(self.snow.clone()),
+            },
             "damaged" => ConditionTest::Life(self.damaged),
             "reallydamaged" => ConditionTest::Life(self.really_damaged),
             "dying" | "rubble" => ConditionTest::Dead,

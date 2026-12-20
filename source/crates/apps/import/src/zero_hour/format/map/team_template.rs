@@ -5,6 +5,7 @@ use crate::zero_hour::format::latin_1;
 use crate::zero_hour::format::map::chunk_reader::ChunkReader;
 use crate::zero_hour::format::map::error::MapReadError;
 use crate::zero_hour::format::map::map_dict::{self, DictValue};
+use crate::zero_hour::format::map::mood::Mood;
 
 /// A team template, as `TeamTemplateInfo` reads its dictionary, of a map's sides or of the skirmish
 /// scripts: its name, its owner's side, its units, its production's priority, its rise on success
@@ -65,6 +66,11 @@ pub(crate) struct TeamScripts {
 }
 
 impl TeamTemplate {
+    /// The mood of each unit that joins it, as `Object::setTeam` gives it its attitude.
+    pub(crate) const fn mood(&self) -> Mood {
+        Mood::of(self.aggressiveness)
+    }
+
     /// The most unit types of a team, `MAX_UNIT_TYPES`.
     const UNIT_TYPES: usize = 7;
     /// The most generic hooks of a team, `MAX_GENERIC_SCRIPTS`.

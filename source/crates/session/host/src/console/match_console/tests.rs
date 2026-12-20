@@ -192,7 +192,7 @@ fn a_run_plays_until_its_end_and_pauses_there() {
     );
     assert_eq!((pace.is_paused(), pace.speed()), (true, PaceSpeed::Half));
 
-    // Three ticks more, 3 to 5: it plays at four times, and another run or a pace waits for it.
+    // Three ticks more, 3 to 5: it plays at the fastest speed, and another run or a pace waits for it.
     let replies = answers(
         &world,
         [
@@ -208,7 +208,7 @@ fn a_run_plays_until_its_end_and_pauses_there() {
     assert_eq!(answered(replies), [under_way.clone(), under_way]);
     assert_eq!(
         (pace.is_paused(), pace.speed()),
-        (false, PaceSpeed::Quadruple)
+        (false, PaceSpeed::Fastest)
     );
     let held = |world: &mut World| {
         MatchConsole::hold(world);

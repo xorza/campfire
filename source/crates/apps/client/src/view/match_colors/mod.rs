@@ -7,7 +7,7 @@ use bevy::ecs::resource::Resource;
 use bevy::ecs::system::{Query, Res, ResMut};
 use bevy::mesh::MeshTag;
 use bevy::render::storage::ShaderBuffer;
-use campfire_client_files::{ColorsFile, MarkTint, TagMark};
+use campfire_client_files::{ColorsFile, MapColors, MarkTint};
 use campfire_common::DeclaredName;
 use campfire_mode::MatchPicks;
 use campfire_players::Player;
@@ -20,21 +20,34 @@ use crate::view::float_num::FloatNum;
 use crate::view::wearer::Wearer;
 
 /// The colors the models are painted by, in one buffer every file material reads: each team's and
-/// each player's, then each tint, in linear light: the build preview's, then each step of each tag
-/// mark's fade, from its first to its whole tint, of each wearer's color for a mark of the color its
-/// unit wears. A mesh's tag names its wearer's place and its tint's in it, so one material serves
+/// each player's, then each tint, in linear light: the build preview's, then each step of the fade
+/// of each tag mark's and of the selection flash's tint, from its first to its whole tint, of each
+/// wearer's color for a tint of the color its unit wears. A mesh's tag names its wearer's place and its tint's in it, so one material serves
 /// every player, and a player's new color repaints no mesh (02-engine-core.md, Match colors in the
 /// one material; 02-engine-core.md, A tag marks its unit).
 #[derive(Resource, Debug, Clone, PartialEq)]
 pub(crate) struct MatchColors {
     file: ColorsFile,
-    /// The color each player slot of the match wears, by its index: its pick's, or its team's.
+    /// The color each player slot of the match wears, by its index: the map's, its pick's, or its
+    /// team's.
     players: Vec<[u8; 3]>,
+    /// The player slots, from the first, whose colors the map gives, which no pick changes.
+    fixed: usize,
     marks: Vec<MarkColors>,
 }
 
-/// A tag mark's tints in the buffer: what it tints by, and the place of its first step among the
-/// tints.
+/// What a match's colors are made of: the mode's colors file, the map's, the match's player
+/// slots, and the faded tints, as `HudFile::tints` gives them.
+#[derive(Debug, Default)]
+pub(crate) struct ColorSources {
+    pub(crate) file: ColorsFile,
+    pub(crate) map: MapColors,
+    pub(crate) player_slots: usize,
+    pub(crate) tints: Vec<MarkTint>,
+}
+
+/// A faded tint's steps in the buffer, a tag mark's or the selection flash's: what it tints by,
+/// and the place of its first step among the tints.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct MarkColors {
     tint: MarkTint,
@@ -61,7 +74,8 @@ pub(crate) enum Opacity {
 
 /// A tint over a whole model, which adds to its light: red over a build that may not stand there,
 /// as Zero Hour's `IllegalBuildColor` tints its placement's drawable; or the step `step`, from 0,
-/// of the fade of the tag mark `mark`, by the mark's place among the HUD file's.
+/// of the fade of the tint at `mark` of the HUD file's `HudFile::tints`, a tag mark's by its place
+/// or, past them, the selection flash's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Tint {
     Blocked,
@@ -80,20 +94,23 @@ impl MatchColors {
     /// The bit of a mesh's tag that draws it at half opacity, above the tint's place.
     const HALF: u32 = 1 << 31;
 
-    /// The colors of `file`, for `player_slots` player slots, each in its team's order's until its
-    /// own is known, and of the tints of `marks`.
-    pub(crate) fn new(file: ColorsFile, player_slots: usize, marks: &[TagMark]) -> Self {
+    /// The colors of `sources`: each player slot's the map's, or in its team's order's until its
+    /// own is known (campaign.md, A map's player wears its side's color).
+    pub(crate) fn new(sources: ColorSources) -> Self {
+        let ColorSources {
+            file,
+            map,
+            player_slots,
+            tints,
+        } = sources;
         let teams = file.teams();
         let worn = teams.len() + player_slots;
         // The build preview's tint is the first.
         let mut start = 1;
-        let marks = marks.iter().map(|mark| {
-            let colors = MarkColors {
-                tint: mark.tint,
-                start,
-            };
+        let marks = tints.iter().map(|&tint| {
+            let colors = MarkColors { tint, start };
             start += usize::from(Self::FADE_STEPS)
-                * match mark.tint {
+                * match tint {
                     MarkTint::Color(_) => 1,
                     MarkTint::Worn => worn,
                 };
@@ -102,14 +119,15 @@ impl MatchColors {
         Self {
             marks: marks.collect(),
             players: (0..player_slots)
-                .map(|at| teams[at % teams.len()])
+                .map(|at| (map.players.get(at)).map_or(teams[at % teams.len()], |&color| color))
                 .collect(),
+            fixed: map.players.len().min(player_slots),
             file,
         }
     }
 
-    /// Gives each player the color of the value it holds of the mode's choice of colors, or its
-    /// team's, as the match's picks or a player's team change.
+    /// Gives each player whose color the map does not give the color of the value it holds of the
+    /// mode's choice of colors, or its team's, as the match's picks or a player's team change.
     pub(crate) fn wear(
         picks: Query<'_, '_, Ref<'_, MatchPicks>, Allow<Unpredicted>>,
         players: Query<'_, '_, (&Player, Ref<'_, Team>), Allow<Unpredicted>>,
@@ -126,6 +144,9 @@ impl MatchColors {
         for (player, team) in &players {
             let team = *team;
             let player_slot = player.player_slot();
+            if player_slot.index() < colors.fixed {
+                continue;
+            }
             let color = colors.color_of(team, |choice| picks?.value(choices, player_slot, choice));
             if colors.players[player_slot.index()] != color {
                 colors.players[player_slot.index()] = color;
@@ -272,145 +293,4 @@ impl Opacity {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::collections::BTreeMap;
-
-    use campfire_client_files::PlayerColors;
-    use campfire_common::PlayerSlot;
-    use campfire_math::Num;
-
-    use super::*;
-
-    #[test]
-    fn a_tag_names_its_wearer_s_place_low_and_its_tint_s_high_each_from_one() {
-        // Two teams' colors and no player's, then the one tint: team 3 is the second's place, 2,
-        // and the tint is third, so 3 in the high half.
-        let file = || ColorsFile::new(vec![[255, 0, 0], [0, 0, 255]], None).unwrap();
-        let colors = MatchColors::new(file(), 0, &[]);
-        let tag = |team: Option<u8>, tint| {
-            colors
-                .tag(Paint {
-                    wearer: team.map(|team| Wearer::Team(Team::new(team))),
-                    tint,
-                    opacity: Opacity::Full,
-                })
-                .value
-        };
-        assert_eq!(tag(None, None), 0);
-        assert_eq!(tag(Some(0), None), 1);
-        assert_eq!(tag(Some(3), None), 2);
-        assert_eq!(tag(Some(3), Some(Tint::Blocked)), 2 | (3 << 16));
-        assert_eq!(tag(None, Some(Tint::Blocked)), 3 << 16);
-        // Half opacity is the top bit, beside the team's and the tint's places.
-        let half = |team: Option<u8>, tint| {
-            let opacity = Opacity::Half;
-            let wearer = team.map(|team| Wearer::Team(Team::new(team)));
-            colors
-                .tag(Paint {
-                    wearer,
-                    tint,
-                    opacity,
-                })
-                .value
-        };
-        assert_eq!(half(None, None), 1 << 31);
-        assert_eq!(
-            half(Some(3), Some(Tint::Blocked)),
-            2 | (3 << 16) | (1 << 31)
-        );
-        assert_eq!(Opacity::of(TagSet::default()), Opacity::Full);
-        assert_eq!(
-            Opacity::of(TagSet::from([Vision::HIDING.tag()])),
-            Opacity::Half
-        );
-        // The buffer's colors, in linear light: sRGB's full red and blue are full, and the tint
-        // red.
-        assert_eq!(
-            colors.linear(),
-            [
-                [1.0, 0.0, 0.0, 1.0],
-                [0.0, 0.0, 1.0, 1.0],
-                [1.0, 0.0, 0.0, 1.0]
-            ]
-        );
-        // A mark's tint of −0.5 follows the build's, in 30 steps of its fade: team 3 and the
-        // mark's first step, the third color past the two teams', 4, and its last, 33.
-        let mark = TagMark {
-            tag: DeclaredName::new("disabled").unwrap(),
-            tint: MarkTint::Color([-Num::HALF; 3]),
-            fade_ms: 1000,
-            blink_ms: None,
-            stills: true,
-            icon: None,
-        };
-        let worn = TagMark {
-            tint: MarkTint::Worn,
-            ..mark.clone()
-        };
-        let colors = MatchColors::new(file(), 0, &[mark, worn]);
-        // A mark of the color worn follows, 30 steps of each team's: team 3's, the second's, first
-        // step is the 30 + 30 + 1st past the build's tint and the two colors, 64. A model of no
-        // wearer takes none.
-        let worn_tag = |team: Option<u8>| {
-            let paint = Paint {
-                wearer: team.map(|team| Wearer::Team(Team::new(team))),
-                tint: Some(Tint::Mark { mark: 1, step: 0 }),
-                opacity: Opacity::Full,
-            };
-            colors.tag(paint).value
-        };
-        assert_eq!(worn_tag(Some(3)), 2 | (64 << 16));
-        assert_eq!(worn_tag(None), 0);
-        let tag = |step| {
-            let tint = Some(Tint::Mark { mark: 0, step });
-            let opacity = Opacity::Full;
-            colors
-                .tag(Paint {
-                    wearer: None,
-                    tint,
-                    opacity,
-                })
-                .value
-        };
-        assert_eq!(tag(0), 4 << 16);
-        assert_eq!(tag(29), 33 << 16);
-        let linear = colors.linear();
-        assert_eq!(linear.len(), 2 + 1 + 30 + 2 * 30);
-        assert_eq!(linear[63], [0.0, 0.0, 1.0 / 30.0, 1.0]);
-        assert_eq!(linear[92], [0.0, 0.0, 1.0, 1.0]);
-        let first = -0.5 * (1.0 / 30.0);
-        assert_eq!(linear[3], [first, first, first, 1.0]);
-        assert_eq!(linear[32], [-0.5, -0.5, -0.5, 1.0]);
-    }
-
-    #[test]
-    fn a_player_wears_the_color_it_holds_or_its_team_s() {
-        let name = |text: &str| DeclaredName::new(text).unwrap();
-        let own = PlayerColors {
-            choice: name("color"),
-            values: BTreeMap::from([(name("gold"), [255, 255, 0])]),
-        };
-        let file = ColorsFile::new(vec![[255, 0, 0], [0, 0, 255]], Some(own)).unwrap();
-        let mut colors = MatchColors::new(file, 3, &[]);
-        let player = |player_slot| Wearer::Player(PlayerSlot::new(player_slot));
-        // Two teams, then three players, whose places follow the teams'; the tint is the sixth.
-        assert_eq!([player(0), player(2)].map(|at| colors.place(at)), [2, 4]);
-        let blocked = Paint {
-            wearer: Some(player(2)),
-            tint: Some(Tint::Blocked),
-            opacity: Opacity::Full,
-        };
-        assert_eq!(colors.tag(blocked).value, 5 | (6 << 16));
-        // Until they are known, the teams' in turn.
-        assert_eq!(colors.rgb(player(2)), [255, 0, 0]);
-        let (gold, rose) = (name("gold"), name("rose"));
-        let held = |value| colors.color_of(Team::new(1), |_| value);
-        assert_eq!(held(Some(&gold)), [255, 255, 0]);
-        assert_eq!(held(None), [0, 0, 255]);
-        // A value the file gives no color is its team's too.
-        assert_eq!(held(Some(&rose)), [0, 0, 255]);
-        colors.players[2] = [255, 255, 0];
-        assert_eq!(colors.rgb(player(2)), [255, 255, 0]);
-        assert_eq!(colors.linear()[4], [1.0, 1.0, 0.0, 1.0]);
-    }
-}
+mod tests;

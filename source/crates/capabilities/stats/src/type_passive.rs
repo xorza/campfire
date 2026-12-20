@@ -7,6 +7,7 @@ use campfire_sim::StableId;
 use campfire_values::{ModifierId, Named, Rank, UnitType, UnknownName};
 
 use crate::applier::Applier;
+use crate::given_params::GivenParams;
 use crate::grants::{GrantFrom, Grants, Wanted};
 use crate::lifetime::Hold;
 use crate::modifier_adds::{HeldModifierAdds, ModifierAdd};
@@ -73,6 +74,7 @@ impl TypePassive {
                 id: modifier,
                 applier,
                 duration: None,
+                given: GivenParams::NONE,
             };
             HeldModifierAdds::add(world, add);
         }

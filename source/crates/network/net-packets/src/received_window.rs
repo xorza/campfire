@@ -40,6 +40,17 @@ pub(crate) struct ReceivedWindow {
     ack_pending_since: Option<Instant>,
     /// The accepted packets that need an ACK and that no sent ACK named yet.
     unacknowledged: u64,
+    /// The largest number and the bits the last sent ACK named.
+    named: Option<(PacketNumber, u64)>,
+}
+
+/// The accepted numbers an ACK names: its largest, the bits below it, and when the largest
+/// arrived, unknown for one below a payload its frame holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Named {
+    largest: PacketNumber,
+    bits: u64,
+    received_at: Option<Instant>,
 }
 
 impl ReceivedWindow {
@@ -159,33 +170,90 @@ impl ReceivedWindow {
         }
     }
 
-    /// The acknowledgements a packet sent at `now` carries, once a packet was accepted: the ACK
-    /// delay is the time the largest waited.
+    /// The acknowledgements a packet sent at `now` carries, once a packet the frame holds no
+    /// payload below was accepted: the ACK delay is the time the largest waited, unknown for one
+    /// below a held payload.
     pub(crate) fn ack_fields(&self, now: Instant) -> Option<AckFields> {
-        let (largest, received_at) = self.largest_accepted?;
+        let named = self.named()?;
+        let delay = named
+            .received_at
+            .map_or(Duration::MAX, |at| now.saturating_duration_since(at));
         Some(AckFields::new(
-            packet_numbers::truncate(largest),
-            self.bits,
-            now.saturating_duration_since(received_at),
+            packet_numbers::truncate(named.largest),
+            named.bits,
+            delay,
         ))
     }
 
-    /// A packet with this window's acknowledgements was sent.
-    pub(crate) const fn acks_sent(&mut self) {
-        self.ack_pending_since = None;
-        self.unacknowledged = 0;
+    /// The accepted numbers an ACK names: those below the oldest payload its frame holds, as the
+    /// sender reads a number missing below the largest as lost and the frame accepts that
+    /// payload yet (11-net-stack/packet-session.md, An ACK names no number past a payload its
+    /// frame holds).
+    fn named(&self) -> Option<Named> {
+        let (largest, received_at) = self.largest_accepted?;
+        let held = self.oldest_pending().filter(|&oldest| oldest < largest);
+        let Some(oldest) = held else {
+            return Some(Named {
+                largest,
+                bits: self.bits,
+                received_at: Some(received_at),
+            });
+        };
+        // Bit `i` names `largest − 1 − i`, so those below the oldest held start at bit
+        // `largest − oldest`, the window's span at most.
+        let above = largest.0 - oldest.0;
+        debug_assert!(above < WINDOW, "a held payload lies within the window");
+        let below = self.bits >> above;
+        if below == 0 {
+            return None;
+        }
+        let skipped = below.trailing_zeros();
+        Some(Named {
+            largest: PacketNumber(oldest.0 - 1 - u64::from(skipped)),
+            bits: below.checked_shr(skipped + 1).unwrap_or(0),
+            received_at: None,
+        })
+    }
+
+    /// The oldest payload opened and waiting for its frame.
+    fn oldest_pending(&self) -> Option<PacketNumber> {
+        let largest = self.largest_opened?;
+        (self.pending != 0).then(|| {
+            PacketNumber(largest.0 - u64::from(u64::BITS - 1 - self.pending.leading_zeros()))
+        })
+    }
+
+    /// Whether an ACK would name a number the last sent one did not.
+    fn names_more(&self) -> bool {
+        self.named()
+            .is_some_and(|named| self.named != Some((named.largest, named.bits)))
+    }
+
+    /// A packet with this window's acknowledgements was sent: an accepted packet past a held
+    /// payload still waits for an ACK that names it.
+    pub(crate) fn acks_sent(&mut self) {
+        let Some(named) = self.named() else {
+            return;
+        };
+        self.named = Some((named.largest, named.bits));
+        if named.received_at.is_some() {
+            self.ack_pending_since = None;
+            self.unacknowledged = 0;
+        }
     }
 
     /// Whether the packets no sent ACK named pass half the window, so an ACK goes at once, before
     /// another frame's would leave the oldest unnamed, as QUIC acknowledges every second packet
-    /// (RFC 9000 §13.2.2).
-    pub(crate) const fn acks_due_now(&self) -> bool {
-        self.unacknowledged > WINDOW / 2
+    /// (RFC 9000 §13.2.2); never while an ACK would name nothing new.
+    pub(crate) fn acks_due_now(&self) -> bool {
+        self.unacknowledged > WINDOW / 2 && self.names_more()
     }
 
-    /// When an ACK-only packet is due, as an accepted packet that needs an ACK waits for one.
+    /// When an ACK-only packet is due, as an accepted packet that needs an ACK waits for one;
+    /// none while an ACK would name nothing new, as the frame holds the payloads below it.
     pub(crate) fn ack_deadline(&self) -> Option<Instant> {
-        self.ack_pending_since.map(|since| since + MAX_ACK_DELAY)
+        let since = self.ack_pending_since?;
+        self.names_more().then(|| since + MAX_ACK_DELAY)
     }
 }
 
@@ -272,6 +340,56 @@ mod tests {
         window.opened(PacketNumber(12 + 64));
         assert!(!pending(&window, 12));
         assert!(window.is_below_pending(PacketNumber(12)));
+    }
+
+    /// An ACK names no number past a payload the frame holds: 1 accepted and named, payloads 2
+    /// and 3 held, then Ping 4 and 6 accepted. The ACK names 1 alone, its delay unknown, as the
+    /// last ACK did, so none is due, however many wait. The frame accepts 2 and refuses 3: the ACK names 6
+    /// with 4, 2 and 1 below it, bits 1, 3 and 4, and the delay 6 waited, and the ACK-only is due
+    /// 25 ms after 4 arrived, the oldest that waits for one.
+    #[test]
+    fn an_ack_names_no_number_past_a_held_payload() {
+        let at = Instant::from_millis;
+        let mut window = ReceivedWindow::default();
+        window.opened(PacketNumber(1));
+        window.accept(PacketNumber(1), at(1), true);
+        window.acks_sent();
+        for number in [2, 3] {
+            window.opened(PacketNumber(number));
+            window.hold(PacketNumber(number));
+        }
+        for number in [4, 6] {
+            window.opened(PacketNumber(number));
+            window.accept(PacketNumber(number), at(number), true);
+        }
+        let acks = window.ack_fields(at(10)).unwrap();
+        assert_eq!([u64::from(acks.largest), acks.bits], [1, 0]);
+        assert_eq!(acks.delay(), None);
+        assert_eq!(window.ack_deadline(), None);
+        window.unacknowledged = WINDOW;
+        assert!(!window.acks_due_now());
+        window.accept(PacketNumber(2), at(2), true);
+        window.settle(PacketNumber(2));
+        window.settle(PacketNumber(3));
+        let acks = window.ack_fields(at(10)).unwrap();
+        assert_eq!([u64::from(acks.largest), acks.bits], [6, 0b1_1010]);
+        assert_eq!(acks.delay(), Some(Duration::from_millis(4)));
+        assert_eq!(window.ack_deadline(), Some(at(4) + MAX_ACK_DELAY));
+        assert!(window.acks_due_now());
+        window.acks_sent();
+        assert_eq!(window.ack_deadline(), None);
+    }
+
+    /// A payload held below every accepted number leaves an ACK nothing to name.
+    #[test]
+    fn a_held_payload_below_every_accepted_number_leaves_no_ack() {
+        let mut window = ReceivedWindow::default();
+        window.opened(PacketNumber(0));
+        window.hold(PacketNumber(0));
+        window.opened(PacketNumber(1));
+        window.accept(PacketNumber(1), Instant::from_millis(1), true);
+        assert_eq!(window.ack_fields(Instant::from_millis(2)), None);
+        assert_eq!(window.ack_deadline(), None);
     }
 
     /// A number reads against the largest opened, accepted or not.

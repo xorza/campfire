@@ -131,6 +131,37 @@ Read on 2026-12-19 from each map of `MapsZH.big` and from `Team.cpp`, `Player.cp
 - `Team::getRelationship` gives the team's override of the other team, else of the other team's player, else its player's regard: that player's override of the other team, else of its player.
 - An override is one team's instance's, by the id of the other's, and one way.
 
+## `MD_USA03`'s river and the person's base
+
+The map as the import lays it, on its ground plane of x east and z north, with the pathfinding cells the import makes of its cliffs and water as `Pathfinder::classifyMapCell` does, and GeneralsX's `AIPathfind.cpp`, `W3DView.cpp`, `W3DTerrainLogic.cpp` and `CommandXlat.cpp`, read 2026-12-20.
+
+- **A river cuts the play area in two.** Its water runs from the play area's north edge, at x 1,030 to 1,270, south past z −2,700 and west to the area's west edge; a fill of the clear cells within the play area from the west bank at (1015, −2185) reaches 2.6 km² and never the east bank, nor does it with the decks taken as ground. Its cells are water as `isUnderwater` makes them: a corner below the water's height.
+- **Neither bridge crosses it.** The map's two drawn bridges span its western reach, from (949, −2770) to (1049, −3050), whose two banks are both of the west, and a ravine east of it, from (2129, −1750) to (1849, −2480).
+- **Its head lies past every border.** The river rises at z ≈ 280, in the strip north of z 0 that every border the mission switches to leaves out, as each reaches z 0 at most; round its head a clear way joins the two banks.
+- **The person's base stands in that strip.** Its war factory at (1245, 607), barracks at (1311, 525), strategy center at (1204, 444), power plant at (1285, 343) and command center at (1358, 401).
+- **No player reaches it.** The camera keeps to the active boundary (`W3DView::calcCameraAreaConstraints`, from `W3DTerrainLogic::getExtent`), and the key that views the command center only looks there (`viewCommandCenter`); a human's path search examines no cell past the active boundary, which `processPathfindQueue` reads again each pass (`examineNeighboringCells`, `checkCellOutsideExtents`), so a unit the base made finds no way out of it.
+- **Its paradrop never comes.** `Spawn Paradrop Reinforcements`, five Rangers and five Missile Defenders of the person's on easy and normal, is enabled only by `BL Bridge Objective Completed`, which no script enables.
+
+## What a frame of `MD_USA01`'s scripts costs
+
+Measured on 2026-12-20 by the Zero Hour check's usa01 play, which counts the operations of `mode.rhai` its whole match runs, and by a count of Rhai's debugger steps by function and by script, a build of the check apart; read from `ScriptEngine.cpp`, `ScriptConditions.cpp` and `Team.cpp` of GeneralsX.
+
+- **The original evaluates each script each frame.** `ScriptEngine::update` runs every active script that is no subroutine each frame, or each `EvaluationInterval`; only the conditions that count a player's units in an area, `evaluatePlayerHasUnitTypeInArea` and its kin, keep their last answer until a unit enters, leaves or is made (`getFrameObjectCountChanged`), and `Team::someInsideSomeOutside` walks each member of the team each time.
+- **Where the frame went.** The play ran 1,505,872,695 operations of the mode. Of the debugger's steps, the loop over the 291 scripts and each script's checks ahead of its conditions took a third; `team_inside_area_partially` of the person's own team, every unit of its army, three scripts every frame, a quarter; the count of a player's units in an area, a walk of every unit of that player, a twelfth; and gathering the person's own team each frame with the units of every other team by their ids as text, a tenth.
+- **Its scripts of the state alone.** 140 of `MD_USA01`'s 291 scripts read only flags, counters and timers, keep no condition team, wait no frames and do nothing when they fail; 212 of `MD_USA02`'s 391, 303 of `MD_USA03`'s 663.
+- **What each step saved.** Those scripts asleep until a write of the state: 1,319,142,523 operations; asleep until a write of a flag or a counter they read, by a list of each one's readers: 1,318,945,395. Then the team's units in an area read from the units the area holds: 1,117,666,501. Then a player's units in an area found by the engine, and the other teams' units kept as a list of ids: 986,663,906. Then a sleeping script's wake kept as its frame of next evaluation, which a write sets to the frame itself, in place of a count of writes to compare: 972,252,118, a third less than at first, while a play of a map of few scripts, as Tournament Desert's, runs 5% more, of 3 operations a frame for the list of those asleep; the engine's walk of the units counts a step a unit toward these, as the Rhai loop did. No step time of the play moved.
+- **What is left.** `MD_USA01`'s 151 other scripts are evaluated each frame they are active, and the frame that sets the mission up runs 286,495 operations, the play's peak.
+
+## The cost of a search
+
+Measured on 2026-12-20 by the Zero Hour check's usa01 play alone, timed by its wall clock and sampled by `perf` with the branch record's call stacks; read from Rhai 1.27's `array_basic.rs` and `NativeCallContext::_call_fn_raw`.
+
+- **Rhai's array search calls `==` the slow way.** `contains`, which `in` calls, and `index_of` call `==` for each element through `NativeCallContext::call_native_fn_raw`, which clones the call's `GlobalRuntimeState`, the `ctx` its tag holds among it, starts an empty cache of resolved functions and resolves the operator again through every module: some microseconds an element, which no operation counts, as the clone's count is dropped with it.
+- **It held most of the play.** The play took 650 s past the import, 79 % of its samples under `index_of`: `team_inside_area_partially` searched the ids of the area's units among the person's whole team, three scripts every frame; the same calls were the most allocations of a local client's `MD_USA01` match.
+- **A native search.** With `contains` and `index_of` of an integer and a text compared natively, and the team's units each asked of the area by `has_unit`, the play took 98 s, the match's routes and broadphase pairs unchanged, and the mode's operations 988,205,573, the steps of the searches charged among them.
+- **The client's allocations went with it.** A local client's `MD_USA01` match, its own server in its process, allocated 11.5 million times a second at normal speed, 0.9 GB, and now 1.7 million, 0.59 GB; at quadruple speed it holds 120 ticks a second, where it held some 40, with no packet lost and no frame held. What allocates is mostly the renderer's frame, wgpu's bind groups and buffers made and dropped and Bevy's executor, and allocation and copies take 0.5 % of the process's samples.
+- **The check waits for its missions.** In the whole check, its 70 plays at once on 32 threads, usa02 took 177 s, usa01 138 s and usa03 105 s, and the next longest 49 s; in the plays' declared order the missions started some 15 s in and the plays ended 193 s after the first began. Started in order of their pinned work, the missions start within the first second and the plays end 178 s after.
+
 ## The trains
 
 Read on 2026-12-19 from each map of `MapsZH.big`, from `INIZH.big` and from `RailroadGuideAIUpdate.cpp` and its header of GeneralsX.

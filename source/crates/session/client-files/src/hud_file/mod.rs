@@ -12,18 +12,19 @@ use crate::hud_file::minimap::Minimap;
 use crate::hud_file::panel_grid::PanelGrid;
 use crate::hud_file::power_bar::PowerBar;
 use crate::hud_file::promotion_mark::PromotionMark;
-use crate::hud_file::tag_mark::TagMark;
+use crate::hud_file::selection_flash::SelectionFlash;
+use crate::hud_file::tag_mark::{MarkTint, TagMark};
 use crate::panel_icon::PanelIcon;
 use crate::radius_decal::RadiusDecal;
 
 /// A mode's `client/hud.toml`: which units show their bars, how a hit shows, the command panel's
 /// grid, how a button shows the progress of its work, the minimap, the icon each level from 2
-/// shows beside its unit's bars, the power bar, the marks of tags, the idle workers' button, and
+/// shows beside its unit's bars, the power bar, the marks of tags, the flash of a unit selected, the idle workers' button, and
 /// the control bar its parts show in, the lines of its messages, its captions, where a player writes a line of
 /// chat, the diplomacy screen, what shows over a unit as its level rises, and the decal of the
 /// radius a guard's aim shows; a mode of no file, or
 /// a field the file does not give, shows every unit's bars, a ring for each hit, the default grid,
-/// a bar of progress, the default minimap, no level, no power bar, no button and no control bar,
+/// a bar of progress, the default minimap, no level, no power bar, no flash, no button and no control bar,
 /// each part in its corner, no message, no caption, no chat, no diplomacy screen, nothing over a unit that
 /// rises and no guard's radius (02-engine-core.md, Bars in screen space;
 /// 02-engine-core.md, The mode chooses its hit mark; 02-engine-core.md, A look places its buttons;
@@ -46,6 +47,8 @@ pub struct HudFile {
     pub power_bar: Option<PowerBar>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub tag_marks: Vec<TagMark>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub selection_flash: Option<SelectionFlash>,
     #[serde(skip_serializing_if = "IdleWorkers::is_hidden")]
     pub idle_workers: IdleWorkers,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -65,6 +68,13 @@ pub struct HudFile {
 }
 
 impl HudFile {
+    /// The tints a model may take of the file: each tag mark's, by its place, then the selection
+    /// flash's.
+    pub fn tints(&self) -> impl Iterator<Item = MarkTint> + '_ {
+        let marks = self.tag_marks.iter().map(|mark| mark.tint);
+        marks.chain(self.selection_flash.map(|flash| flash.tint))
+    }
+
     /// The icon a unit at `level` shows; none at level 1 and past the last icon.
     pub fn level_icon(&self, level: u32) -> Option<&PanelIcon> {
         let at = usize::try_from(level).ok()?.checked_sub(2)?;
@@ -158,6 +168,7 @@ pub(crate) mod panel_grid;
 pub(crate) mod power_bar;
 pub(crate) mod promotion_mark;
 pub(crate) mod radar_mark;
+pub(crate) mod selection_flash;
 pub(crate) mod tag_icon;
 pub(crate) mod tag_mark;
 

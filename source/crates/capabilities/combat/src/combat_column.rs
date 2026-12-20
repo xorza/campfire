@@ -221,7 +221,7 @@ impl CombatColumn {
         let lives = fill.column.lives.as_ref();
         let typed = lives.is_some_and(|lives| lives.get(fill.row.unit_type).is_some());
         let life = UnitLife::of(life, body, typed);
-        fill.row.targetable = Targets::targetable(dead, life, tags);
+        fill.row.targetable = <Targets<'_, '_>>::targetable(dead, life, tags);
         fill.column.rows.now_mut().push(recent);
     }
 }

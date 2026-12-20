@@ -17,7 +17,6 @@ use crate::mission_tools::MissionTools;
 use crate::pins::{HZ, MissionSteps};
 
 const BURTON: &str = "americainfantrycolonelburton";
-const FACTORY: &str = "americawarfactory";
 
 /// The fighters the map gives the person with Burton, who clear the first camp with him.
 const SQUAD: [&str; 3] = [
@@ -25,6 +24,13 @@ const SQUAD: [&str; 3] = [
     "americainfantrypathfinder",
     "americavehiclesentrydrone",
 ];
+
+/// The squad but Burton, who keep the camp while he sets his charges, which no order of theirs
+/// cuts.
+const GUARDS: [&str; 2] = ["americainfantrypathfinder", "americavehiclesentrydrone"];
+
+/// The charge Burton sets on a building, whose fuse he walks off.
+const TIMED_CHARGE: &str = "timedc4charge";
 
 /// The infantry that crews the second camp's vehicles.
 const INFANTRY: [&str; 3] = [
@@ -36,28 +42,27 @@ const INFANTRY: [&str; 3] = [
 /// The vehicles the second camp holds unmanned.
 const VEHICLES: [&str; 2] = ["americatankpaladin", "americatankmicrowave"];
 
-/// The person's fighters but Burton: the squad's, those the prisoners bring, those it trains and
-/// those it crews.
-const ARMY: [&str; 7] = [
+/// The person's fighters but Burton: the squad's, those the prisoners bring and those it crews.
+const ARMY: [&str; 6] = [
     "americainfantrypathfinder",
     "americavehiclesentrydrone",
     "americainfantryranger",
     "americainfantrymissiledefender",
-    "americatankcrusader",
     "americatankpaladin",
     "americatankmicrowave",
 ];
 
-/// The buildings of the first camp, which Burton's charges destroy to free its prisoners.
+/// The buildings of the first camp, which Burton's charges destroy to free its prisoners: the
+/// tunnel first, which detects him while he sets a charge near it, then the rest unseen.
 const CAMP_BUILDINGS: [&str; 3] = [
-    "POW Camp 01 Barracks",
-    "POW Camp 01 Stinger",
     "POW Camp 01 Tunnel",
+    "POW Camp 01 Stinger",
+    "POW Camp 01 Barracks",
 ];
 
 /// Burton's way from the first camp to the mountain's foot, through the village and the second
-/// camp: at each point the army clears the detectors round it, then Burton walks to the point
-/// beside it, hidden from the rest.
+/// camp: at each point the army clears the fighters round it, then the detectors, then Burton walks
+/// to the point beside it, hidden from the rest.
 const ROUTE: [([i32; 2], [i32; 2]); 7] = [
     ([1550, -1120], [1500, -1130]),
     ([1800, -1100], [1780, -1060]),
@@ -68,13 +73,14 @@ const ROUTE: [([i32; 2], [i32; 2]); 7] = [
     ([1400, -2300], [1420, -2280]),
 ];
 
-/// The play on the USA's third mission, at its easy level, ordered as its player would: once the
-/// intro gives it the input, the factory trains crusaders while Burton's squad clears the first
-/// camp and his charges destroy its buildings, which frees its prisoners and opens the border;
-/// then the army clears the detectors on Burton's way while he walks it hidden, its infantry crews
-/// the second camp's vehicles, which storm the stinger site at the mountain's foot, and Burton
-/// walks up the mountain, where the scripts give the person the victory (campaign.md, A mission
-/// ends by its scripts).
+/// The play on the USA's third mission, at its easy level, ordered as its player would, with the
+/// units the map gives the person on its ground alone, as its base stands past every border the
+/// mission switches to, where a player of the original neither sees nor reaches it: once the
+/// intro gives it the input, Burton's squad clears the first camp and his charges destroy its
+/// buildings, which frees its prisoners and opens the border; then the army clears the fighters
+/// and the detectors on Burton's way while he walks it hidden, its infantry crews the second camp's
+/// vehicles, which storm the stinger site at the mountain's foot, and Burton walks up the mountain,
+/// where the scripts give the person the victory (campaign.md, A mission ends by its scripts).
 #[derive(Debug)]
 pub(crate) struct Usa03Play {
     tools: MissionTools,
@@ -90,16 +96,14 @@ impl Usa03Play {
     const CLEAR_LIMIT: u64 = HZ * 60 * 8;
     const WALK_LIMIT: u64 = HZ * 60 * 3;
 
-    /// How often Burton is ordered to charge a building again, as a charge he could not set
-    /// waits for none.
+    /// How long after an order to charge a building Burton is ordered again while he holds no
+    /// charge, as a charge he could not set waits for none, and one that went off left the
+    /// building standing.
     const CHARGE_AGAIN: u64 = HZ * 20;
 
     /// How often Burton is ordered to walk to a point again, as a walk a unit in his way cut
     /// short ends there.
     const WALK_AGAIN: u64 = HZ * 15;
-
-    /// The crusaders the factory trains, queued an order a tick.
-    const CRUSADERS: usize = 10;
 
     /// The radius round each point of the route the army clears, and how near Burton comes to
     /// his.
@@ -154,25 +158,21 @@ impl Usa03Play {
         play.step();
         play.step_until("the player's input", |play| !MissionTools::input_held(play))?;
         MissionTools::mark(play, &mut steps, "given");
-        let factory = play.first_owned(FACTORY, self.tools.person)?;
-        let train = OrdersDirective::Slot {
-            slot: match_play::slot(packages, FACTORY, "train_americatankcrusader")?,
-            target: ActionTarget::None,
-        };
-        for _ in 0..Self::CRUSADERS {
-            play.order_as(self.tools.person, &[Order::one(factory, train)]);
-            play.step();
-        }
         let camp = Assault {
             ground: AssaultGround::Area("POW Camp 01 Area"),
             foes: &self.foes,
             tag: "can_attack",
+            spares: &[],
             types: &SQUAD,
             from: AssaultFrom::Map,
         };
         Clearing::new(self.tools, play, packages, camp)?.clear(play, Self::CAMP_LIMIT)?;
         MissionTools::mark(play, &mut steps, "camp");
-        let mut guard = Clearing::new(self.tools, play, packages, camp)?;
+        let kept = Assault {
+            types: &GUARDS,
+            ..camp
+        };
+        let mut guard = Clearing::new(self.tools, play, packages, kept)?;
         for name in CAMP_BUILDINGS {
             self.charge(play, packages, &mut guard, name)?;
         }
@@ -182,7 +182,14 @@ impl Usa03Play {
             PlayArea::of_match(play.game()).contains(mountain)
         })?;
         MissionTools::mark(play, &mut steps, "border");
+        // The infantry walks to each point first, out of the way it stood in as it cleared the
+        // last, as Burton, of a team of his own, moves none of the army's units aside.
         for (at, to) in ROUTE {
+            let infantry = self.tools.army(play, &INFANTRY)?;
+            self.tools.order(play, &infantry, Self::walk(at));
+            // The clearing's first orders go a tick after the walk's, past the tick's bound of
+            // inputs.
+            play.step();
             self.advance(play, packages, at, to)?;
         }
         MissionTools::mark(play, &mut steps, "second camp");
@@ -195,6 +202,7 @@ impl Usa03Play {
             },
             foes: &self.foes,
             tag: "can_attack",
+            spares: &[],
             types: &ARMY,
             from: AssaultFrom::Map,
         };
@@ -208,8 +216,9 @@ impl Usa03Play {
         self.tools.win(play, steps)
     }
 
-    /// Orders Burton to set a timed charge on the map's unit `name`, again each 20 s, while
-    /// `guard` keeps the camp, until the unit dies.
+    /// Orders Burton to set a timed charge on the map's unit `name`, again 20 s after while the
+    /// person holds no charge, so he walks off one whose fuse burns, while `guard` keeps the camp,
+    /// until the unit dies.
     fn charge(
         &self,
         play: &mut MatchPlay<'_>,
@@ -227,13 +236,16 @@ impl Usa03Play {
             slot,
             target: ActionTarget::Unit(building),
         };
+        let mut ordered: Option<u64> = None;
         for tick in 0..Self::CHARGE_LIMIT {
             if play.dead(building) {
                 return Ok(());
             }
-            if tick.is_multiple_of(Self::CHARGE_AGAIN) {
+            let due = ordered.is_none_or(|at| tick - at >= Self::CHARGE_AGAIN);
+            if due && play.owned(TIMED_CHARGE, self.tools.person)?.is_empty() {
                 let burton = play.first_owned(BURTON, self.tools.person)?;
                 play.order_as(self.tools.person, &[Order::one(burton, charge)]);
+                ordered = Some(tick);
             }
             guard.look(play)?;
             play.step();
@@ -241,8 +253,10 @@ impl Usa03Play {
         Err(CheckFailure::NoStep(name))
     }
 
-    /// Clears the detectors of the foes round `at` with the army, then walks Burton to `to`
-    /// while the army keeps that ground.
+    /// Clears the foes' fighters round `at` with the army, but their structures, whose tunnels
+    /// fell the army while the fighters round them stand, then the detectors left, so none sees
+    /// Burton, and walks him to `to` while the army keeps that ground of all but structures, which
+    /// keeps it out of his way.
     fn advance(
         &self,
         play: &mut MatchPlay<'_>,
@@ -250,18 +264,25 @@ impl Usa03Play {
         at: [i32; 2],
         to: [i32; 2],
     ) -> Result<(), CheckFailure> {
-        let detectors = Assault {
+        let fighters = Assault {
             ground: AssaultGround::Circle {
                 at,
                 radius: Self::ROUTE_RADIUS,
             },
             foes: &self.foes,
-            tag: "detector",
+            tag: "can_attack",
+            spares: &["structure"],
             types: &ARMY,
             from: AssaultFrom::Map,
         };
+        Clearing::new(self.tools, play, packages, fighters)?.clear(play, Self::CLEAR_LIMIT)?;
+        let detectors = Assault {
+            tag: "detector",
+            spares: &[],
+            ..fighters
+        };
         Clearing::new(self.tools, play, packages, detectors)?.clear(play, Self::CLEAR_LIMIT)?;
-        let mut guard = Clearing::new(self.tools, play, packages, detectors)?;
+        let mut guard = Clearing::new(self.tools, play, packages, fighters)?;
         let burton = play.first_owned(BURTON, self.tools.person)?;
         let point = Self::point(to);
         for _ in 0..Self::WALK_LIMIT / Self::WALK_AGAIN {

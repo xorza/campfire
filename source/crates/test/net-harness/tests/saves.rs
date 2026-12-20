@@ -263,6 +263,16 @@ fn a_quick_load_goes_back_to_the_save_and_every_client_plays_on_from_it() {
     }
     assert!(playing_on(&local));
     assert!(local.next_tick(AppId::Server) > save.tick.get() + 30);
+    // Each client runs at its server's rate, which the server told it (08-sessions.md, A server
+    // plays at the rate it sustains, and its clients at its rate).
+    for client in [0, 1] {
+        let world = local.app(AppId::Client(client)).world();
+        assert_eq!(world.resource::<TimelineRate>().0, doubled, "{client}");
+        assert_eq!(
+            world.resource::<Time<Virtual>>().max_delta(),
+            Duration::from_nanos(16_666_667 * 9)
+        );
+    }
     // Each player's order after the save never applies.
     let mut discarded = local.log_check().take::<InputsDiscarded>();
     discarded.sort_by_key(|event| event.player_slot);

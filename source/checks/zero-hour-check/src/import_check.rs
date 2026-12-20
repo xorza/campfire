@@ -78,6 +78,8 @@ pub(crate) struct ImportCheck<'a> {
     pub(crate) measured: Measured,
     pub(crate) failures: Vec<CheckFailure>,
     pub(crate) selection: &'a PlaySelection,
+    /// Each play's cost, as the golden file pins its work, which orders the plays' start.
+    pub(crate) costs: &'a BTreeMap<Play, u64>,
 }
 
 impl ImportCheck<'_> {
@@ -1088,6 +1090,7 @@ impl ImportCheck<'_> {
             dir: self.dir,
             selection: self.selection,
             rate: rate.expect("a rate"),
+            costs: self.costs,
         };
         for PlayRun {
             play,

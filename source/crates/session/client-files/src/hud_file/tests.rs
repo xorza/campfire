@@ -14,7 +14,6 @@ use crate::hud_file::diplomacy_screen::{DiplomacyRow, PickTexts, StateText};
 use crate::hud_file::panel_grid::{ButtonLook, GridCell};
 use crate::hud_file::radar_mark::{RadarMark, RadarSpin};
 use crate::hud_file::tag_icon::TagIcon;
-use crate::hud_file::tag_mark::MarkTint;
 use crate::keys_file::Key;
 use crate::panel_place::PanelCommand;
 use crate::pixel_rect::PixelRect;
@@ -31,6 +30,7 @@ fn a_hud_shows_every_unit_s_bars_and_hits_unless_its_file_says_otherwise() {
         level_icons: Vec::new(),
         power_bar: None,
         tag_marks: Vec::new(),
+        selection_flash: None,
         idle_workers: IdleWorkers::Hidden,
         control_bar: None,
         messages: None,
@@ -313,6 +313,23 @@ fn a_hud_shows_every_unit_s_bars_and_hits_unless_its_file_says_otherwise() {
         Toml::parse::<HudFile>(&Toml::write(&blinking)).unwrap(),
         blinking
     );
+    // A selection's flash of a quarter of white over 133 ms; a file of none flashes none.
+    let flash_text =
+        "[selection_flash]\ntint = { color = [\"0.25\", \"0.25\", \"0.25\"] }\nfade_ms = 133";
+    let flashing = Toml::parse::<HudFile>(flash_text).unwrap();
+    let quarter = Num::from_bits(Num::ONE.to_bits() / 4);
+    assert_eq!(
+        flashing.selection_flash,
+        Some(SelectionFlash {
+            tint: MarkTint::Color([quarter; 3]),
+            fade_ms: 133
+        })
+    );
+    assert_eq!(
+        Toml::parse::<HudFile>(&Toml::write(&flashing)).unwrap(),
+        flashing
+    );
+    assert_eq!(blinking.selection_flash, None);
     // A rise's mark of the icon, shown 4 s, fading over its last 1, rising 15 a second, drawn at
     // 1.3 pixels for each of its own; a fade past its show and a scale of none are refused.
     let icon = stilling.tag_marks[0].icon.clone().unwrap();
@@ -366,7 +383,7 @@ fn a_hud_shows_every_unit_s_bars_and_hits_unless_its_file_says_otherwise() {
     );
     assert_eq!(
         refusal("rings = \"all\""),
-        "unknown field `rings`, expected one of `bars`, `hit_mark`, `panel`, `progress`, `minimap`, `level_icons`, `power_bar`, `tag_marks`, `idle_workers`, `control_bar`, `messages`, `captions`, `chat`, `diplomacy`, `promotion`, `guard_cursor`"
+        "unknown field `rings`, expected one of `bars`, `hit_mark`, `panel`, `progress`, `minimap`, `level_icons`, `power_bar`, `tag_marks`, `selection_flash`, `idle_workers`, `control_bar`, `messages`, `captions`, `chat`, `diplomacy`, `promotion`, `guard_cursor`"
     );
 }
 

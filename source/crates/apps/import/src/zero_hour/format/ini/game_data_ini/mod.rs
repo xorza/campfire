@@ -107,6 +107,17 @@ pub(crate) struct GameDataIni {
     /// `ShakeCineInsaneIntensity`, by `ShakeKind`'s order, `MaxShakeIntensity` and
     /// `MaxShakeRange` (`W3DView::shake`).
     pub(crate) shakes: IniShakes,
+    /// The flash of an object as it is selected (`Drawable::flashAsSelected`).
+    pub(crate) selection_flash: IniSelectionFlash,
+}
+
+/// The flash of an object as it is selected: `SelectionFlashSaturationFactor`, from 0 to 4, 0.5 by
+/// default, which `Drawable::saturateRGB` multiplies its color by, less half of it; and
+/// `SelectionFlashHouseColor`, whether its color is its house's, else white, white by default.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct IniSelectionFlash {
+    pub(crate) saturation: f32,
+    pub(crate) house_color: bool,
 }
 
 /// The view's shakes: each kind's intensity, by `ShakeKind`'s order, the most the view's
@@ -351,6 +362,10 @@ impl Default for GameDataIni {
                 most: 10.0,
                 range: 150.0,
             },
+            selection_flash: IniSelectionFlash {
+                saturation: 0.5,
+                house_color: false,
+            },
         }
     }
 }
@@ -400,6 +415,16 @@ impl GameDataIni {
                         self.box_value = value.ok_or(IniError::Range { line: line.number })?;
                     }
                     "maketrackmarks" => self.track_marks = line.yes()?,
+                    // The game's own note bounds the factor from 0 to 4.
+                    "selectionflashsaturationfactor" => {
+                        let factor = line.real()?;
+                        self.selection_flash.saturation = Some(factor)
+                            .filter(|factor| (0.0..=4.0).contains(factor))
+                            .ok_or(IniError::Range { line: line.number })?;
+                    }
+                    "selectionflashhousecolor" => {
+                        self.selection_flash.house_color = line.yes()?;
+                    }
                     "powerbarbase" => self.power_bar.base = line.int()?,
                     "powerbaryellowrange" => self.power_bar.yellow_range = line.int()?,
                     "maxterraintracks" => {

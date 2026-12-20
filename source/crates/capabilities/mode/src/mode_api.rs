@@ -1147,6 +1147,37 @@ impl ModeApi {
                     Self::visit(ctx, &marker, id, RegionVisits::has_left)
                 },
             )
+            .method(
+                MemberDecl::method(
+                    ApiHolder::of::<Marker>(),
+                    "units_of",
+                    &[&["player"]],
+                    "the living units `player` owns that stand in its region, inside or on its \
+                     edge, on the ground plane, by stable id; none for a point",
+                ),
+                |ctx: &Ctx, marker: Marker, player: PlayerHandle| {
+                    let Some(region) = marker.region() else {
+                        return Ok(ScriptList::default());
+                    };
+                    let player_slot = Some(player.player_slot());
+                    Ok(ctx.view().units_where(|row| {
+                        row.alive && row.owner == player_slot && region.area.contains(row.position)
+                    }))
+                },
+            )
+            .method(
+                MemberDecl::method(
+                    ApiHolder::of::<Marker>(),
+                    "has_unit",
+                    &[&["id"]],
+                    "whether the living unit of the stable id `id`, one inside a container where \
+                     that stands, stands in its region, as the tick's hooks found it, of a marker \
+                     the map says is `watched`, in a call of the mode's scripts",
+                ),
+                |ctx: &Ctx, marker: Marker, id: i64| {
+                    Self::visit(ctx, &marker, id, RegionVisits::holds)
+                },
+            )
             .bind(
                 field("team", "its team's name, `()` with none"),
                 |ctx: &Ctx, marker: &mut Marker| {

@@ -6,13 +6,13 @@ use campfire_actions::{
     ActionBook, ActionKind, ActionProgress, ActionRange, ActionSlots, AttackTarget,
     ProgressIndexes, RangeBonus, RangeFit, Stretch, Targets, TurretMount,
 };
-use campfire_declarations::ById;
+use campfire_declarations::{ById, ServerForm};
 use campfire_math::Num;
 use campfire_sim::{DueIndex, DueUnit, Position, SimTick};
 use campfire_stats::UnitStats;
-use campfire_units::{Acting, AtWork, Body, Dead, UnitsNear, Walk};
+use campfire_units::{Acting, AtWork, Body, Dead, Owner, UnitsNear, Walk};
 use campfire_values::{ActionId, TagSet, Team, UnitTags, UnitType};
-use campfire_vision::{ByVision, SeenTargets};
+use campfire_vision::SeenTargets;
 
 use crate::acquire::{Acquire, NextScan};
 use crate::attack_move::AttackMove;
@@ -20,7 +20,9 @@ use crate::guard::Guard;
 use crate::priority_book::PriorityBook;
 use crate::priority_sets::PrioritySets;
 use crate::ranking::{RankedTypes, RankedUnit, Ranking, TargetRank};
+use crate::stance_book::StanceBook;
 use crate::target_priorities::TargetPriorities;
+use crate::unit_stance::UnitStance;
 use crate::wander_about::WanderAbout;
 
 /// The idle scans of the units of types that declare one (04-capabilities/control.md, An idle
@@ -45,11 +47,12 @@ impl Acquiring {
     }
 
     /// Scans for each unit due this tick that stands idle, with no destination, nothing under way,
-    /// no attack target and no work, its tags passing its type's requirement, or that attack-moves with
-    /// nothing under way and no attack target: it
-    /// takes as its attack target, from its scan, the unit its team sees that a filter of its
-    /// type's targets selects and that a weapon of it that selects it reaches, the best as its set
-    /// of priorities ranks them by their distance center to center, the nearest for a unit of none,
+    /// no attack target and no work, its tags passing its type's requirement and its stance
+    /// letting it scan, or that attack-moves with nothing under way and no attack target, its
+    /// stance letting it attack: it takes
+    /// as its attack target, from its scan, the unit its team sees that a filter of its type's
+    /// targets selects and that a weapon of it that selects it reaches, the best as its set of
+    /// priorities ranks them by their distance center to center, the nearest for a unit of none,
     /// the lower stable id at one distance, and one that attack-moves stops its walk to attack it;
     /// one of a turret that walks with nothing under way and no target takes it as its turret
     /// target, as Zero Hour's turret takes its unit's mood target
@@ -58,7 +61,8 @@ impl Acquiring {
     /// 04-capabilities/control.md, An army attack-moves; 04-capabilities/control.md, The scan
     /// reaches by any weapon; 04-capabilities/control.md, A unit at work does not scan;
     /// 04-capabilities/combat.md, A turret has its own target; 04-capabilities/control.md, A unit may
-    /// rank its targets by a set of priorities).
+    /// rank its targets by a set of priorities; 04-capabilities/control.md, A unit may hold a
+    /// stance).
     pub(super) fn scan(
         (tick, actions, book, mounts, bonuses): (
             Res<'_, SimTick>,
@@ -69,13 +73,14 @@ impl Acquiring {
         ),
         (targets, seen, near): (
             Targets<'_, '_>,
-            SeenTargets<'_, '_, ByVision>,
+            SeenTargets<'_, '_, ServerForm>,
             UnitsNear<'_>,
         ),
-        (sets, priorities, types): (
+        (sets, priorities, types, stances): (
             Res<'_, PrioritySets>,
             Res<'_, PriorityBook>,
             RankedTypes<'_, '_>,
+            Res<'_, StanceBook>,
         ),
         mut units: Query<
             '_,
@@ -89,6 +94,7 @@ impl Acquiring {
                 (Option<Walk>, Option<&mut AttackMove>, Option<&Guard>),
                 (Option<&AtWork>, Has<WanderAbout>),
                 (Option<&Body>, Option<&UnitTags>, Option<&UnitStats>),
+                (Option<&UnitStance>, Option<&Owner>),
             ),
             (Without<Dead>, Acting),
         >,
@@ -109,6 +115,7 @@ impl Acquiring {
                 (walk, attack_move, guard),
                 (at_work, wanders),
                 (body, tags, stats),
+                (stance, owner),
             )) = units.get_mut(entity)
             else {
                 continue;
@@ -144,9 +151,13 @@ impl Acquiring {
                 continue;
             }
             let holder = tags.map_or(TagSet::NONE, |tags| tags.tags);
-            // An attack-move scans whatever its unit's tags, as Zero Hour's
-            // `AIAttackMoveToState` takes a target with no veto of a stealthed unit.
-            if !moves && !acquire.requires.selects_tags(holder) {
+            // An attack-move scans whatever its unit's tags and its stance's idle scan, as Zero
+            // Hour's `AIAttackMoveToState` takes a target with no veto of a stealthed unit and with
+            // a passive unit's mood (`MM_Action_AttackMove`); a unit that attacks nothing scans
+            // for nothing, as a sleeping unit's mood ignores every range.
+            let stance = stances.of_unit(stance, owner);
+            let scans = acquire.requires.selects_tags(holder) && stance.scan;
+            if !stance.attacks || !moves && !scans {
                 continue;
             }
             let from = Body::volume(body, position.get(), targets.ground());

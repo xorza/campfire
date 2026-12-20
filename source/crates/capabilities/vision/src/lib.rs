@@ -33,6 +33,8 @@ mod explored_cells;
 mod fog;
 mod grid_data;
 mod grid_looks;
+mod own_sight;
+mod own_watch;
 mod refused_reveals;
 mod reveals;
 mod run_cache;
@@ -59,6 +61,7 @@ mod vision_data;
 mod vision_effect;
 mod vision_grid;
 mod vision_groups;
+mod watch;
 
 pub use crate::breaks::Breaks;
 pub use crate::brush_map::BrushMap;
@@ -72,6 +75,8 @@ pub use crate::explored_cells::ExploredCells;
 pub use crate::fog::Fog;
 pub use crate::grid_data::{BrushData, GridData};
 pub use crate::grid_looks::GridLooks;
+pub use crate::own_sight::OwnSight;
+pub use crate::own_watch::OwnWatch;
 pub use crate::refused_reveals::RefusedReveals;
 pub use crate::reveals::{Reveal, RevealArea, Reveals};
 pub use crate::seeing::Seeing;
@@ -86,12 +91,13 @@ pub use crate::stealth::Stealth;
 pub use crate::stealth_clock::StealthClock;
 pub use crate::stealth_data::{StealthBreak, StealthData};
 pub use crate::stealths::Stealths;
-pub use crate::team_sight::{ByHolding, ByVision, PointSight, TeamSight};
+pub use crate::team_sight::{PointSight, TeamSight};
 pub use crate::vision_api::VisionApi;
 pub use crate::vision_book::VisionBook;
 pub use crate::vision_column::VisionColumn;
 pub use crate::vision_data::VisionData;
 pub use crate::vision_grid::VisionGrid;
+pub use crate::watch::Watch;
 
 /// The `vision` capability, for now its grid fog of war: what each vision group sees, which
 /// decides what its teams' clients receive and what `find_visible`, `nearest_visible` and
@@ -147,6 +153,11 @@ impl Module for Vision {
         d.column::<VisionColumn, RowReads>(VisionColumn::fill_row);
         d.api(VisionApi::register);
         d.part::<UnitEntity, Sight>(|at| at.of_type::<Sight>().copied());
+        d.component::<OwnSight>();
+        d.component::<Watch>();
+        d.book::<ById<UnitType, Watch>>(Watch::book);
+        d.part::<UnitEntity, Watch>(|at| at.of_type::<Watch>().copied());
+        d.component::<OwnWatch>();
         d.component::<DetectRange>();
         d.book::<ById<UnitType, DetectRange>>(DetectRange::book);
         d.part::<UnitEntity, DetectRange>(|at| at.of_type::<DetectRange>().copied());
@@ -202,7 +213,10 @@ impl Module for Vision {
         // A unit's sight follows its stats wherever the mode scales it, as the orders read it
         // with no grid too.
         if cx.book::<StatBook>().is_some_and(StatBook::scales_sight) {
-            cx.server(VisionSystems::See, SightScales::scale.before(Seeing::see));
+            cx.server(
+                VisionSystems::See,
+                (SightScales::scale, SightScales::scale_watches).before(Seeing::see),
+            );
         }
         if !cx.book::<VisionBook>().is_some_and(VisionBook::has_grid) {
             return;

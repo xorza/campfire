@@ -52,6 +52,8 @@ pub enum GameSpeed {
     Normal,
     Double,
     Quadruple,
+    /// As fast as the local server sustains, at most sixteen times.
+    Fastest,
 }
 
 /// A player slot, counted from 0, and its resources, by the names the mode gives them.

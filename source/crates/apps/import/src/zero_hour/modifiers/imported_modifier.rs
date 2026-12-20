@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use campfire_common::DeclaredName;
 use campfire_stats::HeldSources;
@@ -35,6 +35,9 @@ pub(crate) struct ImportedModifier {
     pub(crate) aura: Option<ImportedAura>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) held_sources: Option<HeldSources>,
+    /// The params its stat changes read that the call that applies it gives.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub(crate) given: BTreeSet<DeclaredName>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) stats: BTreeMap<Stat, ImportedStat>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -101,7 +104,7 @@ impl Serialize for ImportedStat {
 mod tests {
     use campfire_codec::Toml;
     use campfire_math::Num;
-    use campfire_values::Scalar;
+    use campfire_values::{ParamRef, Scalar};
 
     use super::*;
 
@@ -121,6 +124,19 @@ mod tests {
             "[stats]\nlife = \"50\"\n\n[stats.speed]\npct = \"0.5\"\n"
         );
         assert!(changed.tags.is_empty());
+        // The params its call gives, before its stats.
+        let gain = DeclaredName::new("gain").unwrap();
+        let given = ImportedModifier {
+            given: BTreeSet::from([gain.clone()]),
+            ..ImportedModifier::adding([(
+                Stat::named("life").unwrap(),
+                Number::Param(ParamRef { param: gain }),
+            )])
+        };
+        assert_eq!(
+            Toml::write(&given),
+            "given = [\"gain\"]\n\n[stats.life]\nparam = \"gain\"\n"
+        );
         assert_ne!(changed, tagged);
     }
 }

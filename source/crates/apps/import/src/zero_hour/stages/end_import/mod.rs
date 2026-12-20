@@ -2,13 +2,14 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use campfire_client_files::{
     Banners, EndFile, LayoutFile, PanelIcon, ScoreCell, ScorePicks, ScoreRow, ScoreScreen,
-    ScoreSides, SideGroup,
+    ScoreSides, SideBackdrop, SideGroup,
 };
 use campfire_common::DeclaredName;
 use campfire_values::{Relation, TextId};
 
 use crate::zero_hour::archive_path::ArchivePath;
 use crate::zero_hour::error::ZeroHourError;
+use crate::zero_hour::format::ini::player_template_ini::PlayerTemplate;
 use crate::zero_hour::format::wnd::wnd_file::WndWindow;
 use crate::zero_hour::loss::dropped::Dropped;
 use crate::zero_hour::loss::window_drop_cause::WindowDropCause;
@@ -163,13 +164,19 @@ impl EndImport {
         rules: &ZeroHourRules,
         import: &mut LayoutImport<'_, F>,
     ) -> Result<BTreeMap<DeclaredName, PanelIcon>, ZeroHourError> {
+        Self::images(rules, import, |template| template.side_icon.as_deref())
+    }
+
+    /// The image `image` names of each playable faction's template, by its faction's name; a
+    /// faction of none written to the losses.
+    fn images<F: Fn(&str) -> Option<ArchivePath>>(
+        rules: &ZeroHourRules,
+        import: &mut LayoutImport<'_, F>,
+        image: impl Fn(&PlayerTemplate) -> Option<&str>,
+    ) -> Result<BTreeMap<DeclaredName, PanelIcon>, ZeroHourError> {
         let mut icons = BTreeMap::new();
         for (template_name, template) in rules.templates.playable() {
-            let found = PanelImport::found(
-                import.images,
-                &import.texture,
-                template.side_icon.as_deref(),
-            );
+            let found = PanelImport::found(import.images, &import.texture, image(template));
             match found {
                 Ok(found) => {
                     let faction = FactionStart::name_of(template_name)?;
@@ -185,7 +192,8 @@ impl EndImport {
 
     /// The sides a mission's players are summed by, as `grabSinglePlayerInfo` sums them: the
     /// person's own, `GUI:Player`, then the allies and then the enemies of each of the base sides
-    /// it lists, `GUI:USAAllies` and its kin, of the playable factions of its `BaseSide`.
+    /// it lists, `GUI:USAAllies` and its kin, of the playable factions of its `BaseSide`; and the
+    /// backdrop its root draws, its player's template's `ScoreScreenImage`.
     fn sides<F: Fn(&str) -> Option<ArchivePath>>(
         rules: &ZeroHourRules,
         import: &mut LayoutImport<'_, F>,
@@ -214,7 +222,11 @@ impl EndImport {
             }
         }
         let player = import.row_text(id("score-player"), "GUI:Player");
-        Ok(ScoreSides::new(player, groups)?)
+        let backdrop = SideBackdrop {
+            window: layout_import::window_name(ROOT).expect("the score screen's root is named"),
+            images: Self::images(rules, import, |template| template.score_image.as_deref())?,
+        };
+        Ok(ScoreSides::new(player, groups, Some(backdrop))?)
     }
 }
 

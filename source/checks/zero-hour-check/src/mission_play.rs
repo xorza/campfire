@@ -99,6 +99,7 @@ impl MissionPlay {
             ground: AssaultGround::Area("Train_Depot_Area"),
             foes: &self.depot_foe,
             tag: "selectable",
+            spares: &[],
             types: &TANKS,
             from: AssaultFrom::Map,
         };
@@ -121,6 +122,7 @@ impl MissionPlay {
             ground: AssaultGround::Area("Launch_Facility_Area"),
             foes: &self.facility_foe,
             tag: "structure",
+            spares: &[],
             types: &INFANTRY,
             from: AssaultFrom::Ground,
         };

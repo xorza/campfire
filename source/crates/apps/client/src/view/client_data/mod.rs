@@ -7,8 +7,8 @@ use bevy::ecs::schedule::IntoScheduleConfigs;
 use bevy::ecs::system::Commands;
 use campfire_client_files::{
     CameraFile, ClientFile, ClientObjects, ClientUnits, ColorsFile, EffectsFile, EndFile, FogFile,
-    HudFile, KeysFile, LayoutFile, MapConditions, MapLights, MapSky, MapWeather, PerksFile,
-    PickingFile, SelectingFile, SettingsFile, SoundFile, TerrainFile,
+    HudFile, KeysFile, LayoutFile, MapColors, MapConditions, MapLights, MapSky, MapWeather,
+    PerksFile, PickingFile, SelectingFile, SettingsFile, SoundFile, TerrainFile,
 };
 use campfire_common::{DeclaredName, ErrorReport, MapName};
 use campfire_package::ModePackages;
@@ -26,7 +26,7 @@ use crate::view::client_data::end_binding::EndBinding;
 use crate::view::client_data::terrain_image::TerrainImage;
 use crate::view::ground_heights::GroundHeights;
 use crate::view::map_metric::MapMetric;
-use crate::view::match_colors::MatchColors;
+use crate::view::match_colors::{ColorSources, MatchColors};
 use crate::view::match_hud::MatchHud;
 use crate::view::match_picking::MatchPicking;
 use crate::view::match_selecting::MatchSelecting;
@@ -196,6 +196,7 @@ impl ClientLoad {
         load.read_map(mode, map);
         let hud: HudFile = Self::file(mode, &HudFile::path()).unwrap_or_default();
         let colors = Self::file(mode, &ColorsFile::path()).unwrap_or_default();
+        let map_colors = Self::file(mode, &MapColors::path(map)).unwrap_or_default();
         let bar = MatchBar(Self::bar(mode, &hud));
         let chat = MatchChat(Self::chat(mode, &hud));
         let diplomacy = MatchDiplomacy(Self::diplomacy(mode, &hud));
@@ -205,7 +206,12 @@ impl ClientLoad {
             load,
             heights,
             metric: MapMetric(packages.map().metric()),
-            colors: MatchColors::new(colors, player_slots, &hud.tag_marks),
+            colors: MatchColors::new(ColorSources {
+                file: colors,
+                map: map_colors,
+                player_slots,
+                tints: hud.tints().collect(),
+            }),
             hud: MatchHud(hud),
             picking: MatchPicking(Self::file(mode, &PickingFile::path()).unwrap_or_default()),
             selecting: MatchSelecting(Self::file(mode, &SelectingFile::path()).unwrap_or_default()),
@@ -297,8 +303,8 @@ impl ClientLoad {
     }
 
     /// Reads the mode's own package's files of `map` that the start reads: the camera, the map's
-    /// lights, its weather and its client objects; and its conditions, which each unit's look holds and by
-    /// which each client object's look takes its variant.
+    /// lights, its weather, its sky and its client objects; and its conditions, which each unit's
+    /// look holds and by which each client object's look of none of its own takes its variant.
     fn read_map(&mut self, mode: &PackageReader, map: &MapName) {
         self.camera = Self::file(mode, &CameraFile::path());
         self.effects = Self::file(mode, &EffectsFile::path());
@@ -308,15 +314,8 @@ impl ClientLoad {
         self.weather = Self::file(mode, &MapWeather::path(map));
         self.sky = Self::file(mode, &MapSky::path(map));
         self.objects = Self::file(mode, &ClientObjects::path(map)).unwrap_or_default();
-        // The map's conditions are fixed for the match, so each object's look takes its variant
-        // once.
-        let conditions = Self::file::<MapConditions>(mode, &MapConditions::path(map))
-            .unwrap_or_default()
-            .conditions;
-        for package in &mut self.packages {
-            package.units.settle_objects(&conditions);
-        }
-        self.map_conditions = conditions;
+        let conditions = Self::file::<MapConditions>(mode, &MapConditions::path(map));
+        self.map_conditions = conditions.unwrap_or_default().conditions;
     }
 
     fn read_package(&mut self, place: PackageIndex, files: &PackageReader) {

@@ -207,6 +207,21 @@ End
         ini.read(b"GameData\n  MaxTerrainTracks = 70000\nEnd\n"),
         Err(IniError::Range { line: 2 })
     );
+    // A selection's flash: white at 0.5 by default; the house's color at 1 once they read, and a
+    // factor past 4, or not a number, refused.
+    let flash = |ini: &GameDataIni| {
+        let flash = ini.selection_flash;
+        (flash.saturation, flash.house_color)
+    };
+    assert_eq!(flash(&ini), (0.5, false));
+    ini.read(b"GameData\n  SelectionFlashSaturationFactor = 1.0\n  SelectionFlashHouseColor = Yes\nEnd\n")
+        .unwrap();
+    assert_eq!(flash(&ini), (1.0, true));
+    for factor in ["4.5", "-1.0", "nan"] {
+        let text = format!("GameData\n  SelectionFlashSaturationFactor = {factor}\nEnd\n");
+        assert_eq!(ini.read(text.as_bytes()), Err(IniError::Range { line: 2 }));
+    }
+    assert_eq!(flash(&ini), (1.0, true));
     // The ground's stiffness: 0.5 by default, the shipped 0.8 once it reads.
     assert_eq!(ini.ground_stiffness, 0.5);
     ini.read(b"GameData\n  GroundStiffness = 0.8\nEnd\n")

@@ -10,7 +10,6 @@ use crate::zero_hour::format::ini::ai_data_ini::samples::AI_DATA;
 use crate::zero_hour::format::ini::locomotor_ini::samples::LOCOMOTORS;
 use crate::zero_hour::format::ini::object_ini::samples::{DEFAULT_OBJECTS, MORE_OBJECTS, OBJECTS};
 use crate::zero_hour::format::ini::roads_ini::samples::ROADS;
-use crate::zero_hour::format::look_conditions::LookConditions;
 use crate::zero_hour::format::map::map_file::samples::map;
 use crate::zero_hour::format::map::map_script_list::MapScriptList;
 use crate::zero_hour::format::map::map_script_list::map_script::{MapScript, MapScriptCall};
@@ -168,6 +167,8 @@ fn a_map_s_lights_are_its_time_of_day_s_on_the_engine_s_axes() {
     let mut file = ZeroHourMap::read(&map(8)).unwrap();
     let mut names = ImportNames::default();
     let imported = fixture.import(&file, &mut names, 3).unwrap();
+    // A skirmish's map declares no player, so gives no colors.
+    assert_eq!(imported.colors, None);
     // The afternoon's lights: light `l` of time 2 has ambient [2, l, 0], diffuse [2, l, 1]
     // and position [2, l, 2], which is the engine's [2, 2, −l]. The objects' lights are 3 to
     // 5, their ambient light 3's; the terrain's, 0 to 2, are its file's, their ambient light 0's.
@@ -260,13 +261,16 @@ fn a_name_stays_on_the_last_object_of_it_the_game_makes() {
 }
 
 #[test]
-fn a_placed_unit_holds_its_flags_its_life_and_its_levels_as_params() {
-    // A unit the player may pick that gains levels, one of neither, and the wall, of no life.
+fn a_placed_unit_holds_its_flags_its_life_and_its_levels_as_params_and_one_of_none_stands_dead() {
+    // A unit the player may pick that gains levels, one of neither, and the wall, of no life;
+    // two upgrades the game holds.
     let mut fixture = MapFixture::new();
+    let upgrades = b"Upgrade Upgrade_A\n Type = OBJECT\nEnd\nUpgrade Upgrade_B\nEnd\n";
+    fixture.rules.upgrades.read(upgrades).unwrap();
     let body = "Body = ActiveBody ModuleTag_01\n MaxHealth = 400.0\n InitialHealth = 400.0\n End\n";
     let added = format!(
         "Object Veteran\n KindOf = VEHICLE SELECTABLE\n ExperienceRequired = 0 200 300 600\n \
-         IsTrainable = Yes\n {body}End\nObject Plain\n KindOf = VEHICLE\n {body}End\n"
+         IsTrainable = Yes\n Behavior = AIUpdateInterface ModuleTag_02\n End\n {body}End\nObject Plain\n KindOf = VEHICLE\n {body}End\n"
     );
     (fixture.rules).set_objects(ObjectIni::of(&[
         DEFAULT_OBJECTS,
@@ -288,10 +292,13 @@ fn a_placed_unit_holds_its_flags_its_life_and_its_levels_as_params() {
             .import(&file, &mut ImportNames::default(), 3)
             .unwrap();
         let units = read_map(&imported.map).units.into_iter();
-        let unit = units.filter(|unit| unit.unit_type.as_str() == object.to_lowercase());
+        let mut unit = units.filter(|unit| unit.unit_type.as_str() == object.to_lowercase());
+        let unit = unit.next().unwrap();
         (
-            unit.map(|unit| unit.params).next().unwrap(),
+            unit.params,
             imported.lost_properties,
+            unit.dead,
+            imported.granted,
         )
     };
     let named = |name: &str| DeclaredName::new(name).unwrap();
@@ -311,11 +318,28 @@ fn a_placed_unit_holds_its_flags_its_life_and_its_levels_as_params() {
             (PanelFlag::Targetable, false),
         ]),
         health_percent: Some(25),
+        most_health: None,
+        night: None,
+        snow: None,
+        sight: None,
+        watch: None,
+        mood: Some(Mood::Sleep),
         veterancy: 2,
-        others: [ObjectProperty::Mood].into(),
+        grants: BTreeMap::from([(0, "Upgrade_A"), (1, "Upgrade_None"), (2, "Upgrade_B")])
+            .into_iter()
+            .map(|(place, upgrade)| (place, upgrade.to_owned()))
+            .collect(),
+        others: BTreeSet::new(),
     };
     let quarter = life(Num::ONE / Num::int(4));
-    let (veteran, lost) = params("Veteran", "Veteran", &state);
+    // Its upgrades are its modifiers after its flags', of those the game holds, which the mode
+    // declares.
+    let (veteran, lost, dead, granted) = params("Veteran", "Veteran", &state);
+    assert!(!dead);
+    assert_eq!(
+        granted,
+        BTreeSet::from([named("upgrade_a"), named("upgrade_b")])
+    );
     assert_eq!(
         veteran,
         BTreeMap::from([
@@ -323,32 +347,154 @@ fn a_placed_unit_holds_its_flags_its_life_and_its_levels_as_params() {
                 "script_disabled",
                 "indestructible",
                 "unselectable",
-                "unrecruitable"
+                "unrecruitable",
+                "upgrade_a",
+                "upgrade_b"
             ]),
             quarter.clone(),
             (named("track"), ModeParam::Name(named("veterancy"))),
             (named("levels"), ModeParam::Value(Scalar::Int(2))),
+            (named("stance"), ModeParam::Name(named("sleep"))),
         ])
     );
-    assert_eq!(lost, [ObjectProperty::Mood].into());
-    let held = holds(&["script_disabled", "indestructible", "unrecruitable"]);
+    assert_eq!(lost, BTreeSet::new());
+    let held = holds(&[
+        "script_disabled",
+        "indestructible",
+        "unrecruitable",
+        "upgrade_a",
+        "upgrade_b",
+    ]);
     let plain = BTreeMap::from([held.clone(), quarter]);
     assert_eq!(params("Plain", "Plain", &state).0, plain);
     assert_eq!(
         params("Plain", "FortressWall", &state).0,
         BTreeMap::from([held])
     );
-    // A life of none is kept, and one of the whole, or past it, which the game keeps to its most,
-    // is as its type makes it; as is a flag of the editor's own value.
+    // A life of none stands dead, as `setInitialHealth` leaves it, with no life to give; one of the
+    // whole, or past it, which the game keeps to its most, is as its type makes it; as is a flag
+    // of the editor's own value. The wall, of no life, stands alive whatever its health.
     let healthy = |percent| ObjectState {
         flags: BTreeMap::from([(PanelFlag::Selectable, true)]),
         health_percent: Some(percent),
         ..ObjectState::default()
     };
-    let of_life = |percent| params("Veteran", "Veteran", &healthy(percent)).0;
-    assert_eq!(of_life(0), BTreeMap::from([life(Num::ZERO)]));
-    assert_eq!(of_life(100), BTreeMap::new());
-    assert_eq!(of_life(600), BTreeMap::new());
+    let of_life = |percent| {
+        let (params, _, dead, _) = params("Veteran", "Veteran", &healthy(percent));
+        (params, dead)
+    };
+    assert_eq!(of_life(0), (BTreeMap::new(), true));
+    assert_eq!(
+        of_life(1),
+        (BTreeMap::from([life(Num::ONE / Num::int(100))]), false)
+    );
+    assert_eq!(of_life(100), (BTreeMap::new(), false));
+    assert_eq!(of_life(600), (BTreeMap::new(), false));
+    assert!(!params("Plain", "FortressWall", &healthy(0)).2);
+    // Its own most health adds to its type's 400 what it passes it by, or takes what it falls
+    // short: 1200 adds 800, 50 takes 350, 400 adds nothing. Of none, the import makes nothing of
+    // it, a loss; dead, it stands dead; the wall, of no life, takes none.
+    let most = |most, percent| {
+        let state = ObjectState {
+            most_health: Some(most),
+            health_percent: percent,
+            ..ObjectState::default()
+        };
+        let (params, lost, _, _) = params("Plain", "Plain", &state);
+        (params, lost)
+    };
+    let gain = |life| {
+        (
+            named("life_gain"),
+            ModeParam::Value(Scalar::Decimal(Num::int(life))),
+        )
+    };
+    let none = BTreeSet::new();
+    assert_eq!(
+        most(1200, None),
+        (BTreeMap::from([gain(800)]), none.clone())
+    );
+    assert_eq!(
+        most(50, Some(100)),
+        (BTreeMap::from([gain(-350)]), none.clone())
+    );
+    let quarter = life(Num::ONE / Num::int(4));
+    assert_eq!(
+        most(400, Some(25)),
+        (BTreeMap::from([quarter.clone()]), none.clone())
+    );
+    // Beside a wound, the gain and the share both, the share taken of the new most.
+    assert_eq!(
+        most(1200, Some(25)),
+        (BTreeMap::from([gain(800), quarter]), none.clone())
+    );
+    let lost = BTreeSet::from([ObjectProperty::MostHealth]);
+    assert_eq!(most(0, None), (BTreeMap::new(), lost));
+    assert_eq!(most(1200, Some(0)), (BTreeMap::new(), none.clone()));
+    let wall = ObjectState {
+        most_health: Some(1200),
+        ..ObjectState::default()
+    };
+    let (walled, lost, _, _) = params("Plain", "FortressWall", &wall);
+    assert_eq!((walled, lost), (BTreeMap::new(), none));
+    // On the map of no night and no snow, a unit of its own night holds the modifier of it, and
+    // of its own clear weather none, as it is the map's.
+    let own_night = ObjectState {
+        night: Some(true),
+        snow: Some(false),
+        ..ObjectState::default()
+    };
+    let (held, ..) = params("Plain", "Plain", &own_night);
+    assert_eq!(held, BTreeMap::from([holds(&["own_night"])]));
+    // Its own sight of 150 and watch of 90, the wall's too, of no life.
+    let seeing = ObjectState {
+        sight: Some(150),
+        watch: Some(90),
+        ..ObjectState::default()
+    };
+    let range = |name, range| {
+        (
+            named(name),
+            ModeParam::Value(Scalar::Decimal(Num::int(range))),
+        )
+    };
+    for object in ["Plain", "FortressWall"] {
+        let (held, ..) = params("Plain", object, &seeing);
+        assert_eq!(
+            held,
+            BTreeMap::from([range("sight", 150), range("watch", 90)])
+        );
+    }
+    // A unit of no mood of its own takes its team's, aggressive; its own normal one stands over
+    // it, and gives no stance, as none, nor does the team of a normal one; one of no AI, as the
+    // plain unit, takes none (campaign.md, A unit's mood is a stance).
+    let moody = |tank: &str, mood: Option<Mood>, aggressiveness: i32| {
+        let mut file = ZeroHourMap::read(&map(8)).unwrap();
+        file.teams.push(TeamTemplate {
+            name: "teamMoody".to_owned(),
+            aggressiveness,
+            ..TeamTemplate::default()
+        });
+        for placed in &mut file.objects {
+            if placed.template == "AmericaTankCrusader" {
+                placed.template = tank.to_owned();
+                placed.owner = "teamMoody".to_owned();
+                placed.state.mood = mood;
+            }
+        }
+        let imported = fixture
+            .import(&file, &mut ImportNames::default(), 3)
+            .unwrap();
+        let units = read_map(&imported.map).units.into_iter();
+        let mut unit = units.filter(|unit| unit.unit_type.as_str() == tank.to_lowercase());
+        unit.next().unwrap().params
+    };
+    let stance = |name: &str| BTreeMap::from([(named("stance"), ModeParam::Name(named(name)))]);
+    assert_eq!(moody("Veteran", None, 2), stance("aggressive"));
+    assert_eq!(moody("Veteran", Some(Mood::Passive), 2), stance("passive"));
+    assert_eq!(moody("Veteran", Some(Mood::Normal), 2), BTreeMap::new());
+    assert_eq!(moody("Veteran", None, 0), BTreeMap::new());
+    assert_eq!(moody("Plain", None, 2), BTreeMap::new());
 }
 
 #[test]
@@ -518,6 +664,7 @@ fn a_map_imports_to_its_heights_units_and_markers_computed_by_hand() {
         from: None,
         rail: None,
         variation: None,
+        dead: false,
         name: None,
         owner: None,
         params: BTreeMap::new(),
@@ -622,6 +769,7 @@ fn a_map_imports_to_its_heights_units_and_markers_computed_by_hand() {
         position: [Num::int(x), Num::int(z)],
         height: Num::int(height),
         angle: Num::ZERO,
+        conditions: None,
     };
     assert_eq!(
         ClientObjects::decode(&imported.objects).unwrap(),
@@ -652,6 +800,36 @@ fn a_map_imports_to_its_heights_units_and_markers_computed_by_hand() {
             format!("conditions = {conditions}\n").into_bytes()
         );
     }
+    // On a night map, the oak of its own day draws in none, the rock of its own snow in night
+    // and snow, and the red rock of its own night in the map's, as its own is the map's.
+    dark.conditions = LookConditions {
+        night: true,
+        snow: false,
+    };
+    for placed in &mut dark.objects {
+        let (night, snow) = match placed.template.as_str() {
+            "Oak" => (Some(false), None),
+            "Rock" => (None, Some(true)),
+            "RockRed" => (Some(true), None),
+            _ => continue,
+        };
+        (placed.state.night, placed.state.snow) = (night, snow);
+    }
+    let written = fixture
+        .import(&dark, &mut ImportNames::default(), 3)
+        .unwrap();
+    let drawn = ClientObjects::decode(&written.objects).unwrap().objects;
+    let conditions = drawn.iter().map(|object| object.conditions.clone());
+    let named = |names: &[&str]| {
+        names
+            .iter()
+            .map(|name| DeclaredName::new(name).unwrap())
+            .collect()
+    };
+    assert_eq!(
+        conditions.collect::<Vec<_>>(),
+        [Some(vec![]), Some(named(&["night", "snow"])), None, None]
+    );
     // Its navigation's cells are the pathfinder's, of 10 m. Its cliffs, the game's cells
     // [0, 0] and [3, 2] of 4 × 3, grow over [0, 0] to [1, 1] and [2, 1] to [3, 2] but the
     // cells [0, 0] and [1, 0], a corner of each under the standing water, which stay water:
@@ -970,10 +1148,17 @@ fn a_maps_scripts_name_the_teams_they_use_its_waypoints_and_the_types_they_make(
         owner: owner.to_owned(),
         ..TeamTemplate::default()
     };
+    // The side's default team is passive, and Wild alert.
     file.teams = vec![
-        team("teamThe_Player", "The_Player"),
+        TeamTemplate {
+            aggressiveness: -1,
+            ..team("teamThe_Player", "The_Player")
+        },
         team("Convoy", "The_Player"),
-        team("Wild", ""),
+        TeamTemplate {
+            aggressiveness: 1,
+            ..team("Wild", "")
+        },
     ];
     let imported = fixture
         .import(&file, &mut ImportNames::default(), 3)
@@ -996,9 +1181,16 @@ fn a_maps_scripts_name_the_teams_they_use_its_waypoints_and_the_types_they_make(
     assert_eq!(base.owner, Some(0));
     assert_eq!(base.team, declared("player_1"));
     assert_eq!(
+        base.params,
+        BTreeMap::from([(declared("stance"), ModeParam::Name(declared("passive")))])
+    );
+    assert_eq!(
         base.position,
         MapPoint::Ground([Num::int(20), Num::int(-30)])
     );
+    // Its one player, of no faction and no color of its own, wears the neutral player's white.
+    let colors = imported.colors.as_deref().map(String::from_utf8_lossy);
+    assert_eq!(colors.as_deref(), Some("players = [[255, 255, 255]]\n"));
     let scripts = imported.scripts;
     assert_eq!(scripts.no_type, BTreeSet::from(["Nowhere".to_owned()]));
     let file = scripts.file.unwrap();
@@ -1013,6 +1205,7 @@ fn a_maps_scripts_name_the_teams_they_use_its_waypoints_and_the_types_they_make(
         members: Vec::new(),
         reinforcement: None,
         ai: None,
+        stance: None,
     };
     // Convoy, of its player's, holds how its side builds it, of its template's defaults.
     let convoy = TeamEntry {
@@ -1030,10 +1223,11 @@ fn a_maps_scripts_name_the_teams_they_use_its_waypoints_and_the_types_they_make(
         }),
         ..entry("Convoy", "player_1", Some(0), vec![1])
     };
-    assert_eq!(
-        file.teams,
-        [convoy, entry("Wild", "neutral", None, vec![2])]
-    );
+    let wild = TeamEntry {
+        stance: Some(declared("alert")),
+        ..entry("Wild", "neutral", None, vec![2])
+    };
+    assert_eq!(file.teams, [convoy, wild]);
     // A side's default team's buildings are its player's; the values are the game's `AIData`'s.
     let entry = |builds, unit| BuildListEntry {
         player: 0,

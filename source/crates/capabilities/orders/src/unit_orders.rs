@@ -14,27 +14,29 @@ use campfire_geometry::Metric;
 use campfire_math::{Num, Vec3};
 use campfire_navigation::{Altitude, PartyKey, Route};
 use campfire_players::{CommandSource, DroppedOrders, OrderedUnits, PlayerRows, TickCommands};
-use campfire_sim::{DueIndex, DueUnit, EntityIndex, Position, SimTick, UnitDues};
+use campfire_sim::{DueIndex, DueUnit, EntityIndex, Position, SimTick, UnitDues, Unpredicted};
 use campfire_units::{
     AimOnly, Body, BuildTarget, Dead, Destination, FiringRider, FiringRiders, GroundPoint, MapBook,
-    MoveStep, Owner, RegionBook, TieDriver,
+    MoveStep, Owner, PlayArea, RegionBook, TieDriver,
 };
 use campfire_values::{TagSet, Team, UnitTags, UnitType};
-use campfire_vision::{SeenTargets, Sight, TeamSight};
+use campfire_vision::{SeenTargets, TeamSight, Watch};
 
 use crate::acquire::Acquire;
 use crate::attack_move::AttackMove;
 use crate::beacon_book::BeaconBook;
 use crate::beacons::{BeaconQueue, Beacons};
 use crate::formation::{Formation, FormationKey};
+use crate::group_offset_book::GroupOffsetBook;
 use crate::guard::GuardSpan;
 use crate::guard_book::GuardBook;
 use crate::hunt_book::HuntBook;
 use crate::order_drop_cause::OrderDropCause;
-use crate::order_group::{GroupOrder, GroupWalk, Mover, OrderGroup};
+use crate::order_group::{GroupGoal, GroupOrder, GroupWalk, Mover, OrderGroup};
 use crate::orders_directive::OrdersDirective;
 use crate::resetting::Resetting;
 use crate::scatter_book::ScatterBook;
+use crate::stance_book::StanceBook;
 use crate::unit_order::{HeldOrder, OrderDues, OrderedUnit, UnitOrder};
 use crate::wander_book::WanderBook;
 use crate::waypoints::Waypoints;
@@ -102,10 +104,14 @@ impl UnitOrders {
     /// barred from is dropped (04-capabilities/actions.md, A player may be barred from an action).
     /// Each drop goes in `dropped`, with its cause.
     pub(super) fn check_player_orders<S: TeamSight>(
-        (tick, (map, regions), scatter, (guard, hunt, wander), beacon): (
+        (tick, (map, regions, areas), (scatter, offset), (guard, hunt, wander), beacon): (
             Res<'_, SimTick>,
-            (Res<'_, MapBook>, Res<'_, RegionBook>),
-            Res<'_, ScatterBook>,
+            (
+                Res<'_, MapBook>,
+                Res<'_, RegionBook>,
+                Query<'_, '_, &PlayArea, Allow<Unpredicted>>,
+            ),
+            (Res<'_, ScatterBook>, Res<'_, GroupOffsetBook>),
             (Res<'_, GuardBook>, Res<'_, HuntBook>, Res<'_, WanderBook>),
             Res<'_, BeaconBook>,
         ),
@@ -113,13 +119,13 @@ impl UnitOrders {
             TickCommands<'_, '_, OrdersDirective>,
             PlayerRows<'_, '_, PlayerBars>,
         ),
-        (book, scans, sights, index): (
+        (book, scans, watches, index): (
             Res<'_, ActionBook>,
             Res<'_, ById<UnitType, Acquire>>,
-            Option<Res<'_, ById<UnitType, Sight>>>,
+            Option<Res<'_, ById<UnitType, Watch>>>,
             Res<'_, EntityIndex>,
         ),
-        (targets, visible): (Targets<'_, '_>, SeenTargets<'_, '_, S>),
+        (targets, visible): (Targets<'_, '_, S>, SeenTargets<'_, '_, S>),
         (units, gunners, drivers, aimers): (
             OrderedUnits<'_, '_, Commanded, (Without<Dead>, Without<Resetting>)>,
             Query<'_, '_, Gunner, (Allow<Disabled>, With<FiringRider>, Without<Dead>)>,
@@ -178,16 +184,20 @@ impl UnitOrders {
                 player_slot: order.player_slot,
                 number: order.number,
             };
+            let goal = |to| GroupGoal {
+                to,
+                offset_radii: offset.0,
+            };
             let grouped = match order.directive {
                 OrdersDirective::Move { to } => Some(GroupOrder::Walk {
-                    to,
+                    goal: goal(to),
                     walk: GroupWalk::Move,
                 }),
                 OrdersDirective::AttackMove { to } => Some(GroupOrder::Walk {
-                    to,
+                    goal: goal(to),
                     walk: GroupWalk::AttackMove,
                 }),
-                OrdersDirective::Waypoint { to } => Some(GroupOrder::Waypoint { to }),
+                OrdersDirective::Waypoint { to } => Some(GroupOrder::Waypoint { goal: goal(to) }),
                 OrdersDirective::Scatter => {
                     let Some(radii) = scatter.0 else {
                         dropped.refuse(None, OrderDropCause::NoRule);
@@ -229,7 +239,11 @@ impl UnitOrders {
                     let aims = aimers.contains(entity);
                     match grouped {
                         GroupOrder::Walk {
-                            to: GroundPoint { x, z },
+                            goal:
+                                GroupGoal {
+                                    to: GroundPoint { x, z },
+                                    ..
+                                },
                             walk: GroupWalk::Move,
                         } if aims || !walks && drivers.contains(entity) => {
                             checked.0.push((entity, UnitOrder::Aim { x, z }));
@@ -257,8 +271,17 @@ impl UnitOrders {
                         path: path.and_then(Waypoints::path).map(<[Vec3]>::len),
                     });
                 }
+                // A player's walk goes within the play area, as Zero Hour's
+                // `clampWaypointPosition` keeps a group's goal in the active boundary; the mode's
+                // within the map (04-capabilities/navigation.md, A person's routes stay in the
+                // play area).
+                let area = areas
+                    .single()
+                    .ok()
+                    .filter(|_| order.source != CommandSource::Mode);
+                let bounds = area.map_or(map.bounds, PlayArea::bounds);
                 if !group.is_empty() {
-                    group.order(grouped, key, map.bounds, &mut checked.0, &mut dropped);
+                    group.order(grouped, key, bounds, &mut checked.0, &mut dropped);
                 }
                 return;
             }
@@ -290,11 +313,11 @@ impl UnitOrders {
                 }
                 _ => None,
             };
-            // A guard's ranges scale its type's sight, which every role's books hold.
-            let sighted = |unit_type| {
-                sights
+            // A guard's ranges scale its type's watch, which every role's books hold.
+            let watches = |unit_type| {
+                watches
                     .as_ref()
-                    .is_some_and(|sights| sights.get(unit_type).is_some())
+                    .is_some_and(|watches| watches.get(unit_type).is_some())
             };
             let player = order.player_slot;
             // Where an order of a unit at `unit` that names the point `[x, z]` aims: at the point
@@ -386,7 +409,7 @@ impl UnitOrders {
                     }
                 };
                 let guards = |[x, z]: [Num; 2], targets, span| {
-                    match (walks, scans.get(unit_type).is_some() && sighted(unit_type)) {
+                    match (walks, scans.get(unit_type).is_some() && watches(unit_type)) {
                         (false, _) => Err(OrderDropCause::NoWalker),
                         // With no target to ever take, its guard is the walk to its point
                         // (04-capabilities/control.md, A guard that can take nothing walks to its
@@ -584,12 +607,11 @@ impl UnitOrders {
         }
     }
 
-    /// Applies the tick's checked player orders, in input order, each as every order applies, and
-    /// announces each it gives, in the same order, a rider's that fires from its container too;
-    /// a player orders no reset.
+    /// Applies the tick's checked player orders, in input order, each as every order applies, as
+    /// its unit's stance holds it, and announces each it gives, in the same order, a rider's that
+    /// fires from its container too; a player orders no reset.
     pub(super) fn apply_player_orders(
-        tick: Res<'_, SimTick>,
-        map: Res<'_, MapBook>,
+        (tick, map, stances): (Res<'_, SimTick>, Res<'_, MapBook>, Res<'_, StanceBook>),
         mut checked: ResMut<'_, OrderQueue>,
         mut units: Query<'_, '_, OrderedUnit, Allow<Disabled>>,
         (mut indexes, mut asks, mut goals, mut holds, mut paths): (
@@ -605,6 +627,8 @@ impl UnitOrders {
         for (entity, order) in checked.0.drain(..) {
             debug_assert_ne!(order, UnitOrder::Reset, "a player orders no reset");
             let parts = units.get_mut(entity).expect("a checked order's unit");
+            let stance = stances.of_unit(parts.stance, parts.owner);
+            let order = order.held(stance, parts.waypoints.as_deref());
             let id = *parts.id;
             let mut dues = OrderDues {
                 progress: indexes.of(id, entity),

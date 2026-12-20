@@ -8,10 +8,13 @@ use bevy::audio::Decodable;
 use bevy::ecs::world::World;
 use campfire_client_files::{ClientFile, EffectsFile, LifeShare, SoundPick, SoundWhen, UnitSound};
 use campfire_common::Tick;
+use campfire_geometry::Bounds;
 use campfire_math::Num;
+use campfire_mode::MapData;
 use campfire_names::TagNames;
+use campfire_navigation::RailLineData;
 use campfire_sim::IdAllocator;
-use campfire_units::WalkGoal;
+use campfire_units::{MapBook, MapPoint, WalkGoal};
 use campfire_values::TagSet;
 
 use super::*;
@@ -914,10 +917,11 @@ fn a_units_sounds_hold_by_what_it_does_and_a_walks_life_is_the_one_it_started_at
     };
     let quarters = |count: i64| Num::from_bits(Num::ONE.to_bits() * count / 4);
     let point = |x: i32| Some(WalkGoal::Point(Position::from((x, 0, 0)).get()));
+    let no_rails = RailBook::default();
     let mut state = UnitSoundState::new(0);
     let mut step = |facts: SoundFacts| {
         let mut asks = Vec::new();
-        state.step(sounds, facts, &mut asks);
+        state.step(sounds, (facts, &no_rails), &mut asks);
         asks
     };
     // At 0 ms, of three quarters of its life, standing: its hum.
@@ -930,6 +934,7 @@ fn a_units_sounds_hold_by_what_it_does_and_a_walks_life_is_the_one_it_started_at
         goal: None,
         aim: Some([Num::ZERO, Num::ZERO]),
         place: Position::from((0, 0, 0)),
+        rail: None,
     };
     assert_eq!(step(at_0), [held(hum)]);
     // At 50 ms it walks above half, which plays no start, moves, and turns its turret.
@@ -994,10 +999,80 @@ fn a_units_sounds_hold_by_what_it_does_and_a_walks_life_is_the_one_it_started_at
     let started = goals.map(|goal| {
         let mut asks = Vec::new();
         let facts = SoundFacts { goal, ..at_0 };
-        state.step(walks.of_type(0), facts, &mut asks);
+        state.step(walks.of_type(0), (facts, &no_rails), &mut asks);
         asks.len()
     });
     assert_eq!(started, [1, 0, 1, 0, 1]);
+    // A railcar hums while its engine drives it on, starts as 100 ms or less of its wait at a
+    // stop is left, and starts as its front passes a point that opens a stretch, on a rail of 10 m
+    // along x and on 10 m along z, whose points open stretches at 0 and 10 m.
+    let rails = TypeSounds::of(
+        [(
+            "train",
+            Some(
+                &[
+                    sound("hum", SoundWhen::Hauls, None),
+                    sound("start", SoundWhen::Departs { before_ms: 100 }, None),
+                    sound("start", SoundWhen::PassesPoint, None),
+                ][..],
+            ),
+        )]
+        .into_iter(),
+        &book,
+        &names,
+    );
+    assert_eq!(
+        rails
+            .of_type(0)
+            .iter()
+            .map(|sound| sound.test)
+            .collect::<Vec<_>>(),
+        [
+            SoundTest::Hauls,
+            SoundTest::Departs {
+                before: Duration::from_millis(100)
+            },
+            SoundTest::PassesPoint,
+        ]
+    );
+    let bounds = Bounds::new([Num::ZERO, Num::ZERO], [Num::int(20), Num::int(20)]).unwrap();
+    let map = MapBook::of(MapData::planar(bounds).sections(), None).unwrap();
+    let line = RailLineData {
+        points: [(0, 0), (10, 0), (10, 10)]
+            .map(|(x, z)| MapPoint::ground(x, z))
+            .to_vec(),
+        closed: false,
+        stops: Vec::new(),
+        covered: Vec::new(),
+    };
+    let book_of_rails = RailBook::of_lines(&map, vec![line]);
+    let mut state = UnitSoundState::new(0);
+    let mut step = |rail: Option<RailFacts>| {
+        let mut asks = Vec::new();
+        let facts = SoundFacts { rail, ..at_0 };
+        state.step(rails.of_type(0), (facts, &book_of_rails), &mut asks);
+        asks
+    };
+    let run = |rail: u32, along: i64, hauls: bool, wait_left_ms: Option<u64>| {
+        Some(RailFacts {
+            front: RailFront {
+                rail,
+                along: Num::int(along),
+            },
+            hauls,
+            wait_left: wait_left_ms.map(Duration::from_millis),
+        })
+    };
+    // Its first step passed nothing; on from 5 to 11 m its front passes the point at 10 m.
+    assert_eq!(step(run(0, 5, true, None)), [held(hum)]);
+    assert_eq!(step(run(0, 11, true, None)), [held(hum), once(start)]);
+    // Braked to a stop, 200 ms of its wait left; at 100 ms left it starts, once.
+    assert_eq!(step(run(0, 12, false, Some(200))), []);
+    assert_eq!(step(run(0, 12, false, Some(100))), [once(start)]);
+    assert_eq!(step(run(0, 12, false, Some(33))), []);
+    // A front on another rail passed no point of the last one's, and a unit on none hears none.
+    assert_eq!(step(run(1, 15, false, None)), []);
+    assert_eq!(step(None), []);
 }
 
 #[test]

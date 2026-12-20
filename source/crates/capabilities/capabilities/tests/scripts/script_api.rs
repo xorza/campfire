@@ -192,13 +192,23 @@ fn every_hook_and_state_has_a_status_and_names_hold_their_roles() {
             &["unit", "kind", "amount", "source"]
         ]
     );
-    // Its closures' signatures name the types: a unit, a damage kind's name, a number, and the
-    // unit of its source.
-    assert_eq!(damage.types, [["Unit"], ["text"], ["Num"], ["Unit"]]);
+    // Its closures' signatures name the types of each form: a unit, a damage kind's name, a
+    // number, and the unit of its source.
+    assert_eq!(
+        damage.types,
+        [
+            vec![["Unit"], ["text"], ["Num"]],
+            vec![["Unit"], ["text"], ["Num"], ["Unit"]]
+        ]
+    );
     // A call bound once for each type an argument takes lists them all at its place, in the
     // order bound: a dash goes to a point or after a unit.
     let dash = api.member(ApiHolder::CTX, "dash").unwrap();
-    assert_eq!(dash.types[1], ["Vector", "Unit"]);
+    assert_eq!(dash.types[0][1], ["Vector", "Unit"]);
+    // Two forms of one count take a binding each, in their order: a modifier's for a time, then
+    // its given params.
+    let add = api.member(ApiHolder::CTX, "add_modifier").unwrap();
+    assert_eq!([&add.types[1][2], &add.types[2][2]], [&["ms"], &["map"]]);
     // A form's value says the names it is: a team's from a call or a field, a damage kind's, an
     // action's, or a path's, which may be none; a list of teams', of paths' or of unit types';
     // a number names nothing.
@@ -365,7 +375,7 @@ fn a_binding_records_its_spec_once_and_whole() {
             .unwrap()
             .writable
     );
-    let misuses: [Misuse; 6] = [
+    let misuses: [Misuse; 7] = [
         (
             |api| {
                 let damage = api.member(ApiHolder::CTX, "damage").unwrap().decl;
@@ -424,6 +434,17 @@ fn a_binding_records_its_spec_once_and_whole() {
                 });
             },
             "every handle's `team` gives the same kind of name",
+        ),
+        (
+            |api| {
+                let add = api.member(ApiHolder::CTX, "add_modifier").unwrap().clone();
+                let third = vec![vec!["Unit"], vec!["text"], vec!["ms"]];
+                api.record_binding(ApiMember {
+                    types: vec![vec![], third, vec![], vec![]],
+                    ..add
+                });
+            },
+            "the forms of Ctx.add_modifier of 3 arguments take one binding each",
         ),
         (
             |api| {

@@ -69,6 +69,7 @@ fn placed(name: &str) -> PlacedUnitData {
         from: None,
         rail: None,
         variation: None,
+        dead: false,
         name: Some(name.to_owned()),
         owner: None,
         params: BTreeMap::new(),

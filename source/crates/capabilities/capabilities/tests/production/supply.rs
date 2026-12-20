@@ -245,6 +245,7 @@ fn a_limit_counts_its_players_living_units_and_queued_trains_and_a_reserve_of_it
         ("an option of 0", Some((0, false)), &[], Some(0), true),
         ("an option of 1", Some((0, false)), &[], Some(1), false),
     ] {
+        let starts = starts.then_some(StartCost::Afforded);
         assert_eq!(scene(grunt, queued, picked), starts, "{case}");
     }
     // Two barracks ordered in one tick: the lower id's train joins and counts at once, so the
@@ -318,16 +319,19 @@ fn a_producer_may_start_a_train_only_as_its_order_would_start_it() {
         let mut checks = SystemState::<StartChecks<'_, '_>>::new(&mut game);
         checks.get(&game).unwrap().may_start(producer, 0, now)
     };
-    assert!(scene(10, true, &[], 4, false));
+    assert_eq!(scene(10, true, &[], 4, false), Some(StartCost::Afforded));
+    assert_eq!(scene(4, true, &[], 4, false), Some(StartCost::Short));
     for (case, gold, forge, queued, provides, dead) in [
-        ("4 gold", 4, true, &[][..], 4, false),
-        ("no forge", 10, false, &[], 4, false),
+        ("no forge", 10, false, &[][..], 4, false),
         ("3 + 3 used of 4", 10, true, &[9], 4, false),
         ("a full queue", 10, true, &[9, 9, 9], 20, false),
         ("dead", 10, true, &[], 4, true),
     ] {
-        assert!(!scene(gold, forge, queued, provides, dead), "{case}");
+        assert_eq!(scene(gold, forge, queued, provides, dead), None, "{case}");
     }
     // A queue of two leaves it room, 6 + 3 of 20.
-    assert!(scene(10, true, &[9, 9], 20, false));
+    assert_eq!(
+        scene(10, true, &[9, 9], 20, false),
+        Some(StartCost::Afforded)
+    );
 }

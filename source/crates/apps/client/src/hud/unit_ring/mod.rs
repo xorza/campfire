@@ -12,8 +12,8 @@ use campfire_actions::{ActionProgress, AttackAim};
 use campfire_sim::{EntityIndex, StableId, Unpredicted};
 
 use crate::hud::HudPalette;
-use crate::hud::marked_units::MarkedUnits;
 use crate::own_player::OwnPlayer;
+use crate::selection::marked_units::MarkedUnits;
 use crate::view::drawing::Drawing;
 use crate::view::look::UnitShape;
 use crate::view::scene_view::MARKS;

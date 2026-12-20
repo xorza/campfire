@@ -101,7 +101,8 @@ impl<'de> Deserialize<'de> for MapData {
 /// place `rail` if it is a railcar, behind the engine placed before it there
 /// (04-capabilities/navigation.md, A map's railcars couple by their order); of the place among its
 /// type's variations `variation` names, if it names one, else of one its spawn draws
-/// (04-capabilities/00-overview.md, A placement may give its variation).
+/// (04-capabilities/00-overview.md, A placement may give its variation); and dead from the start
+/// if `dead` says so (04-capabilities/00-overview.md, A placement may stand dead).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PlacedUnitData {
@@ -120,6 +121,8 @@ pub struct PlacedUnitData {
     pub rail: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub variation: Option<u8>,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub dead: bool,
     /// The name its map's scripts call it by, as an outside format names it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
@@ -277,6 +280,7 @@ pub(crate) mod internals {
                 from: None,
                 rail: None,
                 variation: None,
+                dead: false,
                 name: None,
                 owner: None,
                 params: BTreeMap::new(),

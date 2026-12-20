@@ -25,6 +25,12 @@ fn a_rate_is_kept_in_lowest_terms_and_converts_exactly() {
     assert_eq!(half.period(), Duration::from_nanos(95_238_095));
     assert_eq!(half.ticks_in(Duration::from_secs(2)), Num::int(21));
     assert_eq!(half.ticks_covering(Duration::from_secs(2)), 21);
+    // Rates order by value, not by their terms: 21 every 2 s, 10.5 Hz, is under 11 Hz, which
+    // has the fewer ticks, and over 10 Hz.
+    assert!(half < rate(11));
+    assert!(half > rate(10));
+    assert_eq!(half.max(rate(10)), half);
+    assert_eq!(doubled.cmp(&rate(21)), core::cmp::Ordering::Equal);
 }
 
 /// At 60 Hz the period rounds 16,666,666.6… ns to 16,666,667 ns, but 3 ticks are exactly 50 ms,

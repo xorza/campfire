@@ -628,6 +628,44 @@ fn an_ack_only_packet_waits_for_the_ack_delay() {
     assert_eq!(pair.fates(0), [PayloadFate::Delivered(PayloadToken(0))]);
 }
 
+/// A frame that stalls past its peer's probe timeout leaves no loss: payloads 0 and 1 arrive at
+/// once and wait for end 1's frame, end 0's probe at 1,024 ms reaches end 1, whose ACK-only would
+/// name the probe, number 2, above the two held, so none goes, at 1,049 ms or later. The frame
+/// accepts both at 1,100 ms, and the ACK-only then due names 0 to 2: both delivered, none lost.
+#[test]
+fn a_probe_past_payloads_a_stalled_frame_holds_finds_no_loss() {
+    let setup = PacketSessionSetup::new(Duration::from_secs(4), Duration::from_secs(5));
+    let mut pair = Pair::new(|| Protection::Plain, setup);
+    for token in 0..2 {
+        let at = Instant::from_millis(0);
+        pair.send(0, token, b"held", at, Some(at));
+    }
+    let probe = Instant::from_millis(1_024);
+    assert_eq!(pair.poll(0, probe, false), [PacketType::Ping]);
+    // End 1's next timer is its keep-alive, 4 s after its start: no ACK is due.
+    assert_eq!(
+        pair.ends[1].packet_session.next_deadline(),
+        Some(Instant::from_millis(4_000))
+    );
+    assert_eq!(pair.poll(1, probe + MAX_ACK_DELAY, false), []);
+    assert_eq!(pair.vitals(0).lost, 0);
+    let frame = Instant::from_millis(1_100);
+    assert_eq!(
+        pair.take(1, true, frame),
+        [b"held".to_vec(), b"held".to_vec()]
+    );
+    assert_eq!(pair.poll(1, frame, false), [PacketType::AckOnly]);
+    assert_eq!(
+        pair.fates(0),
+        [
+            PayloadFate::Delivered(PayloadToken(0)),
+            PayloadFate::Delivered(PayloadToken(1)),
+        ]
+    );
+    let sender = pair.vitals(0);
+    assert_eq!((sender.acked, sender.lost), (3, 0));
+}
+
 /// A silent packet session sends a keep-alive after 1 s, and one that hears nothing for 5 s ends
 /// with `TimedOut`.
 #[test]

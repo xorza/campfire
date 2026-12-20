@@ -1,5 +1,6 @@
 use campfire_actions::ActionSlots;
 use campfire_common::DeclaredName;
+use campfire_declarations::ServerForm;
 use campfire_geometry::GridReach;
 use campfire_math::{Num, Vec3};
 use campfire_production::{BuildPlaces, PlaceSearch};
@@ -7,7 +8,6 @@ use campfire_script::{ApiError, View};
 use campfire_sim::StableId;
 use campfire_units::{GroundPoint, Ids, OrderRefs, RefMap};
 use campfire_values::{ActionId, ItemId, Named, PackageIndex, PerkId, RegionId};
-use campfire_vision::ByVision;
 
 use crate::order::location::{GroundLocation, Location, NearLocation};
 use crate::order::named_refs::NamedRefs;
@@ -56,7 +56,7 @@ pub(crate) struct UnitRefs<'s, 'w, 'p> {
     pub(crate) unit: StableId,
     pub(crate) slots: Option<&'s ActionSlots>,
     /// The places of builds, when the order searches one.
-    pub(crate) places: Option<&'s BuildPlaces<'w, 'p, ByVision>>,
+    pub(crate) places: Option<&'s BuildPlaces<'w, 'p, ServerForm>>,
     /// The slot it gave, when the order names one.
     pub(crate) slot: Option<u8>,
 }

@@ -68,7 +68,8 @@ fn the_end_shows_its_banner_for_120_frames_then_the_score_screen_of_a_skirmish()
         }]
     );
     // America's icon, its template's `SideIconImage`, by the faction's choice; and a mission's
-    // sides, the allies and then the enemies of `USA`, the one base side of a playable faction.
+    // sides, the allies and then the enemies of `USA`, the one base side of a playable faction,
+    // over America's `ScoreScreenImage` in the root.
     let side = |text: &str, relation, picks: &[&str]| SideGroup {
         name: TextId::new(text).unwrap(),
         relation,
@@ -84,7 +85,17 @@ fn the_end_shows_its_banner_for_120_frames_then_the_score_screen_of_a_skirmish()
         Some(&ScorePicks {
             choice: name("faction"),
             icons: [(name("america"), sign(2, 2, 4, 4))].into(),
-            sides: Some(ScoreSides::new(player, groups).unwrap()),
+            sides: Some(
+                ScoreSides::new(
+                    player,
+                    groups,
+                    Some(SideBackdrop {
+                        window: name("parent_score_screen"),
+                        images: [(name("america"), sign(0, 1, 4, 4))].into(),
+                    })
+                )
+                .unwrap()
+            ),
         })
     );
     // The score screen draws the multiplayer backdrop; the skirmish hides the buddies' button

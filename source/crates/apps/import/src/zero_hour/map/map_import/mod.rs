@@ -3,8 +3,8 @@ use std::num::NonZeroU32;
 
 use bevy_math::Vec3;
 use campfire_client_files::{
-    ClientFile, ClientObject, ClientObjects, MapConditions, MapLight, MapLights, ObjectLook,
-    TerrainFile, TerrainFileFields, TerrainSurface,
+    ClientFile, ClientObject, ClientObjects, MapColors, MapConditions, MapLight, MapLights,
+    ObjectLook, TerrainFile, TerrainFileFields, TerrainSurface,
 };
 use campfire_codec::{Binary, Toml};
 use campfire_common::DeclaredName;
@@ -18,16 +18,17 @@ use campfire_navigation::{MapNavigationData, MapRailsData};
 use campfire_units::{
     BoundsData, CellSplit, CoarseSpan, Ground, GroundData, HeightGrid, MapPoint, PlayData,
 };
-use campfire_values::{PackagePath, Scalar};
+use campfire_values::{Number, PackagePath, ParamRef, Scalar};
 use campfire_vision::{GridData, GridLooks};
 
-use crate::zero_hour::error::MapError;
+use crate::zero_hour::error::{MapError, NameError};
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::game_data_ini::TerrainDraw;
 use crate::zero_hour::format::ini::object_ini::ObjectIni;
 use crate::zero_hour::format::ini::object_ini::ini_object::{IniObject, PlacedAs};
 use crate::zero_hour::format::ini::object_ini::object_kinds::ObjectKind;
 use crate::zero_hour::format::ini::water_ini::WaterTransparency;
+use crate::zero_hour::format::look_conditions::LookConditions;
 use crate::zero_hour::format::map::PATHFIND_CELL;
 use crate::zero_hour::format::map::map_file::{MapHeights, ZeroHourMap};
 use crate::zero_hour::format::map::map_object::ObjectPlace;
@@ -35,10 +36,12 @@ use crate::zero_hour::format::map::map_object::object_state::{
     ObjectProperty, ObjectState, PanelFlag,
 };
 use crate::zero_hour::format::map::map_side::MapSide;
+use crate::zero_hour::format::map::mood::Mood;
 use crate::zero_hour::format::map::team_template::TeamTemplate;
 use crate::zero_hour::looks::axes;
 use crate::zero_hour::looks::axes::cell_frame::CellFrame;
 use crate::zero_hour::looks::model_import::laid_model::LaidMesh;
+use crate::zero_hour::looks::own_look::OwnLook;
 use crate::zero_hour::loss::bridge_drop_cause::BridgeDropCause;
 use crate::zero_hour::loss::dropped::Dropped;
 use crate::zero_hour::loss::dropped_roads::DroppedRoads;
@@ -60,6 +63,10 @@ use crate::zero_hour::map::terrain_atlas::{PackageTexture, TerrainAtlas};
 use crate::zero_hour::map::terrain_cells::TerrainCells;
 use crate::zero_hour::map::water_areas::WaterAreas;
 use crate::zero_hour::map::water_mesh::{WaterGround, WaterLook, WaterMesh};
+use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
+use crate::zero_hour::modifiers::mode_modifiers::{ModeModifiers, ModifierClash, ModifierSource};
+use crate::zero_hour::rules::import_name::ImportName;
+use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::stages::skirmish_ai_file::AiValues;
@@ -84,12 +91,17 @@ pub(crate) struct MapImport {
     pub(crate) road_pieces: RoadPieces,
     pub(crate) dropped_roads: Vec<DroppedRoads>,
     pub(crate) lights: Vec<u8>,
+    /// The colors of its players, none for a map of none (campaign.md, A map's player wears its
+    /// side's color).
+    pub(crate) colors: Option<Vec<u8>>,
     pub(crate) objects: Vec<u8>,
     pub(crate) conditions: Vec<u8>,
     pub(crate) dropped_waypoints: Vec<String>,
     pub(crate) dropped_areas: Vec<String>,
     pub(crate) dropped_labels: BTreeSet<String>,
     pub(crate) lost_properties: BTreeSet<ObjectProperty>,
+    /// The modifiers of the upgrades its objects are given, which the mode declares.
+    pub(crate) granted: BTreeSet<DeclaredName>,
     pub(crate) bridges: ImportedBridges,
     /// Its play area and its starts on it; none for a map no skirmish plays, and for one whose
     /// start its bounds drop.
@@ -232,7 +244,27 @@ const PARTITION_CELL: i64 = 40;
 /// A step of height, 0.625 units (`MAP_HEIGHT_SCALE`): 5 · 2⁻³, exact in a `Num`.
 const STEP: Num = Num::from_bits(5 << (Num::FRAC_BITS - 3));
 
+/// A placed object as its unit's params read it: its state, its template, its unit type, the
+/// conditions of the map it stands on, and the mood of its team.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct PlacedObject<'a> {
+    pub(crate) state: &'a ObjectState,
+    pub(crate) template: &'a IniObject,
+    pub(crate) body: &'a ImportedType,
+    pub(crate) map: LookConditions,
+    pub(crate) team: Mood,
+}
+
 impl MapImport {
+    /// The modifier that gives a placed unit its own most health, and its param, which its
+    /// unit's params name too (campaign.md, A map's object holds its own most health).
+    const PLACED_LIFE: &str = "placed_life";
+    const LIFE_GAIN: &str = "life_gain";
+
+    /// The mode's timer that sets the placed units' life a tick after the match starts, once their
+    /// stats give their most (campaign.md, A map's object holds its own most health).
+    pub(crate) const LIVES_TIMER: &str = "placed_lives";
+
     /// The files of `file`, of `sources`: its heights on the engine's axes, its terrain over them
     /// as a terrain file, its texture the atlas the game builds of its classes; its objects as a
     /// multiplayer game spawns them (09-zero-hour.md, The multiplayer rule for client objects),
@@ -362,12 +394,22 @@ impl MapImport {
                 position,
                 height: MapBridges::FLOAT,
                 angle: Num::ZERO,
+                conditions: None,
             });
             mesh
         });
         let mut towers = 0;
         let mut dropped_labels = BTreeSet::new();
         let mut lost_properties = BTreeSet::new();
+        let mut granted = BTreeSet::new();
+        for object in &file.objects {
+            for upgrade in Self::granted(&object.state, rules) {
+                match upgrade {
+                    Ok(modifier) => granted.insert(modifier),
+                    Err(_) => lost_properties.insert(ObjectProperty::Upgrade),
+                };
+            }
+        }
         let holders = Self::name_holders(file, ini);
         for (at, object) in file.objects.iter().enumerate() {
             if object.is_road_or_bridge() {
@@ -426,11 +468,13 @@ impl MapImport {
                 if matches!(placed, PlacedAs::Tree | PlacedAs::Prop) {
                     let look = DeclaredName::from(names.take(template)?);
                     if object_looks.contains_key(&look) {
+                        let own = object.state.look(file.conditions);
                         client.objects.push(ClientObject {
                             look,
                             position: ground,
                             height,
                             angle: degrees,
+                            conditions: (own != file.conditions).then(|| own.names()),
                         });
                     }
                     continue;
@@ -468,17 +512,27 @@ impl MapImport {
                     from: None,
                     rail: None,
                     variation: variation.map(|placed| placed.place),
+                    dead: Self::placed_dead(&object.state, body),
                     name: (object.name.clone())
                         .filter(|name| holders.get(name.as_str()) == Some(&at)),
                     owner: None,
                     params: Self::unit_params(
-                        &object.state,
-                        template,
-                        body,
-                        &rules.names.veterancy,
+                        PlacedObject {
+                            state: &object.state,
+                            template,
+                            body,
+                            map: file.conditions,
+                            team: (file.teams.iter())
+                                .find(|team| team.name == object.owner)
+                                .map_or(Mood::Normal, TeamTemplate::mood),
+                        },
+                        rules,
                     ),
                 };
                 lost_properties.extend(&object.state.others);
+                if let Err(lost) = Self::life_gain(&object.state, body) {
+                    lost_properties.insert(lost);
+                }
                 if placed == PlacedAs::Bridge {
                     bridges.push(unit);
                     bridge_owners.push(object.owner.as_str());
@@ -543,12 +597,14 @@ impl MapImport {
                 error,
             };
             let placed_type = names.unit_type(template, rules).map_err(typed)?;
-            let params = Self::unit_params(
-                &ObjectState::default(),
+            let placed = PlacedObject {
+                state: &ObjectState::default(),
                 template,
-                placed_type.imported,
-                &rules.names.veterancy,
-            );
+                body: placed_type.imported,
+                map: file.conditions,
+                team: Mood::Normal,
+            };
+            let params = Self::unit_params(placed, rules);
             Ok::<_, MapError>(Some(PlacedUnitData {
                 unit_type: placed_type.name.declared().clone(),
                 team: neutral.clone(),
@@ -559,6 +615,7 @@ impl MapImport {
                 from: None,
                 rail: None,
                 variation: None,
+                dead: false,
                 name: None,
                 owner: None,
                 params,
@@ -584,6 +641,7 @@ impl MapImport {
         let built = if places == 0 {
             let held = holders.keys().copied().collect();
             let sources = BuildSources {
+                look: file.conditions,
                 sides: &file.sides,
                 teams: &file.teams,
                 rules,
@@ -632,12 +690,16 @@ impl MapImport {
                     members: Vec::new(),
                     reinforcement: None,
                     ai: None,
+                    stance: None,
                 }
             })
             .collect();
         let ai = built.ai(&players, first_built, *values);
         let MapPlayers {
-            players, relations, ..
+            players,
+            colors,
+            relations,
+            ..
         } = players;
         let mut starts = vec![None; usize::from(places)];
         let mut markers = Vec::new();
@@ -831,6 +893,7 @@ impl MapImport {
             road_pieces: drawn.pieces,
             dropped_roads: drawn.dropped,
             lights: map_lights.encode(),
+            colors: (!colors.is_empty()).then(|| MapColors { players: colors }.encode()),
             objects: client.encode(),
             conditions: MapConditions {
                 conditions: file.conditions.names(),
@@ -840,6 +903,7 @@ impl MapImport {
             dropped_areas,
             dropped_labels,
             lost_properties,
+            granted,
             bridges: ImportedBridges {
                 laid,
                 drawn: drawn_bridges,
@@ -852,33 +916,114 @@ impl MapImport {
         })
     }
 
-    /// What the mode's script gives the unit of `state`, of `template` and the type `body`, as it
-    /// spawns (campaign.md, A placed unit's state is its params): the `modifiers` of its flags, of
-    /// one out of the selection only where its template is in it; its `life`, a share of its most,
-    /// of one that lives, where it is less; and the `levels` past the first it has on the `track`
-    /// of the veterancy, of one that gains any.
+    /// The modifier of each upgrade `state` is given that `rules` holds, as `findUpgrade` finds it,
+    /// in their order: an upgrade's modifier is its name's (campaign.md, A map's object holds
+    /// the upgrades it is given); an error for one of a name past what a name holds.
+    fn granted<'a>(
+        state: &'a ObjectState,
+        rules: &'a ZeroHourRules,
+    ) -> impl Iterator<Item = Result<DeclaredName, NameError>> + 'a {
+        let known = state
+            .upgrades()
+            .filter(|&upgrade| rules.upgrades.get(upgrade).is_some());
+        known.map(|upgrade| ImportName::latin(upgrade).declared())
+    }
+
+    /// Whether the unit of `state` and the type `body` stands dead from the start: of a life its
+    /// map places at none, as `ActiveBody::setInitialHealth` leaves an object of no health
+    /// effectively dead as its rubble, with no death (04-capabilities/00-overview.md, A placement
+    /// may stand dead).
+    pub(crate) fn placed_dead(state: &ObjectState, body: &ImportedType) -> bool {
+        state.health_percent == Some(0) && body.life().is_some()
+    }
+
+    /// The life the map's object of `state` adds to the most of the type `body` by its own most
+    /// health, as `ActiveBody::setMaxHealth` sets it before the object's health: none for one of
+    /// none of its own or its type's, of no life, or that stands dead; an error for a most of
+    /// none, which no unit's life holds (campaign.md, A map's object holds its own most health).
+    fn life_gain(state: &ObjectState, body: &ImportedType) -> Result<Option<Num>, ObjectProperty> {
+        let (Some(most), Some(base)) = (state.most_health, body.life()) else {
+            return Ok(None);
+        };
+        let gain = Num::int(i64::from(most)) - base;
+        if gain == Num::ZERO || Self::placed_dead(state, body) {
+            return Ok(None);
+        }
+        if most == 0 {
+            return Err(ObjectProperty::MostHealth);
+        }
+        Ok(Some(gain))
+    }
+
+    /// Gives the mode the modifier of a placed unit's own most health, which adds to its life
+    /// what its call gives (campaign.md, A map's object holds its own most health).
+    pub(crate) fn declare(
+        modifiers: &mut ModeModifiers,
+        names: &RulesNames,
+    ) -> Result<(), ModifierClash> {
+        let gain = DeclaredName::new(Self::LIFE_GAIN).expect("a param's name");
+        let added = Number::Param(ParamRef {
+            param: gain.clone(),
+        });
+        let modifier = ImportedModifier {
+            given: BTreeSet::from([gain]),
+            ..ImportedModifier::adding([(names.life_stat.clone(), added)])
+        };
+        let name = DeclaredName::new(Self::PLACED_LIFE).expect("a modifier's name");
+        modifiers.insert(ModifierSource::MapScript, name, modifier)
+    }
+
+    /// What the mode's script gives the unit of `placed` as it spawns (campaign.md, A placed
+    /// unit's state is its params): the `modifiers` of its flags, of one out of the selection only
+    /// where its template is in it, of its upgrades and of its own look where it departs from the
+    /// map's; the `life_gain` of its own most health; the `sight` it clears the shroud by in place
+    /// of its type's (campaign.md, A map's object sees by its own range); its `life`, a share of
+    /// its most, of one that lives, where it is less but some, as one of none stands dead; the
+    /// `levels` past the first it has on the `track` of the veterancy, of one that gains any; and
+    /// the `stance` of its mood, or of its team's, but a normal one, of one of an AI.
     fn unit_params(
-        state: &ObjectState,
-        template: &IniObject,
-        body: &ImportedType,
-        veterancy: &DeclaredName,
+        placed: PlacedObject<'_>,
+        rules: &ZeroHourRules,
     ) -> BTreeMap<DeclaredName, ModeParam> {
+        let PlacedObject {
+            state,
+            template,
+            body,
+            map,
+            team,
+        } = placed;
         let selectable = template.kinds().holds(ObjectKind::Selectable);
         let flags = state.flags.iter().map(|(&flag, &value)| (flag, value));
-        let held = FlagModifier::held(
+        let mut held = FlagModifier::held(
             flags.filter(|&(flag, _)| flag != PanelFlag::Selectable || selectable),
         );
+        let granted = Self::granted(state, rules).filter_map(Result::ok);
+        held.extend(granted.map(ListEntry::Name));
+        let own = OwnLook::modifiers(state.look(map), map, &rules.names);
+        held.extend(own.map(ListEntry::Name));
         let wounded = (state.health_percent)
-            .filter(|percent| (0..100).contains(percent) && body.life().is_some())
+            .filter(|percent| (1..100).contains(percent) && body.life().is_some())
             .map(|percent| Num::int(i64::from(percent)) / Num::int(100));
+        let gain = Self::life_gain(state, body).ok().flatten();
+        let range =
+            |range: Option<i32>| range.map(|range| Scalar::Decimal(Num::int(i64::from(range))));
         let levels = (state.veterancy > 0 && VeterancyImport::trains(template, body))
             .then(|| Scalar::Int(i64::from(state.veterancy)));
-        let track = levels.is_some().then(|| veterancy.clone());
+        let track = levels.is_some().then(|| rules.names.veterancy.clone());
+        // Its own mood over its team's, of one of an AI alone, as `updateObjValuesFromMapProperties`
+        // sets it after `Object::setTeam` (campaign.md, A unit's mood is a stance).
+        let mood = state.mood.unwrap_or(team);
+        let stance =
+            (mood != Mood::Normal && template.fight().ai).then(|| rules.names.stance(mood).clone());
         let params = [
             (!held.is_empty()).then_some(("modifiers", ModeParam::List(held))),
+            gain.map(|gain| (Self::LIFE_GAIN, ModeParam::Value(Scalar::Decimal(gain)))),
+            range(state.sight).map(|sight| ("sight", ModeParam::Value(sight))),
+            range(state.watch).map(|watch| ("watch", ModeParam::Value(watch))),
             wounded.map(|share| ("life", ModeParam::Value(Scalar::Decimal(share)))),
             track.map(|track| ("track", ModeParam::Name(track))),
             levels.map(|levels| ("levels", ModeParam::Value(levels))),
+            stance.map(|stance| ("stance", ModeParam::Name(stance))),
         ];
         (params.into_iter().flatten())
             .map(|(name, param)| (DeclaredName::new(name).expect("a param's name"), param))
