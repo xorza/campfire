@@ -35,7 +35,7 @@ fn a_maps_players_are_summed_by_side_after_the_clients_own() {
         group("gla-allies", Relation::Friendly, &[&gla, &stealth]),
         group("gla-enemies", Relation::Hostile, &[&gla, &stealth]),
     ];
-    let sides = ScoreSides::new(text("player"), groups).unwrap();
+    let sides = ScoreSides::new(text("player"), groups, None).unwrap();
     // The client plays slot 1 of America. Slots 0 and 5 are its friends; 2 and 4 its GLA
     // enemies, of two factions; 3, of no group's pick, and 6, whom it regards as neutral, on
     // no line; and no friend of GLA's, so no line of them.

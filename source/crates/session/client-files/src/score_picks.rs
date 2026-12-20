@@ -21,12 +21,27 @@ pub struct ScorePicks {
 }
 
 /// The rows of a map that declares its players: the client's own player's, named `player`, then
-/// one of each group a player is of, its counts their sums, in the groups' order
-/// (04-capabilities/games.md, A map's players are summed by side).
+/// one of each group a player is of, its counts their sums, in the groups' order; and the
+/// backdrop it draws, if it gives one (04-capabilities/games.md, A map's players are summed by
+/// side).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ScoreSides {
     player: TextId,
     groups: Vec<SideGroup>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    backdrop: Option<SideBackdrop>,
+}
+
+/// The backdrop of the score screen of a map that declares its players: the window that draws
+/// it, and the image of each value of the choice, of which it draws the client's own player's,
+/// a spectator's screen and a pick of none keeping the window's own, as `grabSinglePlayerInfo`
+/// draws its local player's template's `ScoreScreenImage`, an observer's the multiplayer one
+/// (04-capabilities/games.md, A map's score screen draws its player's backdrop).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SideBackdrop {
+    pub window: DeclaredName,
+    pub images: BTreeMap<DeclaredName, PanelIcon>,
 }
 
 /// The players a row sums: those the client's own player's team regards as `relation`, of one of
@@ -40,9 +55,13 @@ pub struct SideGroup {
 }
 
 impl ScoreSides {
-    /// The own player's row named `player`, then `groups`; an error for a pick two groups of one
-    /// relation take, whose player two rows would count.
-    pub fn new(player: TextId, groups: Vec<SideGroup>) -> Result<Self, EndFileError> {
+    /// The own player's row named `player`, then `groups`, and `backdrop`; an error for a pick two
+    /// groups of one relation take, whose player two rows would count.
+    pub fn new(
+        player: TextId,
+        groups: Vec<SideGroup>,
+        backdrop: Option<SideBackdrop>,
+    ) -> Result<Self, EndFileError> {
         for (at, group) in groups.iter().enumerate() {
             let before = (groups[..at].iter()).filter(|before| before.relation == group.relation);
             for before in before {
@@ -51,7 +70,11 @@ impl ScoreSides {
                 }
             }
         }
-        Ok(Self { player, groups })
+        Ok(Self {
+            player,
+            groups,
+            backdrop,
+        })
     }
 
     pub const fn player(&self) -> &TextId {
@@ -60,6 +83,10 @@ impl ScoreSides {
 
     pub fn groups(&self) -> &[SideGroup] {
         &self.groups
+    }
+
+    pub const fn backdrop(&self) -> Option<&SideBackdrop> {
+        self.backdrop.as_ref()
     }
 }
 
@@ -71,9 +98,15 @@ impl<'de> Deserialize<'de> for ScoreSides {
         struct Fields {
             player: TextId,
             groups: Vec<SideGroup>,
+            #[serde(default)]
+            backdrop: Option<SideBackdrop>,
         }
-        let Fields { player, groups } = Fields::deserialize(deserializer)?;
-        Self::new(player, groups).map_err(D::Error::custom)
+        let Fields {
+            player,
+            groups,
+            backdrop,
+        } = Fields::deserialize(deserializer)?;
+        Self::new(player, groups, backdrop).map_err(D::Error::custom)
     }
 }
 
@@ -96,18 +129,30 @@ pub(crate) mod samples {
         DeclaredName::new(text).unwrap()
     }
 
-    /// Picks of `faction`: an icon of America's, and a group of its friendly sides.
+    /// Picks of `faction`: an icon of America's, and a group of its friendly sides, over its
+    /// backdrop.
     pub(crate) fn picks() -> ScorePicks {
         let icon = PanelIcon {
             texture: PackagePath::parse("client/textures/sides.ktx2").unwrap(),
             rect: PixelRect::new(0, 0, 32, 32).unwrap(),
+        };
+        let backdrop = SideBackdrop {
+            window: name("root"),
+            images: [(
+                name("america"),
+                PanelIcon {
+                    rect: PixelRect::new(0, 32, 800, 632).unwrap(),
+                    ..icon.clone()
+                },
+            )]
+            .into(),
         };
         let player = TextId::new("player").unwrap();
         let groups = vec![group(Relation::Friendly, &["america"])];
         ScorePicks {
             choice: name("faction"),
             icons: [(name("america"), icon)].into(),
-            sides: Some(ScoreSides::new(player, groups).unwrap()),
+            sides: Some(ScoreSides::new(player, groups, Some(backdrop)).unwrap()),
         }
     }
 }
@@ -119,7 +164,7 @@ mod tests {
 
     #[test]
     fn a_player_is_of_one_group_at_most() {
-        let sides = |groups| ScoreSides::new(TextId::new("player").unwrap(), groups);
+        let sides = |groups| ScoreSides::new(TextId::new("player").unwrap(), groups, None);
         let friends = group(Relation::Friendly, &["america", "gla"]);
         let foes = group(Relation::Hostile, &["america", "gla"]);
         // A pick of two relations is two groups of players; of one relation, two rows of one.

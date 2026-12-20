@@ -1,14 +1,15 @@
 use core::time::Duration;
 
-use campfire_client_files::{EndFile, LayoutFile, ScorePicks};
+use campfire_client_files::{EndFile, LayoutFile, ScorePicks, ScoreSides};
 use campfire_common::DeclaredName;
 
 use crate::layout_bind_error::LayoutBindError;
 
 /// The mode's own package's end, `client/end.toml`, bound to the layouts it names: its banners'
 /// layouts and how long one shows, the score screen's, the place of each window its rows, its
-/// cells and its leave button take there, and what it shows of the players' picks, each window found
-/// once, as the client starts (02-engine-core.md, The end's screens are client data).
+/// cells, its leave button and its sides' backdrop take there, and what it shows of the players'
+/// picks, each window found once, as the client starts (02-engine-core.md, The end's screens are
+/// client data).
 #[derive(Debug)]
 pub(crate) struct EndBinding {
     pub(crate) victory: LayoutFile,
@@ -17,6 +18,7 @@ pub(crate) struct EndBinding {
     pub(crate) score: LayoutFile,
     pub(crate) rows: Vec<RowPlaces>,
     pub(crate) leave: usize,
+    pub(crate) backdrop: Option<usize>,
     pub(crate) picks: Option<ScorePicks>,
 }
 
@@ -75,12 +77,18 @@ impl EndBinding {
             });
         }
         let leave = place(file.score.leave())?;
+        let sides = file.score.picks().and_then(|picks| picks.sides.as_ref());
+        let backdrop = sides.and_then(ScoreSides::backdrop);
+        let backdrop = backdrop
+            .map(|backdrop| place(&backdrop.window))
+            .transpose()?;
         Ok(Self {
             victory,
             defeat,
             shown: Duration::from_millis(u64::from(file.banners.shown_ms)),
             rows,
             leave,
+            backdrop,
             picks: file.score.picks().cloned(),
             score,
         })

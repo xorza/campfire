@@ -194,7 +194,7 @@ pub use crate::player_setting::PlayerSetting;
 pub use crate::radius_decal::{RadiusDecal, RadiusDecalFields, SizedDecal};
 pub use crate::ridden::Ridden;
 pub use crate::scorch_marks::{ScorchCell, ScorchMarks};
-pub use crate::score_picks::{ScorePicks, ScoreSides, SideGroup};
+pub use crate::score_picks::{ScorePicks, ScoreSides, SideBackdrop, SideGroup};
 pub use crate::selecting_file::SelectingFile;
 pub use crate::set_match::SetMatch;
 pub use crate::settings_file::SettingsFile;

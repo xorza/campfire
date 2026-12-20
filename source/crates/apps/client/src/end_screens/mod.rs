@@ -36,7 +36,7 @@ use crate::end_screens::score_line::{ScoreLine, ScoredPlayer, SidePlayer};
 use crate::engine_text::{EngineMessage, EngineText};
 use crate::own_result::OwnResult;
 use crate::view::client_data::MatchEnding;
-use crate::view::client_data::end_binding::{EndBinding, RowPlaces};
+use crate::view::client_data::end_binding::RowPlaces;
 use crate::view::match_colors::MatchColors;
 use crate::view::wearer::Wearer;
 use crate::window_layouts::drawn_layout::DrawnLayout;
@@ -83,11 +83,13 @@ struct ScoreReads<'w, 's> {
     text: Res<'w, EngineText>,
 }
 
-/// What filling a row writes: the layout's windows and their lines.
+/// What the score screen writes: the layout's windows, their lines, and the commands that draw
+/// their images.
 #[derive(SystemParam)]
 struct RowWrites<'w, 's> {
     layouts: Query<'w, 's, &'static DrawnLayout>,
     lines: WindowLines<'w, 's>,
+    commands: Commands<'w, 's>,
 }
 
 impl ScoreReads<'_, '_> {
@@ -154,9 +156,9 @@ impl EndScreensPlugin {
         time: Res<'_, Time<Real>>,
         reads: ScoreReads<'_, '_>,
         mut writes: RowWrites<'_, '_>,
-        mut commands: Commands<'_, '_>,
     ) {
         let binding = (reads.ending.0.as_ref()).expect("the end shows of a binding");
+        let commands = &mut writes.commands;
         match *show {
             EndShow::Banner { root, until } => {
                 if time.elapsed() >= until {
@@ -178,7 +180,7 @@ impl EndScreensPlugin {
                     .spawn((backdrop, BackgroundColor(Color::BLACK), OVER_HUD))
                     .id();
                 let sources = LayoutSources::of(&reads.packages, &reads.assets);
-                let root = DrawnLayout::spawn(&mut commands, &binding.score, sources);
+                let root = DrawnLayout::spawn(commands, &binding.score, sources);
                 commands.entity(root).insert(ChildOf(backdrop));
                 *show = EndShow::Spawned { root };
             }
@@ -186,37 +188,50 @@ impl EndScreensPlugin {
                 let Ok(layout) = writes.layouts.get(root) else {
                     return;
                 };
-                commands
-                    .entity(layout.window(binding.leave))
-                    .observe(Self::leave);
-                let rows: Vec<RowEntities> = (binding.rows.iter())
-                    .map(|row| RowEntities::of(row, layout))
-                    .collect();
-                Self::fill(binding, &rows, &reads, &mut writes, &mut commands);
+                let leave = layout.window(binding.leave);
+                let screen = ScreenEntities {
+                    rows: (binding.rows.iter())
+                        .map(|row| RowEntities::of(row, layout))
+                        .collect(),
+                    backdrop: binding.backdrop.map(|backdrop| layout.window(backdrop)),
+                };
+                writes.commands.entity(leave).observe(Self::leave);
+                Self::fill(&screen, &reads, &mut writes);
                 *show = EndShow::Shown;
             }
             EndShow::Shown => {}
         }
     }
 
-    /// Fills the score screen's rows, of the windows `rows`, of the lines `lines` gives, as many
-    /// as it has, each row's windows shown, in the color and the icon of its last player, as
-    /// `grabSinglePlayerInfo` leaves a side's.
-    fn fill(
-        binding: &EndBinding,
-        rows: &[RowEntities],
-        reads: &ScoreReads<'_, '_>,
-        writes: &mut RowWrites<'_, '_>,
-        commands: &mut Commands<'_, '_>,
-    ) {
+    /// Fills the score screen's rows, of the windows of `screen`, of the lines `lines` gives, as
+    /// many as it has, each row's windows shown, in the color and the icon of its last player, as
+    /// `grabSinglePlayerInfo` leaves a side's; and on a map that declares its players, draws the
+    /// backdrop of the client's own player's pick, a spectator's screen keeping its own.
+    fn fill(screen: &ScreenEntities, reads: &ScoreReads<'_, '_>, writes: &mut RowWrites<'_, '_>) {
         let Ok(tallies) = reads.tallies.single() else {
             return;
         };
+        let binding = (reads.ending.0.as_ref()).expect("the end shows of a binding");
         let picks = binding.picks.as_ref();
         let lines = Self::lines(picks, tallies, reads);
         let sources = LayoutSources::of(&reads.packages, &reads.assets);
+        let commands = &mut writes.commands;
+        let sides = picks.and_then(|picks| Some((picks, picks.sides.as_ref()?.backdrop()?)));
+        if let (Some((picks, backdrop)), Some(window)) = (sides, screen.backdrop)
+            && !reads.packages.packages.map().players.is_empty()
+            && let Some(own) = reads.join.player_slot()
+            && let Some(image) =
+                (reads.pick(&picks.choice, own)).and_then(|pick| backdrop.images.get(pick))
+            && let Ok(mut drawn) = writes.lines.windows.get_mut(window)
+        {
+            drawn.draw_image(
+                commands,
+                window,
+                sources.image(image, NodeImageMode::Stretch),
+            );
+        }
         let mut line = String::new();
-        for ((row, entities), shown) in binding.rows.iter().zip(rows).zip(&lines) {
+        for ((row, entities), shown) in binding.rows.iter().zip(&screen.rows).zip(&lines) {
             let color = reads.colors.color(Wearer::Player(shown.last()));
             line.clear();
             if let Some(name) = &shown.name {
@@ -319,6 +334,14 @@ impl EndScreensPlugin {
             close.write(WindowCloseRequested { window });
         }
     }
+}
+
+/// The windows of the score screen the client fills: each row's, and its sides' backdrop's, if
+/// it draws one.
+#[derive(Debug)]
+struct ScreenEntities {
+    rows: Vec<RowEntities>,
+    backdrop: Option<Entity>,
 }
 
 /// The windows of a score row: its player's name's, its cells', and its icon's.
