@@ -1,10 +1,9 @@
-use std::collections::BTreeSet;
-
 use super::*;
 use crate::zero_hour::format::look_conditions::LookConditions;
 use crate::zero_hour::format::map::chunk_reader::samples::ChunkWriter;
 use crate::zero_hour::format::map::map_object::object_state::{ObjectProperty, PanelFlag};
 use crate::zero_hour::format::map::map_object::samples::body;
+use crate::zero_hour::format::map::mood::Mood;
 
 #[test]
 fn an_angle_turns_to_degrees_as_the_game_normalizes_it() {
@@ -148,8 +147,8 @@ fn an_object_keeps_the_properties_that_make_it_other_than_its_template() {
         entry("objectTargetable", 0, vec![1]),
         entry("objectTargetable", 1, int(1)),
     ];
-    // The editor's own values change nothing: a most health of -1, and a mood, a time and a
-    // weather of 0.
+    // The editor's own values change nothing but the mood, normal over its team's: a most health
+    // of -1, and a mood, a time and a weather of 0.
     let defaults = [
         entry("objectMaxHPs", 1, int(-1)),
         entry("objectAggressiveness", 1, int(0)),
@@ -181,6 +180,10 @@ fn an_object_keeps_the_properties_that_make_it_other_than_its_template() {
             2,
             1.0_f32.to_le_bytes().to_vec(),
         ),
+    ];
+    let moods = [
+        entry("objectAggressiveness", 1, int(7)),
+        entry("objectAggressiveness", 2, 1.0_f32.to_le_bytes().to_vec()),
     ];
     let owns = [
         entry("objectTime", 1, int(2)),
@@ -219,6 +222,7 @@ fn an_object_keeps_the_properties_that_make_it_other_than_its_template() {
     );
     let empty = ObjectState {
         grants: BTreeMap::from([(0, String::new())]),
+        mood: Some(Mood::Normal),
         ..ObjectState::default()
     };
     assert_eq!(state(&defaults), empty);
@@ -235,10 +239,7 @@ fn an_object_keeps_the_properties_that_make_it_other_than_its_template() {
     assert_eq!(most(&mosts[0]), None);
     assert_eq!(most(&defaults[0]), None);
     assert_eq!(most(&mosts[1]), Some(0));
-    assert_eq!(
-        held.others,
-        [ObjectProperty::Mood, ObjectProperty::VisionRange].into()
-    );
+    assert_eq!(held.others, [ObjectProperty::VisionRange].into());
     // Its own snow of a weather of 2 and its own day of a time of 1; the editor's 0, of
     // neither, and a value past 2 or of another type, of neither too.
     assert_eq!((held.snow, held.night), (Some(true), Some(false)));
@@ -262,9 +263,24 @@ fn an_object_keeps_the_properties_that_make_it_other_than_its_template() {
     let drawn = held.look(map);
     assert_eq!((drawn.night, drawn.snow), (false, true));
     assert_eq!(empty.look(map), map);
-    // A later default takes an earlier value back.
-    let mood = [given[3].clone(), defaults[1].clone()];
-    assert_eq!(state(&mood).others, BTreeSet::new());
+    // Its mood of −2 sleeps; a later 0 is normal, a value past the moods normal too, and one of
+    // another type none.
+    assert_eq!(held.mood, Some(Mood::Sleep));
+    let mood = |value: Vec<u8>| state(&[given[3].clone(), value]).mood;
+    assert_eq!(mood(defaults[1].clone()), Some(Mood::Normal));
+    assert_eq!(mood(moods[0].clone()), Some(Mood::Normal));
+    assert_eq!(mood(moods[1].clone()), None);
+    let moods = (-3..=3).map(Mood::of).collect::<Vec<_>>();
+    let all = [
+        Mood::Normal,
+        Mood::Sleep,
+        Mood::Passive,
+        Mood::Normal,
+        Mood::Alert,
+        Mood::Aggressive,
+        Mood::Normal,
+    ];
+    assert_eq!(moods, all);
     // The upgrades given are those from `objectGrantUpgrade0` on, up to the first missing or
     // empty, in the order of their places, whatever the map's order; a key of a leading 0 or a
     // sign is no place, and a value of another type takes a place's upgrade back. The given

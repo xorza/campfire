@@ -35,6 +35,7 @@ use crate::order_group::{GroupOrder, GroupWalk, Mover, OrderGroup};
 use crate::orders_directive::OrdersDirective;
 use crate::resetting::Resetting;
 use crate::scatter_book::ScatterBook;
+use crate::stance_book::StanceBook;
 use crate::unit_order::{HeldOrder, OrderDues, OrderedUnit, UnitOrder};
 use crate::wander_book::WanderBook;
 use crate::waypoints::Waypoints;
@@ -584,12 +585,11 @@ impl UnitOrders {
         }
     }
 
-    /// Applies the tick's checked player orders, in input order, each as every order applies, and
-    /// announces each it gives, in the same order, a rider's that fires from its container too;
-    /// a player orders no reset.
+    /// Applies the tick's checked player orders, in input order, each as every order applies, as
+    /// its unit's stance holds it, and announces each it gives, in the same order, a rider's that
+    /// fires from its container too; a player orders no reset.
     pub(super) fn apply_player_orders(
-        tick: Res<'_, SimTick>,
-        map: Res<'_, MapBook>,
+        (tick, map, stances): (Res<'_, SimTick>, Res<'_, MapBook>, Res<'_, StanceBook>),
         mut checked: ResMut<'_, OrderQueue>,
         mut units: Query<'_, '_, OrderedUnit, Allow<Disabled>>,
         (mut indexes, mut asks, mut goals, mut holds, mut paths): (
@@ -605,6 +605,8 @@ impl UnitOrders {
         for (entity, order) in checked.0.drain(..) {
             debug_assert_ne!(order, UnitOrder::Reset, "a player orders no reset");
             let parts = units.get_mut(entity).expect("a checked order's unit");
+            let stance = stances.of_unit(parts.stance, parts.owner);
+            let order = order.held(stance, parts.waypoints.as_deref());
             let id = *parts.id;
             let mut dues = OrderDues {
                 progress: indexes.of(id, entity),

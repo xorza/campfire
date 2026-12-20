@@ -8,6 +8,7 @@ pub(crate) mod map_file;
 pub(crate) mod map_object;
 pub(crate) mod map_script_list;
 pub(crate) mod map_side;
+pub(crate) mod mood;
 pub(crate) mod skirmish_scripts;
 pub(crate) mod team_template;
 pub(crate) mod terrain;

@@ -13,12 +13,15 @@ use campfire_units::{Dead, Destination, UnitEntity, Walk};
 use campfire_visibility::DataKind;
 use serde::{Deserialize, Serialize};
 
+use crate::attack_move::AttackMove;
+
 /// The waypoint path of a unit that walks, a part of it from its spawn: none off a move, and on a
 /// move the points it walks to after its destination, in turn, at most `MAX`
 /// (04-capabilities/control.md, A waypoint appends a move; 04-capabilities/control.md, A path holds
-/// 64 points). A move starts an empty path, a waypoint appends to it, and any other order drops it
-/// (04-capabilities/control.md, Any order other than a waypoint drops the path); the move ends, and
-/// its path with it, once its unit stands with no point left.
+/// 64 points). A move or an attack-move starts an empty path, a waypoint appends to it, and any
+/// other order drops it (04-capabilities/control.md, Any order other than a waypoint drops the
+/// path; 04-capabilities/control.md, An attack-move may walk a path); the move ends, and its path
+/// with it, once its unit stands with no point left and no goal of an attack-move.
 #[derive(Component, Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct Waypoints(Option<Vec<Vec3>>);
@@ -56,12 +59,31 @@ impl Waypoints {
         path.push(point);
     }
 
+    /// Takes the next point of a path that holds one, as its unit walks on to it; none off a move
+    /// and at a path's end.
+    pub(crate) fn next(&mut self) -> Option<Vec3> {
+        let path = self.0.as_mut().filter(|path| !path.is_empty())?;
+        Some(path.remove(0))
+    }
+
     /// For each living unit of the index on a move that stands, with no destination, no target
-    /// and nothing under way: it walks on to its next point, or, with none left, its move ends. A
-    /// unit that died since the last run drops its path. The index forgets each unit whose move
-    /// ended, and each that is dead, gone or walks not.
+    /// and nothing under way: it walks on to its next point, an attack-move's goal for one that
+    /// walks one, or, with none left, its move ends once it attack-moves no more; one its
+    /// attack-move's scan stopped walks on to that goal first (04-capabilities/control.md, An
+    /// attack-move may walk a path). A unit that died since the last run drops its path. The index
+    /// forgets each unit whose move ended, and each that is dead, gone or walks not.
     pub(super) fn walk_on(
-        mut units: Query<'_, '_, (&mut Self, Option<&ActionProgress>, Walk), Without<Dead>>,
+        mut units: Query<
+            '_,
+            '_,
+            (
+                &mut Self,
+                Option<&ActionProgress>,
+                Walk,
+                Option<&mut AttackMove>,
+            ),
+            Without<Dead>,
+        >,
         mut dead: Query<'_, '_, &mut Self, (Added<Dead>, With<Self>)>,
         (mut index, mut held): (ResMut<'_, DueIndex<Self>>, Local<'_, Vec<DueUnit>>),
     ) {
@@ -71,7 +93,7 @@ impl Waypoints {
         held.clear();
         index.peek_due(Tick::ZERO, &mut held);
         for &DueUnit { entity, .. } in &*held {
-            let Ok((mut waypoints, progress, mut walk)) = units.get_mut(entity) else {
+            let Ok((mut waypoints, progress, mut walk, attack_move)) = units.get_mut(entity) else {
                 index.forget(entity);
                 continue;
             };
@@ -79,15 +101,21 @@ impl Waypoints {
                 && progress.is_none_or(|progress| {
                     progress.attack_target().is_none() && progress.in_progress().is_none()
                 });
-            match waypoints.0.as_deref() {
-                None => index.forget(entity),
-                Some(_) if !stands => {}
-                Some([]) => {
+            let goal = attack_move.as_deref().copied().unwrap_or_default();
+            match (waypoints.0.as_deref(), goal) {
+                (None, _) => index.forget(entity),
+                (Some(_), _) if !stands => {}
+                (Some(_), AttackMove::Stopped { .. }) | (Some([]), AttackMove::Walking { .. }) => {}
+                (Some([]), AttackMove::None) => {
                     *waypoints = Self::NONE;
                     index.forget(entity);
                 }
-                Some([_, ..]) => {
-                    let next = waypoints.0.as_mut().expect("a move's path").remove(0);
+                (Some([_, ..]), _) => {
+                    let next = waypoints.next().expect("a path of a point");
+                    if let (Some(mut attack_move), AttackMove::Walking { .. }) = (attack_move, goal)
+                    {
+                        *attack_move = AttackMove::Walking { goal: next };
+                    }
                     walk.to(Some(next));
                 }
             }

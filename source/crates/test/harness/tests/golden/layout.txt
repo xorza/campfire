@@ -1,4 +1,4 @@
-data_version 221
+data_version 222
 abilities.scripted_casts 0b2cfc0e80c51bb9
 actions.player_bars 03bd87b5ec7fc232
 actions.player_cooldowns e392c93f37f118db
@@ -100,6 +100,7 @@ orders.next_scan a53661197d67a547
 orders.next_think fd16837f474306ba
 orders.priority_sets a74003dbde04fe91
 orders.resetting 38f27f78ec03c9db
+orders.stance 72e416650e9a0b78
 orders.target_priorities 26a9c9f9e3d6b1cf
 orders.wander_about 6bef41c0a92d3857
 orders.wanders 38f27f78ec03c9db

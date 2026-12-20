@@ -11,11 +11,13 @@ use campfire_geometry::Placed;
 use campfire_math::{Distance, Vec3};
 use campfire_sim::{DueIndex, DueUnit, Position, SimTick, StableId};
 use campfire_stats::UnitStats;
-use campfire_units::{Acting, Body, Dead, OnWings, StatusTags, UnitSight, Walk, WalkGoal};
+use campfire_units::{Acting, Body, Dead, OnWings, Owner, StatusTags, UnitSight, Walk, WalkGoal};
 use campfire_values::{ActionId, Team, UnitType};
 
 use crate::attack_move::AttackMove;
 use crate::retaliate::Retaliate;
+use crate::stance_book::StanceBook;
+use crate::unit_stance::UnitStance;
 
 /// The destinations units walk to on their own: after their attack targets.
 #[derive(Debug)]
@@ -35,13 +37,15 @@ impl Destinations {
     /// reach, which it does not chase (04-capabilities/control.md, A scanned target holds only in
     /// reach; 04-capabilities/actions.md, An action may keep a minimum range). A retaliation's
     /// target is chased as an ordered one until it ends, and its unit then attack-moves back to
-    /// where it stood.
+    /// where it stood. A unit whose stance holds its attacks drops its target at once
+    /// (04-capabilities/control.md, A unit may hold a stance).
     pub(super) fn chase<S: UnitSight>(
-        (tick, book, retaliates, bonuses): (
+        (tick, book, retaliates, bonuses, stances): (
             Res<'_, SimTick>,
             Res<'_, ActionBook>,
             Res<'_, ById<UnitType, Retaliate>>,
             Option<Res<'_, ById<ActionId, RangeBonus>>>,
+            Res<'_, StanceBook>,
         ),
         targets: Targets<'_, '_, S>,
         mut chasers: Query<
@@ -52,6 +56,7 @@ impl Destinations {
                 (&ActionSlots, &mut ActionProgress),
                 (Option<Walk>, Option<&mut AttackMove>),
                 (Option<&Body>, Option<&StatusTags>, Option<&UnitStats>),
+                (Option<&UnitStance>, Option<&Owner>),
             ),
             (Without<Dead>, Acting),
         >,
@@ -71,6 +76,7 @@ impl Destinations {
                 (slots, mut progress),
                 (mut walk, attack_move),
                 (body, status, stats),
+                (stance, owner),
             )) = chasers.get_mut(entity)
             else {
                 continue;
@@ -82,6 +88,12 @@ impl Destinations {
                 }
                 continue;
             };
+            // A held attack ends as Zero Hour's `AIAttackState` of a sleeping unit succeeds as it
+            // enters (`MM_Action_Attack`).
+            if !stances.of_unit(stance, owner).attacks {
+                progress.set_attack_target(None, &mut indexes.of(id, entity));
+                continue;
+            }
             if progress.attacking().is_some() || progress.is_approaching() {
                 continue;
             }

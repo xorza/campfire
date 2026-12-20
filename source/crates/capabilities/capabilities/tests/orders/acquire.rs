@@ -1,11 +1,13 @@
 //! The idle scan of `orders` (04-capabilities/control.md, An idle unit scans for a target, as
 //! its type declares; 04-capabilities/control.md, A unit may rank its targets by a set of
-//! priorities).
+//! priorities; 04-capabilities/control.md, A unit may hold a stance).
+
+use std::collections::BTreeMap;
 
 use campfire_actions::ActionProgress;
 use campfire_actions::{ActionRange, ActionSlots, AttackAim, SlotKind, TurretMount};
 use campfire_capabilities::Match;
-use campfire_capabilities::Order;
+use campfire_capabilities::{Order, Release};
 use campfire_codec::Binary;
 use campfire_combat::Combat;
 use campfire_combat::internals::{Armed, TestWeapon};
@@ -16,20 +18,23 @@ use campfire_declarations::Role;
 use campfire_declarations::internals::BookLoad;
 use campfire_math::{Num, Vec3};
 use campfire_names::Filter;
-use campfire_orders::{AttackMove, Orders, OrdersDirective, PrioritySetId, TargetPriorities};
+use campfire_orders::{
+    AttackMove, ModeStancesData, Orders, OrdersDirective, PrioritySetId, StanceData, StanceMoves,
+    TargetPriorities, UnitStance, Waypoints,
+};
 use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{MatchRate, Position, SimComponent, StableId};
 use campfire_stats::Stats;
 use campfire_units::internals::Spawn;
 use campfire_units::{
     AtWork, CellSplit, Destination, Ground, GroundPoint, HeightGrid, Life, MapBook, MapSpace,
-    MoveStep, SeenBy, StatusTags, UnitTypeCore, Units,
+    MoveStep, Owner, SeenBy, StatusTags, UnitTypeCore, Units,
 };
 use campfire_values::{Rank, Relation, RelationSet, Team, TeamSet, UnitType};
 use campfire_vision::Vision;
 
-use crate::combatant;
 use crate::orders::{ORDERS, armed, meter, orders_match, still_target};
+use crate::{combatant, name};
 
 /// A scan each 100 ms: at the tests' 30 ticks a second, ⌈100 · 30 / 1000⌉ = 3 ticks.
 const SCAN_MS: u64 = 100;
@@ -718,4 +723,156 @@ fn a_hiding_unit_scans_idle_only_as_its_type_allows_and_always_as_it_attack_move
         scene.tick();
     }
     assert_eq!(scene.target(scanner), Some(hostile));
+}
+
+/// The stances `asleep`, which neither scans nor attacks, `eager`, which moves by attack-moves,
+/// and `passive`, which does not scan.
+fn stances() -> ModeStancesData {
+    let asleep = StanceData {
+        scan: false,
+        attacks: false,
+        ..StanceData::NONE
+    };
+    let eager = StanceData {
+        moves: StanceMoves::Attack,
+        ..StanceData::NONE
+    };
+    let passive = StanceData {
+        scan: false,
+        ..StanceData::NONE
+    };
+    ModeStancesData(BTreeMap::from([
+        (name("asleep"), asleep),
+        (name("eager"), eager),
+        (name("passive"), passive),
+    ]))
+}
+
+/// A unit holds its stance while it keeps the owner it had when given it
+/// (04-capabilities/control.md, A unit may hold a stance). The passive scanner of no owner, 2 m
+/// from an enemy, scans in ticks 0 and 3 and takes nothing; given player 0 before tick 6, its
+/// stance lapses and its scan of tick 6 takes the enemy. The sleeping one of player 0 takes
+/// nothing either, and its ordered attack drops in the tick it is given, its unit standing. The
+/// eager one's move to (20, 0, 12) and waypoint to (26, 0, 12) are an attack-move along a path, a
+/// meter a tick: at its goal after tick 11, it attack-moves on to the waypoint in tick 12, there
+/// after tick 17, and tick 18 ends its attack-move, tick 19 its path.
+#[test]
+fn a_stance_holds_a_units_scan_its_attacks_or_its_moves_while_its_owner_stays() {
+    let mut scene = Scene::new(&["enemies"], Some(meter()));
+    Orders::load_stances(&mut scene.game, &stances());
+    let passive = scene.scanner((0, 0, 0));
+    let player = |at: (i32, i32, i32), scene: &mut Scene| {
+        Spawn::of(scene.scanner, at)
+            .team(Team::new(0))
+            .owner(PlayerSlot::new(0))
+            .place(&mut scene.game)
+    };
+    let asleep = player((0, 0, 20), &mut scene);
+    let eager = player((20, 0, 0), &mut scene);
+    let near = scene.dummy((2, 0, 0), 1);
+    let woken = scene.dummy((2, 0, 20), 1);
+    for (unit, stance) in [(passive, "passive"), (asleep, "asleep"), (eager, "eager")] {
+        let body = format!("ctx.set_stance(at.id, \"{stance}\");");
+        assert_eq!(Vision::run(&mut scene.game, None, unit, &body), Ok(()));
+    }
+    assert_eq!(scene.game.part::<UnitStance>(passive).owner, None);
+    assert_eq!(
+        scene.game.part::<UnitStance>(asleep).owner,
+        Some(PlayerSlot::new(0))
+    );
+    let refused = Vision::run(
+        &mut scene.game,
+        None,
+        eager,
+        "ctx.set_stance(at.id, \"wild\");",
+    );
+    assert!(refused.is_err(), "{refused:?}");
+    for _ in 0..6 {
+        scene.tick();
+    }
+    assert_eq!([scene.target(passive), scene.target(asleep)], [None, None]);
+    scene
+        .game
+        .insert_parts(passive, Owner::new(PlayerSlot::new(0)));
+    scene.tick();
+    assert_eq!(scene.target(passive), Some(near));
+    scene.game.step_orders(
+        PlayerSlot::new(0),
+        &[Order::one(
+            asleep,
+            OrdersDirective::Attack { target: woken },
+        )],
+    );
+    assert_eq!(scene.target(asleep), None);
+    assert_eq!(scene.game.part::<Destination>(asleep).get(), None);
+    assert_eq!(
+        scene.game.part::<Position>(asleep).get(),
+        Vec3::from((0, 0, 20))
+    );
+
+    let ground = |x: i64, z: i64| GroundPoint {
+        x: Num::int(x),
+        z: Num::int(z),
+    };
+    scene.game.step_orders(
+        PlayerSlot::new(0),
+        &[
+            Order::one(eager, OrdersDirective::Move { to: ground(20, 12) }),
+            Order::one(eager, OrdersDirective::Waypoint { to: ground(26, 12) }),
+        ],
+    );
+    let (goal, next) = (Vec3::from((20, 0, 12)), Vec3::from((26, 0, 12)));
+    let state = |scene: &Scene| {
+        (
+            scene.game.part::<Position>(eager).get(),
+            *scene.game.part::<AttackMove>(eager),
+            scene
+                .game
+                .part::<Waypoints>(eager)
+                .path()
+                .map(<[Vec3]>::to_vec),
+        )
+    };
+    assert_eq!(
+        state(&scene),
+        (
+            Vec3::from((20, 0, 1)),
+            AttackMove::Walking { goal },
+            Some(vec![next])
+        )
+    );
+    let mut walked = Vec::new();
+    for _ in 1..20 {
+        scene.tick();
+        walked.push(state(&scene));
+    }
+    assert_eq!(
+        walked[10],
+        (goal, AttackMove::Walking { goal }, Some(vec![next]))
+    );
+    assert_eq!(
+        walked[11],
+        (
+            Vec3::from((21, 0, 12)),
+            AttackMove::Walking { goal: next },
+            Some(vec![])
+        )
+    );
+    assert_eq!(
+        walked[16],
+        (next, AttackMove::Walking { goal: next }, Some(vec![]))
+    );
+    assert_eq!(walked[17], (next, AttackMove::None, Some(vec![])));
+    assert_eq!(walked[18], (next, AttackMove::None, None));
+
+    // A restored match keeps each stance.
+    let mut restored = Scene::new(&["enemies"], Some(meter()));
+    Orders::load_stances(&mut restored.game, &stances());
+    Release::restore_into(&scene.game, &mut restored.game);
+    for unit in [passive, asleep, eager] {
+        assert_eq!(
+            restored.game.part::<UnitStance>(unit),
+            scene.game.part::<UnitStance>(unit)
+        );
+    }
 }

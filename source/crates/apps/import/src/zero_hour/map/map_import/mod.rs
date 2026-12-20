@@ -36,6 +36,7 @@ use crate::zero_hour::format::map::map_object::object_state::{
     ObjectProperty, ObjectState, PanelFlag,
 };
 use crate::zero_hour::format::map::map_side::MapSide;
+use crate::zero_hour::format::map::mood::Mood;
 use crate::zero_hour::format::map::team_template::TeamTemplate;
 use crate::zero_hour::looks::axes;
 use crate::zero_hour::looks::axes::cell_frame::CellFrame;
@@ -243,14 +244,15 @@ const PARTITION_CELL: i64 = 40;
 /// A step of height, 0.625 units (`MAP_HEIGHT_SCALE`): 5 · 2⁻³, exact in a `Num`.
 const STEP: Num = Num::from_bits(5 << (Num::FRAC_BITS - 3));
 
-/// A placed object as its unit's params read it: its state, its template, its unit type, and the
-/// conditions of the map it stands on.
+/// A placed object as its unit's params read it: its state, its template, its unit type, the
+/// conditions of the map it stands on, and the mood of its team.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct PlacedObject<'a> {
     pub(crate) state: &'a ObjectState,
     pub(crate) template: &'a IniObject,
     pub(crate) body: &'a ImportedType,
     pub(crate) map: LookConditions,
+    pub(crate) team: Mood,
 }
 
 impl MapImport {
@@ -516,6 +518,9 @@ impl MapImport {
                             template,
                             body,
                             map: file.conditions,
+                            team: (file.teams.iter())
+                                .find(|team| team.name == object.owner)
+                                .map_or(Mood::Normal, TeamTemplate::mood),
                         },
                         rules,
                     ),
@@ -593,6 +598,7 @@ impl MapImport {
                 template,
                 body: placed_type.imported,
                 map: file.conditions,
+                team: Mood::Normal,
             };
             let params = Self::unit_params(placed, rules);
             Ok::<_, MapError>(Some(PlacedUnitData {
@@ -680,6 +686,7 @@ impl MapImport {
                     members: Vec::new(),
                     reinforcement: None,
                     ai: None,
+                    stance: None,
                 }
             })
             .collect();
@@ -970,8 +977,9 @@ impl MapImport {
     /// where its template is in it, of its upgrades and of its own look where it departs from the
     /// map's; the `life_gain` of its own most health; the `sight` it clears the shroud by in place
     /// of its type's (campaign.md, A map's object sees by its own range); its `life`, a share of
-    /// its most, of one that lives, where it is less but some, as one of none stands dead; and the
-    /// `levels` past the first it has on the `track` of the veterancy, of one that gains any.
+    /// its most, of one that lives, where it is less but some, as one of none stands dead; the
+    /// `levels` past the first it has on the `track` of the veterancy, of one that gains any; and
+    /// the `stance` of its mood, or of its team's, but a normal one, of one of an AI.
     fn unit_params(
         placed: PlacedObject<'_>,
         rules: &ZeroHourRules,
@@ -981,6 +989,7 @@ impl MapImport {
             template,
             body,
             map,
+            team,
         } = placed;
         let selectable = template.kinds().holds(ObjectKind::Selectable);
         let flags = state.flags.iter().map(|(&flag, &value)| (flag, value));
@@ -1001,6 +1010,11 @@ impl MapImport {
         let levels = (state.veterancy > 0 && VeterancyImport::trains(template, body))
             .then(|| Scalar::Int(i64::from(state.veterancy)));
         let track = levels.is_some().then(|| rules.names.veterancy.clone());
+        // Its own mood over its team's, of one of an AI alone, as `updateObjValuesFromMapProperties`
+        // sets it after `Object::setTeam` (campaign.md, A unit's mood is a stance).
+        let mood = state.mood.unwrap_or(team);
+        let stance =
+            (mood != Mood::Normal && template.fight().ai).then(|| rules.names.stance(mood).clone());
         let params = [
             (!held.is_empty()).then_some(("modifiers", ModeParam::List(held))),
             gain.map(|gain| (Self::LIFE_GAIN, ModeParam::Value(Scalar::Decimal(gain)))),
@@ -1008,6 +1022,7 @@ impl MapImport {
             wounded.map(|share| ("life", ModeParam::Value(Scalar::Decimal(share)))),
             track.map(|track| ("track", ModeParam::Name(track))),
             levels.map(|levels| ("levels", ModeParam::Value(levels))),
+            stance.map(|stance| ("stance", ModeParam::Name(stance))),
         ];
         (params.into_iter().flatten())
             .map(|(name, param)| (DeclaredName::new(name).expect("a param's name"), param))

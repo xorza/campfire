@@ -118,7 +118,17 @@ fn start_map_units(ctx) {
         if track != () {
             ctx.add_levels(unit, track, params.get("levels"));
         }
+        let stance = params.get("stance");
+        if stance != () && takes_mood(unit.owner) {
+            ctx.set_stance(unit.id, stance);
+        }
     }
+}
+
+// Whether the units of `player`, `()` for none, hold a mood: a computer's, as a person's units have
+// none (`AIUpdateInterface::getMoodMatrixValue`) (campaign.md, A unit's mood is a stance).
+fn takes_mood(player) {
+    player == () || !player.is_held || player.is_bot
 }
 
 // Gives each player of a map that declares its players the modifier of the map's difficulty, a
@@ -1741,6 +1751,7 @@ fn map_take(ctx, team, instance, id) {
     this.ids.insert(this.starts[instance + 1], id);
     this.map_shift_starts(instance, 1);
     this.map_prioritize(ctx, team, [id]);
+    this.map_moods(ctx, team, [id]);
     this.others[`${id}`] = true;
     this.kept_changed = true;
     this.map_overrides(ctx);
@@ -2105,6 +2116,24 @@ fn run_map_script(ctx, map, scripts, at, depth, step) {
                 // (`groupIdle`, `aiIdle`)
                 "team_stop" | "named_stop" => {
                     this.map_order(ctx, this.map_takers(ctx, map, params.at(0)), "stop");
+                }
+                // A unit a mood may hold takes the mood's stance
+                // (`ScriptActions::updateNamedSetAttitude`, `updateTeamSetAttitude`).
+                "named_set_attitude" | "team_set_attitude" => {
+                    let stance = params.at(1).get("stance");
+                    for unit in this.map_takers(ctx, map, params.at(0)) {
+                        let made = this.fresh[`${unit.id}`];
+                        let player = if made == () {
+                            unit.owner
+                        } else if made.player == () {
+                            ()
+                        } else {
+                            ctx.players[made.player]
+                        };
+                        if takes_mood(player) {
+                            ctx.set_stance(unit.id, stance);
+                        }
+                    }
                 }
                 // Moved nowhere while it is held (`doNamedSetHeld`) (campaign.md, A hold is a modifier).
                 "named_set_held" => {
@@ -4070,8 +4099,20 @@ fn map_own(ctx, team) {
     let instance = this.slots[team];
     let start = this.starts[instance];
     let len = this.starts[instance + 1] - start;
-    if this.ids.extract(start, len) != units {
+    let had = this.ids.extract(start, len);
+    if had != units {
         this.map_prioritize(ctx, team, units);
+        let held = #{};
+        for id in had {
+            held[`${id}`] = true;
+        }
+        let joined = [];
+        for id in units {
+            if !(`${id}` in held) {
+                joined.push(id);
+            }
+        }
+        this.map_moods(ctx, team, joined);
         this.ids.splice(start, len, units);
         this.map_shift_starts(instance, units.len() - len);
         this.kept_changed = true;
@@ -4495,9 +4536,11 @@ fn map_leave_instance(instance, kept) {
 
 // Puts the unit `made` holds, made this frame as `map_spawn` gives it, on the instance `instance`,
 // of the frame's run `this`, under the name `named` names unless `()`, with its team's set of target
-// priorities.
+// priorities and its team's mood.
 fn map_join(ctx, instance, made, named) {
-    this.map_prioritize(ctx, this.map_team_of(instance), [made.unit.id]);
+    let team = this.map_team_of(instance);
+    this.map_prioritize(ctx, team, [made.unit.id]);
+    this.map_moods(ctx, team, [made.unit.id]);
     this.ids.insert(this.starts[instance + 1], made.unit.id);
     this.map_shift_starts(instance, 1);
     if named != () {
@@ -4832,6 +4875,20 @@ fn map_prioritize(ctx, team, ids) {
     }
 }
 
+// Gives each unit of the ids `ids`, which join the map's team `team`, the stance of the team's mood,
+// of the frame's run `this`, as `Object::setTeam` sets its attitude to its prototype's: none for a
+// team of a person's, whose units hold no mood (campaign.md, A unit's mood is a stance).
+fn map_moods(ctx, team, ids) {
+    let player = this.map_team_player(ctx, team);
+    if ids.is_empty() || player != () && !takes_mood(ctx.players[player]) {
+        return;
+    }
+    let stance = (ctx.map.data.get("teams") ?? []).at(team).get("stance") ?? "normal";
+    for id in ids {
+        ctx.set_stance(id, stance);
+    }
+}
+
 // The units of the team `from` names join the team `into` names, of the frame's run `this`, and
 // its player, a unit of another player stopped, as `Object::onCapture` idles it, and the team
 // `into` names is set active: its first instance when `getTeamNamed` finds none, as `findTeam`
@@ -4865,6 +4922,7 @@ fn merge_map_teams(ctx, from, into) {
         this.ids.splice(this.starts[target + 1], 0, moved);
         this.map_shift_starts(target, len);
         this.map_prioritize(ctx, team, moved);
+        this.map_moods(ctx, team, moved);
     }
     this.map_activate(target);
 }

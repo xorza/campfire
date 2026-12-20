@@ -599,6 +599,25 @@ from = "bounding_circle"
 [scatter]
 radii = 4
 
+# A computer's unit's mood, as `AIUpdateInterface::getMoodMatrixActionAdjustment` reads it: asleep
+# it neither scans nor attacks, passive it waits to be attacked, and alert or aggressive it moves
+# by attack-moves; the wider scans of the last two are lost (campaign.md, A unit's mood is a
+# stance).
+[stances.sleep]
+scan = false
+attacks = false
+
+[stances.passive]
+scan = false
+
+[stances.normal]
+
+[stances.alert]
+moves = "attack"
+
+[stances.aggressive]
+moves = "attack"
+
 # A guard's numbers where the install's `AIData.ini` gives none, as `TAiData`'s constructor sets
 # them: ranges and a chase of 0, a scan each half second and one each second on the way back. The
 # import gives the file's over them (09-zero-hour.md, The import writes the guard's numbers).

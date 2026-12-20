@@ -1216,6 +1216,14 @@ fn flags_subroutines_and_regards_take_their_places() {
                     param(ParamType::Relation, 2, ""),
                 ],
             ),
+            call(
+                "NAMED_SET_ATTITUDE",
+                vec![tank(), param(ParamType::AiMood, -2, "")],
+            ),
+            call(
+                "NAMED_SET_ATTITUDE",
+                vec![tank(), param(ParamType::AiMood, 5, "")],
+            ),
         ],
     );
     let folder = ScriptGroup {
@@ -1305,6 +1313,12 @@ fn flags_subroutines_and_regards_take_their_places() {
     };
     let of = |player| MapParam::Player(PlayerPlace { player });
     let places = |script, group| MapParam::Script(ScriptPlaces { script, group });
+    // A mood is its stance, a value past the moods the normal one's.
+    let stance = |name: &str| {
+        MapParam::Stance(StanceName {
+            stance: DeclaredName::new(name).unwrap(),
+        })
+    };
     assert_eq!(
         file.scripts[1].conditions,
         [[
@@ -1322,6 +1336,8 @@ fn flags_subroutines_and_regards_take_their_places() {
             entry("call_subroutine", vec![places(Some(0), None)]),
             entry("call_subroutine", vec![places(None, Some(0))]),
             entry("player_relates_player", vec![of(0), of(1), int(2)]),
+            entry("named_set_attitude", vec![the_tank(), stance("sleep")]),
+            entry("named_set_attitude", vec![the_tank(), stance("normal")]),
         ]
     );
     assert_eq!(file.scripts[0].actions, [entry("no_op", Vec::new())]);
@@ -1351,6 +1367,7 @@ fn units_the_scripts_make_and_move_name_their_teams_waypoints_and_types() {
         members: Vec::new(),
         reinforcement: None,
         ai: None,
+        stance: None,
     };
     let teams = [
         team("Raiders", Some(0)),
@@ -1570,6 +1587,7 @@ fn a_team_brings_its_reinforcement_runs_its_creation_and_holds_its_scripts_insta
         members: Vec::new(),
         reinforcement: None,
         ai: None,
+        stance: None,
     };
     // The scripts name `teamThe_Player`, so the file holds `Camp`, a team of its player's with a
     // placed unit that no script names, after those they do; `Empty`, of none, and `Foe`, another
@@ -1822,6 +1840,7 @@ fn areas_kinds_and_lists_of_types_take_their_places_and_the_entered_areas_are_wa
         members: Vec::new(),
         reinforcement: None,
         ai: None,
+        stance: None,
     }];
     let area = |name| param(ParamType::TriggerArea, 0, name);
     let of_type = |name| param(ParamType::ObjectType, 0, name);

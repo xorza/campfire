@@ -323,7 +323,7 @@ fn golden_digests() {
         Section {
             name: "state",
             run: state_section,
-            digest: "a659341c1ed3ba19e3cabc39ed59c15567926fd5016d8bd67b79bce43c7a03d8",
+            digest: "f4c4704a8312b1434c038bcca193da683acc9d32a24f65987707ada6ac36c681",
         },
         Section {
             name: "tick",

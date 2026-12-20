@@ -270,7 +270,7 @@ fn a_placed_unit_holds_its_flags_its_life_and_its_levels_as_params_and_one_of_no
     let body = "Body = ActiveBody ModuleTag_01\n MaxHealth = 400.0\n InitialHealth = 400.0\n End\n";
     let added = format!(
         "Object Veteran\n KindOf = VEHICLE SELECTABLE\n ExperienceRequired = 0 200 300 600\n \
-         IsTrainable = Yes\n {body}End\nObject Plain\n KindOf = VEHICLE\n {body}End\n"
+         IsTrainable = Yes\n Behavior = AIUpdateInterface ModuleTag_02\n End\n {body}End\nObject Plain\n KindOf = VEHICLE\n {body}End\n"
     );
     (fixture.rules).set_objects(ObjectIni::of(&[
         DEFAULT_OBJECTS,
@@ -322,12 +322,13 @@ fn a_placed_unit_holds_its_flags_its_life_and_its_levels_as_params_and_one_of_no
         night: None,
         snow: None,
         sight: None,
+        mood: Some(Mood::Sleep),
         veterancy: 2,
         grants: BTreeMap::from([(0, "Upgrade_A"), (1, "Upgrade_None"), (2, "Upgrade_B")])
             .into_iter()
             .map(|(place, upgrade)| (place, upgrade.to_owned()))
             .collect(),
-        others: [ObjectProperty::Mood].into(),
+        others: BTreeSet::new(),
     };
     let quarter = life(Num::ONE / Num::int(4));
     // Its upgrades are its modifiers after its flags', of those the game holds, which the mode
@@ -352,9 +353,10 @@ fn a_placed_unit_holds_its_flags_its_life_and_its_levels_as_params_and_one_of_no
             quarter.clone(),
             (named("track"), ModeParam::Name(named("veterancy"))),
             (named("levels"), ModeParam::Value(Scalar::Int(2))),
+            (named("stance"), ModeParam::Name(named("sleep"))),
         ])
     );
-    assert_eq!(lost, [ObjectProperty::Mood].into());
+    assert_eq!(lost, BTreeSet::new());
     let held = holds(&[
         "script_disabled",
         "indestructible",
@@ -449,6 +451,36 @@ fn a_placed_unit_holds_its_flags_its_life_and_its_levels_as_params_and_one_of_no
         let (held, ..) = params("Plain", object, &seeing);
         assert_eq!(held, BTreeMap::from([sight.clone()]));
     }
+    // A unit of no mood of its own takes its team's, aggressive; its own normal one stands over
+    // it, and gives no stance, as none, nor does the team of a normal one; one of no AI, as the
+    // plain unit, takes none (campaign.md, A unit's mood is a stance).
+    let moody = |tank: &str, mood: Option<Mood>, aggressiveness: i32| {
+        let mut file = ZeroHourMap::read(&map(8)).unwrap();
+        file.teams.push(TeamTemplate {
+            name: "teamMoody".to_owned(),
+            aggressiveness,
+            ..TeamTemplate::default()
+        });
+        for placed in &mut file.objects {
+            if placed.template == "AmericaTankCrusader" {
+                placed.template = tank.to_owned();
+                placed.owner = "teamMoody".to_owned();
+                placed.state.mood = mood;
+            }
+        }
+        let imported = fixture
+            .import(&file, &mut ImportNames::default(), 3)
+            .unwrap();
+        let units = read_map(&imported.map).units.into_iter();
+        let mut unit = units.filter(|unit| unit.unit_type.as_str() == tank.to_lowercase());
+        unit.next().unwrap().params
+    };
+    let stance = |name: &str| BTreeMap::from([(named("stance"), ModeParam::Name(named(name)))]);
+    assert_eq!(moody("Veteran", None, 2), stance("aggressive"));
+    assert_eq!(moody("Veteran", Some(Mood::Passive), 2), stance("passive"));
+    assert_eq!(moody("Veteran", Some(Mood::Normal), 2), BTreeMap::new());
+    assert_eq!(moody("Veteran", None, 0), BTreeMap::new());
+    assert_eq!(moody("Plain", None, 2), BTreeMap::new());
 }
 
 #[test]
@@ -1102,10 +1134,17 @@ fn a_maps_scripts_name_the_teams_they_use_its_waypoints_and_the_types_they_make(
         owner: owner.to_owned(),
         ..TeamTemplate::default()
     };
+    // The side's default team is passive, and Wild alert.
     file.teams = vec![
-        team("teamThe_Player", "The_Player"),
+        TeamTemplate {
+            aggressiveness: -1,
+            ..team("teamThe_Player", "The_Player")
+        },
         team("Convoy", "The_Player"),
-        team("Wild", ""),
+        TeamTemplate {
+            aggressiveness: 1,
+            ..team("Wild", "")
+        },
     ];
     let imported = fixture
         .import(&file, &mut ImportNames::default(), 3)
@@ -1128,6 +1167,10 @@ fn a_maps_scripts_name_the_teams_they_use_its_waypoints_and_the_types_they_make(
     assert_eq!(base.owner, Some(0));
     assert_eq!(base.team, declared("player_1"));
     assert_eq!(
+        base.params,
+        BTreeMap::from([(declared("stance"), ModeParam::Name(declared("passive")))])
+    );
+    assert_eq!(
         base.position,
         MapPoint::Ground([Num::int(20), Num::int(-30)])
     );
@@ -1148,6 +1191,7 @@ fn a_maps_scripts_name_the_teams_they_use_its_waypoints_and_the_types_they_make(
         members: Vec::new(),
         reinforcement: None,
         ai: None,
+        stance: None,
     };
     // Convoy, of its player's, holds how its side builds it, of its template's defaults.
     let convoy = TeamEntry {
@@ -1165,10 +1209,11 @@ fn a_maps_scripts_name_the_teams_they_use_its_waypoints_and_the_types_they_make(
         }),
         ..entry("Convoy", "player_1", Some(0), vec![1])
     };
-    assert_eq!(
-        file.teams,
-        [convoy, entry("Wild", "neutral", None, vec![2])]
-    );
+    let wild = TeamEntry {
+        stance: Some(declared("alert")),
+        ..entry("Wild", "neutral", None, vec![2])
+    };
+    assert_eq!(file.teams, [convoy, wild]);
     // A side's default team's buildings are its player's; the values are the game's `AIData`'s.
     let entry = |builds, unit| BuildListEntry {
         player: 0,

@@ -149,17 +149,18 @@ impl MapBuilds {
                                 template,
                                 body,
                                 map: look,
+                                team: team.mood(),
                             },
                             rules,
                         ),
                     });
-                    builds.teams.push(team.to_owned());
+                    builds.teams.push(team.name.clone());
                     Some(builds.units.len() - 1)
                 } else {
                     None
                 };
                 builds.entries.push(SideBuild {
-                    team: team.to_owned(),
+                    team: team.name.clone(),
                     entry: BuildListEntry {
                         player: 0,
                         unit_type,
@@ -198,14 +199,13 @@ impl MapBuilds {
         Some(AiEntry { values, bases })
     }
 
-    /// The name of the default team of the side `side`, as `SidesList` names it, `team` and the
+    /// The default team of the side `side`, of the name `SidesList` gives it, `team` and the
     /// side's name; none for a side the map gives no such team.
-    fn default_team<'t>(teams: &'t [TeamTemplate], side: &str) -> Option<&'t str> {
+    fn default_team<'t>(teams: &'t [TeamTemplate], side: &str) -> Option<&'t TeamTemplate> {
         let name = format!("team{side}");
-        let team = teams
+        teams
             .iter()
-            .find(|team| team.name == name && team.owner == side);
-        team.map(|team| team.name.as_str())
+            .find(|team| team.name == name && team.owner == side)
     }
 
     /// How many times `build`'s entry builds its building, none for no end: its rebuilds, and,

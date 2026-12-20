@@ -52,6 +52,7 @@ mod mode_hunt_data;
 mod mode_priority_data;
 mod mode_retaliation_data;
 mod mode_scatter_data;
+mod mode_stances_data;
 mod mode_wander_data;
 mod next_turn;
 mod order_drop_cause;
@@ -70,11 +71,16 @@ mod retaliate_data;
 mod retaliating;
 mod retaliation_book;
 mod scatter_book;
+mod stance_book;
+mod stance_data;
+mod stance_effect;
+mod stance_id;
 mod sweep_effect_data;
 mod target_priorities;
 mod thinking;
 mod unit_order;
 mod unit_orders;
+mod unit_stance;
 mod wander_about;
 mod wander_book;
 mod wander_data;
@@ -107,6 +113,7 @@ pub use crate::mode_hunt_data::{ModeHuntData, ModeHuntPatch};
 pub use crate::mode_priority_data::{ModePriorityData, ModePriorityPatch};
 pub use crate::mode_retaliation_data::{ModeRetaliationData, ModeRetaliationPatch};
 pub use crate::mode_scatter_data::{ModeScatterData, ModeScatterPatch};
+pub use crate::mode_stances_data::ModeStancesData;
 pub use crate::mode_wander_data::{ModeWanderData, ModeWanderPatch};
 pub use crate::next_turn::{NextTurn, TurnSpec};
 pub use crate::order_drop_cause::OrderDropCause;
@@ -121,11 +128,15 @@ pub use crate::retaliate_data::{RetaliateData, RetaliatePatch};
 pub use crate::retaliating::Retaliating;
 pub use crate::retaliation_book::RetaliationBook;
 pub use crate::scatter_book::ScatterBook;
+pub use crate::stance_book::StanceBook;
+pub use crate::stance_data::{StanceData, StanceMoves};
+pub use crate::stance_id::StanceId;
 pub use crate::sweep_effect_data::SweepEffectData;
 pub use crate::target_priorities::TargetPriorities;
 pub use crate::thinking::Thinking;
 pub use crate::unit_order::{HeldOrder, UnitOrder};
 pub use crate::unit_orders::{OrderQueue, UnitOrders};
+pub use crate::unit_stance::UnitStance;
 pub use crate::wander_about::WanderAbout;
 pub use crate::wander_book::WanderBook;
 pub use crate::wander_data::WanderData;
@@ -218,6 +229,10 @@ impl Module for Orders {
         d.book::<WanderBook>(WanderBook::build);
         d.component::<WanderAbout>();
         d.state::<BodyUnit, WanderAbout>();
+        d.section::<ModeStancesData>();
+        d.book::<StanceBook>(StanceBook::build);
+        d.names::<StanceId>(StanceBook::name_table);
+        d.component::<UnitStance>();
         d.section::<ModeScatterData>();
         d.book::<ScatterBook>(ScatterBook::build);
         d.section::<ModeBeaconData>();
@@ -343,6 +358,7 @@ impl Orders {
 pub mod internals {
     use std::mem;
     use std::num::NonZeroU8;
+    use std::sync::Arc;
 
     use bevy_ecs::world::World;
     use campfire_actions::{ActionProgress, InProgress, SlotTimes};
@@ -367,16 +383,26 @@ pub mod internals {
     use crate::error::AiError;
     use crate::guard_book::{GuardBook, GuardRule};
     use crate::hunt_book::HuntBook;
+    use crate::mode_stances_data::ModeStancesData;
     use crate::priority_book::PriorityBook;
     use crate::priority_set_id::PrioritySetId;
     use crate::priority_sets::PrioritySets;
     use crate::retaliate::Retaliate;
     use crate::retaliation_book::{RetaliationBook, RetaliationRule};
     use crate::scatter_book::ScatterBook;
+    use crate::stance_book::StanceBook;
     use crate::wander_book::WanderBook;
     use crate::wander_data::WanderData;
 
     impl Orders {
+        /// Gives the match the mode's `[stances]` of `stances`, and their names.
+        pub fn load_stances(world: &mut World, stances: &ModeStancesData) {
+            let book = StanceBook::of(stances).unwrap();
+            let names = Arc::clone(book.names());
+            world.insert_resource(book);
+            MatchNames::amend(world, |_, match_names| match_names.set_table(names));
+        }
+
         /// Gives `unit_type`, of the mode's package, its AI, with its compiled script: the think
         /// period in milliseconds becomes whole ticks at the match's rate, rounded up, and at
         /// least one.

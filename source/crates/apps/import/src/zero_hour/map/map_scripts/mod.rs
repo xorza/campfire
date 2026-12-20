@@ -25,6 +25,7 @@ use crate::zero_hour::format::map::map_script_list::MapScriptList;
 use crate::zero_hour::format::map::map_script_list::map_script::{MapScript, MapScriptCall};
 use crate::zero_hour::format::map::map_script_list::script_param::{ParamType, ScriptParam};
 use crate::zero_hour::format::map::map_side::MapSide;
+use crate::zero_hour::format::map::mood::Mood;
 use crate::zero_hour::format::map::team_template::TeamTemplate;
 use crate::zero_hour::looks::axes;
 use crate::zero_hour::map::flag_modifier::FlagModifier;
@@ -151,7 +152,8 @@ pub(crate) struct CallEntry {
 /// [[<x>, <z>], [<x>, <z>]] }`; a path's label, a table `{ path = "<label>" }`; a unit type, a
 /// table `{ unit_type = "<type>" }`; a button, by its place among the file's buttons, a table `{
 /// button = <place> }`; a panel flag, by its modifier and the value it is held at, a table `{
-/// modifier = "<modifier>", when = <truth> }`; the team or the unit the script runs for, a table
+/// modifier = "<modifier>", when = <truth> }`; a mood, by its stance, a table `{ stance =
+/// "<stance>" }`; the team or the unit the script runs for, a table
 /// `{ this = "team" }` or `{ this = "unit" }`; a name of nothing of the map, as the original names it, a table `{ lost =
 /// "<name>" }`, which names no place; or the places of the script and the group a script's name
 /// names, a table of `script` and `group`, each absent where none holds the name.
@@ -177,6 +179,7 @@ pub(crate) enum MapParam {
     Button(ButtonPlace),
     Press(PressPlace),
     Flag(FlagModifier),
+    Stance(StanceName),
     This(ThisParam),
     Lost(LostName),
     Script(ScriptPlaces),
@@ -215,6 +218,12 @@ pub(crate) struct AreaPlace {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct TagName {
     pub(crate) tag: DeclaredName,
+}
+
+/// The stance of a mood.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct StanceName {
+    pub(crate) stance: DeclaredName,
 }
 
 /// A list's place among the file's lists of unit types.
@@ -272,9 +281,10 @@ pub(crate) struct TypeName {
 /// it is a singleton, whose one instance a name finds only while active, whether an instance of it
 /// stays once empty, as a player's own team does, the places of the subroutine each new instance
 /// of it runs as the frame it is set active in ends, its unit types, what a reinforcement of it
-/// brings, and how its player's side builds and recruits it (campaign.md, A team is its
-/// prototype's newest instance; campaign.md, A player's own team is its units of no other;
-/// campaign.md, A side builds and recruits its teams).
+/// brings, how its player's side builds and recruits it, and the stance of the mood of each unit
+/// that joins it, none for a normal one (campaign.md, A team is its prototype's newest instance;
+/// campaign.md, A player's own team is its units of no other; campaign.md, A side builds and
+/// recruits its teams; campaign.md, A unit's mood is a stance).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct TeamEntry {
     pub(crate) name: String,
@@ -294,6 +304,8 @@ pub(crate) struct TeamEntry {
     pub(crate) reinforcement: Option<TeamReinforcement>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) ai: Option<TeamAi>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) stance: Option<DeclaredName>,
 }
 
 /// What `CREATE_REINFORCEMENT_TEAM` makes of a team, as `doCreateReinforcements` reads its
@@ -549,14 +561,15 @@ struct Resolve<'a> {
 impl MapScripts {
     /// The kinds of the conditions, then of the actions, that the rules package's mode runs,
     /// `packages/zero-hour/scripts/mode.rhai`, whose test finds each there.
-    pub(crate) const RUN: [RunKind; 234] = {
+    pub(crate) const RUN: [RunKind; 236] = {
         use ParamType::{
-            Angle, AttackPrioritySet, Boolean, Boundary, CommandButton, CommandButtonAbility,
-            CommandButtonAllAbilities, Comparison, Counter, Dialog, Flag, Int, KindOfParam,
-            LeftOrRight, Music, ObjectPanelFlag, ObjectStatus, ObjectType, ObjectTypeList, Point,
-            RadarEventType, Real, Relation, RevealName, Science, ScienceAvailability, Script,
-            ScriptSubroutine, ShakeIntensity, Side, Sound, SpecialPower, SurfacesAllowed, Team,
-            TextString, TriggerArea, Unit, Waypoint, WaypointPath,
+            AiMood, Angle, AttackPrioritySet, Boolean, Boundary, CommandButton,
+            CommandButtonAbility, CommandButtonAllAbilities, Comparison, Counter, Dialog, Flag,
+            Int, KindOfParam, LeftOrRight, Music, ObjectPanelFlag, ObjectStatus, ObjectType,
+            ObjectTypeList, Point, RadarEventType, Real, Relation, RevealName, Science,
+            ScienceAvailability, Script, ScriptSubroutine, ShakeIntensity, Side, Sound,
+            SpecialPower, SurfacesAllowed, Team, TextString, TriggerArea, Unit, Waypoint,
+            WaypointPath,
         };
         const OF_TEAM: &[ParamType] = &[Team, TriggerArea, SurfacesAllowed];
         const FADE: &[ParamType] = &[Real, Real, Int, Int, Int];
@@ -771,6 +784,8 @@ impl MapScripts {
             kind("team_stop", &[Team]),
             kind("named_stop", &[Unit]),
             kind("named_set_held", &[Unit, Boolean]),
+            kind("named_set_attitude", &[Unit, AiMood]),
+            kind("team_set_attitude", &[Team, AiMood]),
             kind("set_train_held", &[Unit, Boolean]),
             kind("named_set_evac_left_or_right", &[Unit, LeftOrRight]),
             kind(
@@ -1622,6 +1637,8 @@ impl MapScripts {
             members,
             reinforcement,
             ai,
+            stance: (template.mood() != Mood::Normal)
+                .then(|| resolve.rules.stance(template.mood()).clone()),
             ..base.clone()
         }
     }
@@ -1721,6 +1738,9 @@ impl MapScripts {
                 // One of `Relationship`'s three.
                 ParamType::Relation if (0..=2).contains(int) => MapParam::Int(i64::from(*int)),
                 ParamType::Relation => return Err(refused()),
+                ParamType::AiMood => MapParam::Stance(StanceName {
+                    stance: resolve.rules.stance(Mood::of(*int)).clone(),
+                }),
                 ParamType::Sound | ParamType::Dialog | ParamType::Music | ParamType::TextString => {
                     let names = match kind {
                         ParamType::Music => &mut resolve.music,

@@ -3,11 +3,13 @@ use campfire_actions::ProgressDues;
 use campfire_navigation::Route;
 use campfire_script::{Effect, EffectKind, Frame};
 use campfire_sim::{SimWorld, UnitDues};
-use campfire_units::MapBook;
+use campfire_units::{MapBook, Owner};
 
 use crate::attack_move::AttackMove;
 use crate::resetting::Resetting;
+use crate::stance_book::StanceBook;
 use crate::unit_order::{HeldOrder, OrderDues, OrderedUnit, UnitOrder};
+use crate::unit_stance::UnitStance;
 use crate::waypoints::Waypoints;
 
 /// An order the acting unit of a call takes: one an AI's call queued for the unit that thinks, or
@@ -27,9 +29,14 @@ impl Effect for OrdersEffect {
         let id = frame.acting().expect("an order goes to the acting unit");
         let entity = world.entity_of(id).expect("an acting unit lives");
         let bounds = world.resource::<MapBook>().bounds;
-        if world.entity(entity).contains::<Resetting>() {
+        let unit = world.entity(entity);
+        if unit.contains::<Resetting>() {
             return;
         }
+        let stance = world
+            .resource::<StanceBook>()
+            .of_unit(unit.get::<UnitStance>(), unit.get::<Owner>());
+        let order = self.0.held(stance, unit.get::<Waypoints>());
         let given = ProgressDues::with(world, id, entity, |world, progress| {
             UnitDues::<Route>::with(world, id, entity, |world, routes| {
                 UnitDues::<AttackMove>::with(world, id, entity, |world, goals| {
@@ -46,7 +53,7 @@ impl Effect for OrdersEffect {
                                 held: holds.reborrow(),
                                 paths: paths.reborrow(),
                             };
-                            self.0.give(parts, &bounds, now, &mut dues)
+                            order.give(parts, &bounds, now, &mut dues)
                         })
                     })
                 })
