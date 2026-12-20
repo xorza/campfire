@@ -26,10 +26,11 @@ impl PackagePath {
     /// in any case.
     fn is_portable(name: &str) -> bool {
         const REFUSED: [char; 8] = ['\\', ':', '*', '?', '"', '<', '>', '|'];
-        const RESERVED: [&str; 24] = [
-            "CON", "PRN", "AUX", "NUL", "COM0", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6",
-            "COM7", "COM8", "COM9", "LPT0", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7",
-            "LPT8", "LPT9",
+        // CPython's `ntpath._reserved_names` lists the console's two devices beside `CON`.
+        const RESERVED: [&str; 26] = [
+            "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", "COM0", "COM1", "COM2", "COM3",
+            "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "LPT0", "LPT1", "LPT2", "LPT3", "LPT4",
+            "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
         ];
         let stem = name
             .split_once('.')

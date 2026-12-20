@@ -1,5 +1,4 @@
 use std::any::TypeId;
-use std::rc::Rc;
 
 use campfire_values::EngineEnum;
 use campfire_values::NameKind;
@@ -185,7 +184,7 @@ macro_rules! script_fn {
     ($($arg:ident),*) => {
         impl<F, R, $($arg),*> CtxFn<($($arg,)*), R> for F
         where
-            F: Fn(&mut Ctx, $($arg),*) -> Checked<R> + 'static,
+            F: Fn(&mut Ctx, $($arg),*) -> Checked<R> + Copy + 'static,
             R: ScriptOutput,
             $($arg: ScriptArg,)*
         {
@@ -216,8 +215,7 @@ macro_rules! script_fn {
                 reason = "each argument takes its type parameter's name; `expect` fails the arity with none, and with no argument none reads the context"
             )]
             fn register(self, engine: &mut Engine, name: &str, roles: RoleSet) {
-                let each = Rc::new(self);
-                let int = Rc::clone(&each);
+                let (each, int) = (self, self);
                 engine.register_fn(name, move |ctx: &mut Ctx, $($arg: $arg::Raw),*| -> Checked<Dynamic> {
                     ctx.admit(roles)?;
                     let args = ArgCtx::Ctx(ctx);
@@ -243,7 +241,7 @@ macro_rules! script_fn {
 
         impl<F, R, H, $($arg),*> MethodFn<WithoutCtx, H, ($($arg,)*), R> for F
         where
-            F: Fn(H, $($arg),*) -> Checked<R> + 'static,
+            F: Fn(H, $($arg),*) -> Checked<R> + Copy + 'static,
             R: ScriptOutput,
             H: ScriptArg,
             $($arg: ScriptArg,)*
@@ -274,8 +272,7 @@ macro_rules! script_fn {
                 reason = "each argument takes its type parameter's name; `expect` fails the arity with none"
             )]
             fn register(self, engine: &mut Engine, name: &str) {
-                let each = Rc::new(self);
-                let int = Rc::clone(&each);
+                let (each, int) = (self, self);
                 engine.register_fn(
                     name,
                     move |call: NativeCallContext<'_>, handle: H::Raw, $($arg: $arg::Raw),*| -> Checked<Dynamic> {
@@ -307,7 +304,7 @@ macro_rules! script_fn {
 
         impl<F, R, H, $($arg),*> MethodFn<WithCtx, H, ($($arg,)*), R> for F
         where
-            F: Fn(&Ctx, H, $($arg),*) -> Checked<R> + 'static,
+            F: Fn(&Ctx, H, $($arg),*) -> Checked<R> + Copy + 'static,
             R: ScriptOutput,
             H: ScriptArg,
             $($arg: ScriptArg,)*
@@ -338,8 +335,7 @@ macro_rules! script_fn {
                 reason = "each argument takes its type parameter's name; `expect` fails the arity with none"
             )]
             fn register(self, engine: &mut Engine, name: &str) {
-                let each = Rc::new(self);
-                let int = Rc::clone(&each);
+                let (each, int) = (self, self);
                 engine.register_fn(
                     name,
                     move |call: NativeCallContext<'_>, handle: H::Raw, $($arg: $arg::Raw),*| -> Checked<Dynamic> {

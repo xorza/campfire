@@ -25,7 +25,7 @@ impl Callbacks for Deliverers {
     }
 
     fn register(&mut self, capability: Capability, deliver: Deliver) {
-        self.0.register(capability as usize, deliver);
+        self.0.register(capability.index(), deliver);
     }
 }
 
@@ -33,7 +33,7 @@ impl Deliverers {
     /// How a delivery of `capability` sets out, which the match's capability declared.
     pub fn of(&self, capability: Capability) -> Deliver {
         self.0
-            .get(capability as usize)
+            .get(capability.index())
             .expect("the load refuses a delivery of a capability the match does not have")
     }
 }

@@ -62,6 +62,8 @@ fn a_path_is_plain_names_joined_by_slashes_with_one_spelling() {
         "lpt9.rhai",
         "prn .rhai",
         "con/a.rhai",
+        "conin$",
+        "CONOUT$.txt",
     ] {
         assert_eq!(PackagePath::parse(text), None, "{text:?}");
     }

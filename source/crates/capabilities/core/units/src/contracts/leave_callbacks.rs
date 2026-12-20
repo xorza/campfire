@@ -35,7 +35,7 @@ impl Callbacks for LeaveCallbacks {
     }
 
     fn register(&mut self, capability: Capability, callback: LeaveCallback) {
-        self.0.register(capability as usize, callback);
+        self.0.register(capability.index(), callback);
     }
 }
 

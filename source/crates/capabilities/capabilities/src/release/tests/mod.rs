@@ -101,6 +101,18 @@ fn installed(declared: &[Capability], budgets: Option<BudgetSetup>) -> Match {
 }
 
 #[test]
+fn the_script_api_records_exactly_the_hooks_the_modules_declare() {
+    // The binder records a hook as the declarations walk reaches it, so a hook recorded through
+    // the builder alone, outside `Declarations::hook`, would show here, as would one declared and
+    // not recorded: the two lists hold the same hooks, in the same order.
+    let declared: Vec<&str> = Release::hooks().iter().map(|hook| hook.name).collect();
+    let api = Release::script_api();
+    let recorded: Vec<&str> = api.hooks().iter().map(|held| held.hook.name).collect();
+    assert!(declared.contains(&"on_unit_death"));
+    assert_eq!(recorded, declared);
+}
+
+#[test]
 fn a_match_without_scripts_installs_no_host_or_ai_and_the_core_its_actions_and_players() {
     let all = [Stats, Combat, Navigation, Projectiles, Abilities, Orders];
     let limits = ScriptLimits::new(ScriptLimitsData {

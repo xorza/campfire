@@ -25,7 +25,7 @@ impl RoleSet {
         let mut bits = 0;
         let mut at = 0;
         while at < roles.len() {
-            bits |= 1 << roles[at] as u8;
+            bits |= 1 << roles[at].index();
             at += 1;
         }
         Self(bits)
@@ -38,7 +38,7 @@ impl RoleSet {
     }
 
     pub const fn contains(self, role: ScriptRole) -> bool {
-        self.0 & (1 << role as u8) != 0
+        self.0 & (1 << role.index()) != 0
     }
 
     pub fn iter(self) -> impl Iterator<Item = ScriptRole> {

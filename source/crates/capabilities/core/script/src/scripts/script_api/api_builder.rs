@@ -217,7 +217,7 @@ impl<'a> ApiBuilder<'a> {
         f: impl Fn(&mut H, V) -> Checked<()> + 'static,
     ) -> &mut Self {
         let decl = self.owned(decl);
-        debug_assert_eq!(decl.kind, MemberKind::Field, "only a field is written");
+        assert_eq!(decl.kind, MemberKind::Field, "only a field is written");
         const {
             assert!(
                 !V::NUMBER,

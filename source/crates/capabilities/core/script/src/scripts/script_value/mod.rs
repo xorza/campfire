@@ -68,7 +68,8 @@ impl ScriptValue {
 
     /// The value as a `Num`: a `Num`, or an integer a `Num` holds.
     pub fn as_num(&self) -> Option<Num> {
-        (self.0.clone().try_cast::<Num>()).or_else(|| self.as_int().and_then(Num::from_int))
+        let num = self.0.read_lock::<Num>().map(|num| *num);
+        num.or_else(|| self.as_int().and_then(Num::from_int))
     }
 
     /// The value as a text, if it is one.

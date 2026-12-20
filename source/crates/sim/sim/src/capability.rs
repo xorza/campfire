@@ -23,6 +23,13 @@ pub enum Capability {
     Airfields,
 }
 
+impl Capability {
+    /// Its place among the capabilities, which the wire carries.
+    pub const fn index(self) -> usize {
+        self as usize
+    }
+}
+
 /// Written and read as serde's derive does a unit variant: a binary format, as the wire and the
 /// session log, by its place, and a text format, as a manifest, by its name.
 impl Serialize for Capability {
@@ -46,7 +53,7 @@ mod tests {
     #[test]
     fn all_lists_each_capability_at_its_index_and_names_it_as_a_manifest_does() {
         for (index, capability) in Capability::ALL.into_iter().enumerate() {
-            assert_eq!(capability as usize, index, "{capability:?}");
+            assert_eq!(capability.index(), index, "{capability:?}");
             let name = StrDeserializer::<ValueError>::new(capability.name());
             let named = Capability::deserialize(name);
             assert_eq!(named, Ok(capability));

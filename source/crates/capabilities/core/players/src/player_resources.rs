@@ -130,9 +130,16 @@ impl SimComponent for PlayerResources {
     type Host = Player;
 
     // A row of another width would place an amount under another resource, and totals of
-    // another width a gain under another kind.
+    // another width a gain under another kind. A payment takes only what the player holds and a
+    // gain is none or more, so no amount or total is below none.
     fn check(&self, world: &World, _: Entity) -> bool {
+        let none_below = self
+            .amounts
+            .iter()
+            .chain(&self.gained)
+            .all(|&held| held >= 0);
         self.gained.len() == self.amounts.len() * GainKind::ALL.len()
+            && none_below
             && world
                 .resource::<MatchNames>()
                 .fits_resources(self.amounts.len())
@@ -142,6 +149,18 @@ impl SimComponent for PlayerResources {
 impl Replication for PlayerResources {
     const KIND: DataKind = DataKind::Resources;
     type Sending = SentOnChange;
+}
+
+#[cfg(feature = "internals")]
+pub(crate) mod internals {
+    use crate::player_resources::PlayerResources;
+
+    impl PlayerResources {
+        /// Its amounts, then its totals, to change as a flawed snapshot holds them.
+        pub fn held_mut(&mut self) -> [&mut [i64]; 2] {
+            [&mut self.amounts, &mut self.gained]
+        }
+    }
 }
 
 #[cfg(test)]

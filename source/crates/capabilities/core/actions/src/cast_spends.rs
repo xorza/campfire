@@ -23,7 +23,7 @@ impl Callbacks for CastSpends {
     }
 
     fn register(&mut self, capability: Capability, spend: Spend) {
-        self.0.register(capability as usize, spend);
+        self.0.register(capability.index(), spend);
     }
 }
 
@@ -32,7 +32,7 @@ impl CastSpends {
     /// capability that keeps more of it.
     pub fn spend(world: &mut World, entity: Entity, slot: u8) {
         for capability in Capability::ALL {
-            if let Some(spend) = world.resource::<Self>().0.get(capability as usize) {
+            if let Some(spend) = world.resource::<Self>().0.get(capability.index()) {
                 spend(world, entity, slot);
             }
         }
