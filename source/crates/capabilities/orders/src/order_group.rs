@@ -1,7 +1,7 @@
 use bevy_ecs::entity::Entity;
 use campfire_geometry::Bounds;
 use campfire_math::{Direction, Distance, Num, Vec3};
-use campfire_navigation::{GroupBox, Party, PartyKey};
+use campfire_navigation::{GroupBox, GroupMember, Party, PartyKey};
 use campfire_players::DroppedOrders;
 use campfire_sim::StableId;
 use campfire_units::GroundPoint;
@@ -34,10 +34,33 @@ pub(crate) struct Mover {
 /// formation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum GroupOrder {
-    Walk { to: GroundPoint, walk: GroupWalk },
-    Waypoint { to: GroundPoint },
+    Walk { goal: GroupGoal, walk: GroupWalk },
+    Waypoint { goal: GroupGoal },
     Scatter { radii: u8 },
     Formation { key: FormationKey },
+}
+
+/// Where a group's walk or waypoint goes: its point, and how many of its body's radii each unit's
+/// offset at the point reaches at most, none for its whole offset (04-capabilities/navigation.md,
+/// A group's offset reaches a few of its unit's radii).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct GroupGoal {
+    pub(crate) to: GroundPoint,
+    pub(crate) offset_radii: Option<u8>,
+}
+
+impl GroupGoal {
+    /// `mover` as a member of the group, its offset's reach its radii of its body's radius.
+    fn member(self, mover: &Mover) -> GroupMember {
+        let reach = self.offset_radii.map(|radii| {
+            let reach = mover.radius * Num::int(i64::from(radii));
+            Distance::new(reach).expect("a radius is at least 0")
+        });
+        GroupMember {
+            position: mover.position,
+            reach,
+        }
+    }
 }
 
 /// How a group's walk walks: as a move, or as an attack-move, whose units' scans look on the way.
@@ -88,11 +111,11 @@ impl OrderGroup {
     ) {
         debug_assert!(!self.is_empty(), "a group's order has a unit");
         match order {
-            GroupOrder::Walk { to, walk } => {
+            GroupOrder::Walk { goal, walk } => {
                 dropped.take();
-                self.walk(to, walk, key, bounds, checked);
+                self.walk(goal, walk, key, bounds, checked);
             }
-            GroupOrder::Waypoint { to } => self.waypoint(to, bounds, checked, dropped),
+            GroupOrder::Waypoint { goal } => self.waypoint(goal, bounds, checked, dropped),
             GroupOrder::Scatter { radii } => {
                 dropped.take();
                 self.scatter(radii, checked);
@@ -104,23 +127,24 @@ impl OrderGroup {
         }
     }
 
-    /// A move or an attack-move to `to`: a lone unit walks to it; a group walks as one party, each
+    /// A move or an attack-move to `goal`: a lone unit walks to it; a group walks as one party, each
     /// unit to its goal by the group's box; a move of units that all hold one formation, each that
     /// does not fly, two or more, sends each of those to the goal by its offset at the least of
     /// their steps (04-capabilities/control.md, A formation keeps its offsets at its slowest pace).
     fn walk(
         &self,
-        GroundPoint { x, z }: GroundPoint,
+        goal: GroupGoal,
         walk: GroupWalk,
         key: PartyKey,
         bounds: Bounds,
         checked: &mut Vec<(Entity, UnitOrder)>,
     ) {
+        let GroundPoint { x, z } = goal.to;
         if let &[Mover { entity, .. }] = self.0.as_slice() {
             checked.push((entity, walk.order(x, z, None, None)));
             return;
         }
-        let goal = bounds.clamp_ground([x, z]);
+        let point = bounds.clamp_ground([x, z]);
         let group = GroupBox::of(self.0.iter().map(|mover| mover.position)).expect("a group");
         let pace = match walk {
             GroupWalk::Move => self.formation_pace(),
@@ -130,13 +154,13 @@ impl OrderGroup {
             let place = mover.formation.filter(|_| pace.is_some() && !mover.flies);
             let [x, z] = match place {
                 Some(place) => {
-                    bounds.clamp_ground([goal[0] + place.offset[0], goal[1] + place.offset[1]])
+                    bounds.clamp_ground([point[0] + place.offset[0], point[1] + place.offset[1]])
                 }
-                None => group.goal_of(mover.position, goal, bounds),
+                None => group.goal_of(goal.member(mover), point, bounds),
             };
             let party = Party {
                 key,
-                goal: bounds.ground_point(goal, mover.position),
+                goal: bounds.ground_point(point, mover.position),
             };
             checked.push((mover.entity, walk.order(x, z, Some(party), place.and(pace))));
         }
@@ -160,18 +184,20 @@ impl OrderGroup {
         (count >= 2).then(|| Distance::new(least).expect("a step is at least 0"))
     }
 
-    /// A waypoint to `to`: each unit's point keeps its offset from the group's box's center, a lone
-    /// unit's is `to` (04-capabilities/control.md, A group's waypoint keeps each unit's offset); a
-    /// unit whose path, after the tick's orders before it, holds the most points drops it.
+    /// A waypoint to `goal`: each unit's point keeps its offset from the group's box's center, a
+    /// lone unit's is the goal's (04-capabilities/control.md, A group's waypoint keeps each unit's
+    /// offset); a unit whose path, after the tick's orders before it, holds the most points drops
+    /// it.
     fn waypoint(
         &self,
-        GroundPoint { x, z }: GroundPoint,
+        goal: GroupGoal,
         bounds: Bounds,
         checked: &mut Vec<(Entity, UnitOrder)>,
         dropped: &mut DroppedOrders<OrderDropCause>,
     ) {
+        let GroundPoint { x, z } = goal.to;
         let group = GroupBox::of(self.0.iter().map(|mover| mover.position)).expect("a group");
-        let goal = bounds.clamp_ground([x, z]);
+        let point = bounds.clamp_ground([x, z]);
         let lone = self.0.len() == 1;
         for mover in &self.0 {
             if Self::path_after(checked, mover.entity, mover.path) == Some(Waypoints::MAX) {
@@ -181,7 +207,7 @@ impl OrderGroup {
             let [x, z] = if lone {
                 [x, z]
             } else {
-                group.kept_goal(mover.position, goal, bounds)
+                group.kept_goal(goal.member(mover), point, bounds)
             };
             checked.push((mover.entity, UnitOrder::Waypoint { x, z }));
             dropped.take();

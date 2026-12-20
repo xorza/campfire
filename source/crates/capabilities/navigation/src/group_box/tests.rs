@@ -16,7 +16,11 @@ fn a_group_keeps_its_shape_only_on_a_move_away_from_its_box() {
     let group = GroupBox::of(units).unwrap();
     assert_eq!(group.center(), [half(5), int(4)]);
     let bounds = Bounds::new([int(-21), int(-21)], [int(21), int(21)]).unwrap();
-    let goals = units.map(|unit| group.goal_of(unit, [int(20), int(10)], bounds));
+    let whole = units.map(|position| GroupMember {
+        position,
+        reach: None,
+    });
+    let goals = whole.map(|unit| group.goal_of(unit, [int(20), int(10)], bounds));
     assert_eq!(
         goals,
         [[half(37), int(8)], [int(21), int(12)], [half(39), int(9)]]
@@ -24,24 +28,46 @@ fn a_group_keeps_its_shape_only_on_a_move_away_from_its_box() {
     // A goal inside the box or on its edge is every unit's goal.
     for inside in [[int(3), int(5)], [int(1), int(2)], [int(4), int(4)]] {
         assert!(
-            units
+            whole
                 .iter()
                 .all(|&unit| group.goal_of(unit, inside, bounds) == inside)
         );
     }
     // Just past the edge, the shape holds again.
     let past = [int(4) + Num::from_bits(1), int(4)];
-    assert_ne!(group.goal_of(units[0], past, bounds), past);
+    assert_ne!(group.goal_of(whole[0], past, bounds), past);
     // A kept goal holds the shape wherever the goal lies: inside the box at (3, 5), each goes to
     // (1.5, 3), (4.5, 7) and (2.5, 4); outside, as a move's goal does.
     assert_eq!(
-        units.map(|unit| group.kept_goal(unit, [int(3), int(5)], bounds)),
+        whole.map(|unit| group.kept_goal(unit, [int(3), int(5)], bounds)),
         [[half(3), int(3)], [half(9), int(7)], [half(5), int(4)]]
     );
     assert_eq!(
-        units.map(|unit| group.kept_goal(unit, [int(20), int(10)], bounds)),
+        whole.map(|unit| group.kept_goal(unit, [int(20), int(10)], bounds)),
         goals
     );
+    // A reach of 1.5 m cuts the offsets of 2.5 m, (∓1.5, ∓2), to (∓0.9, ∓1.2), and keeps the
+    // offset of (−0.5, −1), √1.25 m long: (19.1, 8.8), (20.9, 11.2) and (19.5, 9), each axis
+    // rounded to the nearest 2⁻²⁴; a reach of none puts each at the goal.
+    let reached = |reach: Num| {
+        units.map(|position| {
+            let unit = GroupMember {
+                position,
+                reach: Some(Distance::new(reach).unwrap()),
+            };
+            group.goal_of(unit, [int(20), int(10)], bounds)
+        })
+    };
+    let tenths = |tenths: i64| Num::from_bits((tenths * (1 << 24) * 2 + 10) / 20);
+    assert_eq!(
+        reached(half(3)),
+        [
+            [tenths(191), tenths(88)],
+            [tenths(209), tenths(112)],
+            [half(39), int(9)]
+        ]
+    );
+    assert_eq!(reached(Num::ZERO), [[int(20), int(10)]; 3]);
     assert_eq!(GroupBox::of([]), None);
 }
 

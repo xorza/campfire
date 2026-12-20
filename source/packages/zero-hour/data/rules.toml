@@ -599,6 +599,12 @@ from = "bounding_circle"
 [scatter]
 radii = 4
 
+# A unit of a group's move or waypoint keeps of its offset at the goal at most 6 of its radii, as
+# `AIGroup::computeIndividualDestination` holds it to 6 times its bounding circle's radius
+# (04-capabilities/navigation.md, A group's offset reaches a few of its unit's radii).
+[group_offset]
+radii = 6
+
 # A computer's unit's mood, as `AIUpdateInterface::getMoodMatrixActionAdjustment` reads it: asleep
 # it neither scans nor attacks, passive it waits to be attacked, and alert or aggressive it moves
 # by attack-moves; the wider scans of the last two are lost (campaign.md, A unit's mood is a

@@ -120,9 +120,11 @@ fn a_maps_scripts_make_merge_move_and_delete_their_teams_units() {
     // Make creates Lead, Enemy's dozer of Convoy, at Road_1, but no second Tank while Tank lives,
     // nor a unit of a type the package has none of; then Raiders, Tank's team, merges into Convoy.
     // A frame on, Go moves Convoy to Road_2, as one group, then sets Tank on the road from its
-    // waypoint nearest it, Road_1, 5 m off: Tank walks to Road_1, and Lead, at Road_1, keeps its
-    // offset from the pair's middle at (0, −12.5), so walks to 2.5 m short of Road_2
-    // (04-capabilities/navigation.md, Formation only away from the group). Two frames on, Halt
+    // waypoint nearest it, Road_1, 5 m off: Tank walks to Road_1, and Lead, at Road_1, of no body,
+    // keeps none of its offset from the pair's middle, as the rules package's `[group_offset]`
+    // holds it to 6 of its radii, so walks to Road_2 itself (04-capabilities/navigation.md,
+    // Formation only away from the group; 04-capabilities/navigation.md, A group's offset reaches a
+    // few of its unit's radii). Two frames on, Halt
     // stops Convoy, which stands from the next frame on; two frames later Gone deletes Convoy, Tank
     // and Lead, and Dead then sees Lead, made by a script, destroyed.
     let mut tree = PackageTree::of(TestMode::Skirmish);
@@ -189,10 +191,7 @@ fn a_maps_scripts_make_merge_move_and_delete_their_teams_units() {
             .map(|at| [at.x, at.z])
     };
     assert_eq!(goal(world, tank), Some([Num::ZERO, Num::int(-15)]));
-    assert_eq!(
-        goal(world, lead),
-        Some([Num::ZERO, Num::int(12) + Num::HALF])
-    );
+    assert_eq!(goal(world, lead), Some([Num::ZERO, Num::int(15)]));
     assert_eq!(
         field(world, "map_counters"),
         StateValue::IntList(vec![-1, 1, 0, 0])

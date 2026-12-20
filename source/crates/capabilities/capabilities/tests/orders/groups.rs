@@ -388,33 +388,56 @@ fn a_path_holds_64_points_past_its_move() {
 
 #[test]
 fn a_groups_waypoint_keeps_each_units_offset_inside_its_box_too() {
-    // Heroes at (0, 0) and (2, 0), the box's center (1, 0): a waypoint to (10, 0) starts each one's
-    // move to (9, 0) and (11, 0), and one to (1, 0), inside the box, appends (0, 0) and (2, 0),
-    // where a move would send both to (1, 0) (04-capabilities/control.md, A group's waypoint keeps
-    // each unit's offset).
-    let mut game = orders_match();
-    let hero = armed(&mut game, fighter_stats(), Some(meter()));
-    let units = [(0, 0, 0), (2, 0, 0)].map(|at| {
-        Spawn::of(hero, at)
-            .team(Team::new(0))
-            .owner(PlayerSlot::new(0))
-            .place(&mut game)
-    });
-    let waypoints = [
-        OrdersDirective::Waypoint { to: ground(10, 0) },
-        OrdersDirective::Waypoint { to: ground(1, 0) },
-    ];
-    game.step_with(&[(PlayerSlot::new(0), &orders_of(&units, &waypoints))]);
+    // Heroes of bodies 1/8 m round at (0, 0) and (2, 0), the box's center (1, 0): a waypoint to
+    // (10, 0) starts each one's move to (9, 0) and (11, 0), and one to (1, 0), inside the box,
+    // appends (0, 0) and (2, 0), where a move would send both to (1, 0) (04-capabilities/control.md,
+    // A group's waypoint keeps each unit's offset). With a `[group_offset]` of 6 radii, each
+    // offset of 1 m reaches 0.75 m: the waypoint and a move to (10, 0) alike send them to
+    // (9.25, 0) and (10.75, 0) (04-capabilities/navigation.md, A group's offset reaches a few of
+    // its unit's radii).
+    let order = |radii: Option<u8>, directives: &[OrdersDirective]| {
+        let mut game = orders_match();
+        if let Some(radii) = radii {
+            Orders::load_group_offset(&mut game, radii);
+        }
+        let hero = armed(&mut game, fighter_stats(), Some(meter()));
+        let body = BodyShape::circle(Num::ONE / 8).unwrap();
+        Units::give_type(&mut game, hero, BodyForm::new(body, Layer::FIRST));
+        let units = [(0, 0, 0), (2, 0, 0)].map(|at| {
+            Spawn::of(hero, at)
+                .team(Team::new(0))
+                .owner(PlayerSlot::new(0))
+                .place(&mut game)
+        });
+        game.step_with(&[(PlayerSlot::new(0), &orders_of(&units, directives))]);
+        let goals = units.map(|unit| game.part::<Destination>(unit).get());
+        let paths = units.map(|unit| game.part::<Waypoints>(unit).path().map(<[Vec3]>::to_vec));
+        (goals, paths)
+    };
+    let waypoint = OrdersDirective::Waypoint { to: ground(10, 0) };
+    let (goals, paths) = order(
+        None,
+        &[waypoint, OrdersDirective::Waypoint { to: ground(1, 0) }],
+    );
     assert_eq!(
-        units.map(|unit| game.part::<Destination>(unit).get()),
+        goals,
         [Some(Vec3::from((9, 0, 0))), Some(Vec3::from((11, 0, 0)))]
     );
     assert_eq!(
-        units.map(|unit| game.part::<Waypoints>(unit).path().map(<[Vec3]>::to_vec)),
+        paths,
         [
             Some(vec![Vec3::from((0, 0, 0))]),
             Some(vec![Vec3::from((2, 0, 0))])
         ]
+    );
+    let quarters = |quarters: i64| Some(Vec3::new(Num::ONE / 4 * quarters, Num::ZERO, Num::ZERO));
+    let cut = [quarters(37), quarters(43)];
+    assert_eq!(order(Some(6), &[waypoint]).0, cut);
+    let move_to = OrdersDirective::Move { to: ground(10, 0) };
+    assert_eq!(order(Some(6), &[move_to]).0, cut);
+    assert_eq!(
+        order(None, &[move_to]).0,
+        [Some(Vec3::from((9, 0, 0))), Some(Vec3::from((11, 0, 0)))]
     );
 }
 

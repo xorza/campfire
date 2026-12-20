@@ -44,6 +44,7 @@
 
 - **One command, one route.** A move of many units is one group, and the group plans one long route for each layer, for its widest walker, which each unit joins at the last waypoint its own straight line reaches; a group costs one search a layer, about a tenth of its units one by one. A route that stops short of the group's goal serves only a unit of the walker it was searched for that has that goal: a narrower one, or one of its own goal, plans its own, from the tick's route budget, as one that sees no waypoint does.
 - **Formation only away from the group.** Each unit keeps its offset from the group's center when the goal lies outside their box, and goes to the goal itself when it lies inside, as StarCraft II keeps a selection's formation only for a move away from it; a spawn group's wave shares its route alike.
+- **A group's offset reaches a few of its unit's radii.** A unit of a group's move or waypoint keeps of its offset at the goal, along its way, at most the mode's `[group_offset]` whole number of its body's radii, so units ordered from across the map gather at the goal, as `AIGroup::computeIndividualDestination` holds the offset to 6 of its unit's bounding radii; a mode of no `[group_offset]` keeps the whole offset. Refused: a group whose units stand apart walked to the goal itself, which the original does not tell from one that stands together; a bound of the group's own, whose units' spacing would not follow their sizes.
 
 ## Crowds
 

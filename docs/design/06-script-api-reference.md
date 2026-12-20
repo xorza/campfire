@@ -512,6 +512,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `wander` | orders | since 1.0 |
 | `stances` | orders | since 1.0 |
 | `scatter` | orders | since 1.0 |
+| `group_offset` | orders | since 1.0 |
 | `beacons` | orders | since 1.0 |
 | `name` | core | since 1.0 |
 | `choices` | core | since 1.0 |

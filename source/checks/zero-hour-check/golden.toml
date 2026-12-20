@@ -4,7 +4,7 @@ drive_ticks = 1600
 
 [fingerprints]
 game = "7e6262859db6c0cb125af9a095c49a9ff19d204f0ba7a963fa8a80089f1e76c9"
-rules = "971c398eed0c6a409f8ed63679891a293ca7f81802b537afc2d474eec0a55859"
+rules = "b9a59ed47be616569cb4f798fc7cbe8a2a6d8291a845dd5d010697bfc87f01ac"
 
 [map]
 heights = [270, 340]
@@ -402,12 +402,12 @@ built = [1, 2, 1, 1, 1, 1, 2, 1, 2, 1]
 farthest_m = 641
 
 [base]
-ended = 12620
-standing = [44, 0]
-ranks = [4, 3]
-perks = [5, 4]
-think_ops = 19511
-stalls = 538
+ended = 12024
+standing = [14, 0]
+ranks = [4, 4]
+perks = [5, 5]
+think_ops = 19420
+stalls = 601
 
 [base.result]
 Won = 0
@@ -464,13 +464,13 @@ perk_refused = 18
 
 [[base.drops]]
 unread = 0
-untaken = 40
+untaken = 31
 
 [base.drops.unsent]
 no_avatar = 0
 no_unit = 0
 no_slot = 0
-no_target = 7
+no_target = 8
 no_place = 0
 no_stack = 0
 
@@ -510,20 +510,20 @@ barred = 0
 no_unit = 0
 not_learnable = 0
 no_perk = 0
-perk_refused = 40
+perk_refused = 31
 
 [base.sight]
-seen = [1886, 1013]
+seen = [1828, 964]
 explored = [0, 0]
 words = 91
 
 [attack]
-ended = 13526
-standing = [6, 0]
+ended = 13803
+standing = [11, 0]
 ranks = [1, 1]
 perks = [2, 2]
 think_ops = 9709
-stalls = 117
+stalls = 120
 
 [attack.result]
 Won = 0
@@ -629,22 +629,22 @@ no_perk = 0
 perk_refused = 6
 
 [attack.sight]
-seen = [1367, 106]
+seen = [1412, 105]
 explored = [0, 0]
 words = 91
 
 [alliance]
 seen = [[2, 2], [2, 2]]
 ally_hits = 0
-enemy_hits = 2949
-ended = 11149
+enemy_hits = 3121
+ended = 11153
 
 [alliance.result]
 Won = 0
 
 [[alliance.scores]]
-counts = [47, 0, 1, 9, 0, 1, 5400]
-score = 11200
+counts = [48, 0, 1, 9, 0, 1, 5700]
+score = 11600
 
 [[alliance.scores]]
 counts = [45, 0, 1, 10, 0, 1, 18600]
@@ -660,7 +660,7 @@ score = 0
 
 [skirmish_ai_bases]
 think_ops = 141961
-rebuild_ms = 60033
+rebuild_ms = 100100
 
 [[skirmish_ai_bases.first_waves]]
 ms = 131033
@@ -674,30 +674,29 @@ ms = 185066
 americaairfield = 1
 americabarracks = 2
 americacommandcenter = 1
+americainfantrymissiledefender = 3
 americajetraptor = 2
 americapatriotbattery = 4
 americapowerplant = 6
 americasupplycenter = 1
-americatankcrusader = 5
+americatankcrusader = 6
 americatankpaladin = 3
 americavehiclechinook = 10
 americavehiclecomanche = 4
 americavehicledozer = 4
-americavehiclehumvee = 4
+americavehiclehumvee = 6
 americawarfactory = 3
 
 [[skirmish_ai_bases.held]]
 chinaairfield = 1
 chinabarracks = 1
 chinacommandcenter = 1
-chinainfantryredguard = 2
-chinainfantrytankhunter = 5
+chinainfantryredguard = 1
 chinajetmig = 2
 chinapowerplant = 1
 chinasupplycenter = 1
-chinatankbattlemaster = 1
 chinavehicledozer = 3
-chinavehiclesupplytruck = 10
+chinavehiclesupplytruck = 9
 chinawarfactory = 1
 
 [[skirmish_ai_bases.held]]
@@ -864,16 +863,14 @@ perk_refused = 6
 glaarmsdealer = 1
 glabarracks = 1
 glacommandcenter = 1
-glainfantryrebel = 4
 glainfantrystingersoldier = 3
-glainfantryworker = 8
+glainfantryworker = 13
 glastingersite = 1
 glasupplystash = 1
-glatankscorpion = 2
 
 [tunnel_guard]
 inside = 10
-first_out_ms = 16100
+first_out_ms = 20100
 least = 0
 back = 10
 
@@ -974,23 +971,23 @@ ms = 104433
 
 [[missions.usa01]]
 step = "depot"
-ms = 369100
+ms = 373100
 
 [[missions.usa01]]
 step = "boarded"
-ms = 470100
+ms = 476733
 
 [[missions.usa01]]
 step = "arrived"
-ms = 498566
+ms = 506266
 
 [[missions.usa01]]
 step = "facility"
-ms = 695100
+ms = 1026800
 
 [[missions.usa01]]
 step = "won"
-ms = 717800
+ms = 1049400
 
 [[missions.usa02]]
 step = "given"
@@ -1010,11 +1007,11 @@ ms = 592766
 
 [[missions.usa02]]
 step = "attackers"
-ms = 1047433
+ms = 1053433
 
 [[missions.usa02]]
 step = "won"
-ms = 1047466
+ms = 1057933
 
 [[missions.usa03]]
 step = "given"
@@ -1022,31 +1019,31 @@ ms = 65933
 
 [[missions.usa03]]
 step = "camp"
-ms = 140266
+ms = 136433
 
 [[missions.usa03]]
 step = "freed"
-ms = 165833
+ms = 162466
 
 [[missions.usa03]]
 step = "border"
-ms = 180366
+ms = 177000
 
 [[missions.usa03]]
 step = "second camp"
-ms = 395633
+ms = 376833
 
 [[missions.usa03]]
 step = "crewed"
-ms = 415633
+ms = 396833
 
 [[missions.usa03]]
 step = "stinger"
-ms = 453633
+ms = 434833
 
 [[missions.usa03]]
 step = "won"
-ms = 510966
+ms = 493833
 
 [work.skirmish]
 pairs = 118201
@@ -1961,84 +1958,84 @@ searches = 83
 cells = 0
 
 [work.base]
-pairs = 526576
+pairs = 553760
 mode_tick_most = 10319
 
 [work.base.scripts]
 action = 0
 modifier = 0
-mode = 6499643
+mode = 6194056
 ai = 0
-bot = 1317927
+bot = 1282825
 
 [work.base.routes]
-work = 69071665
-searches = 52797
-cells = 4651316
+work = 70532162
+searches = 58500
+cells = 5980272
 
 [work.attack]
-pairs = 338097
+pairs = 345575
 mode_tick_most = 7394
 
 [work.attack.scripts]
 action = 0
 modifier = 0
-mode = 6956278
+mode = 7098698
 ai = 0
-bot = 362026
+bot = 368758
 
 [work.attack.routes]
-work = 17100508
-searches = 7833
-cells = 763029
+work = 16291985
+searches = 7938
+cells = 773574
 
 [work.alliance]
-pairs = 529347
+pairs = 566008
 mode_tick_most = 2790
 
 [work.alliance.scripts]
 action = 0
 modifier = 0
-mode = 11489
+mode = 11566
 ai = 0
-bot = 509300
+bot = 513801
 
 [work.alliance.routes]
-work = 17166516
-searches = 9166
-cells = 567297
+work = 19741866
+searches = 8988
+cells = 870279
 
 [work.skirmish-ai]
-pairs = 142511
+pairs = 138195
 mode_tick_most = 2361
 
 [work.skirmish-ai.scripts]
 action = 0
 modifier = 0
-mode = 15477
+mode = 17538
 ai = 0
-bot = 62968849
+bot = 70379909
 
 [work.skirmish-ai.routes]
-work = 491181675
-searches = 111226
-cells = 9410463
+work = 564984231
+searches = 124856
+cells = 9726853
 
 [work.tunnel-guard]
-pairs = 231764
+pairs = 211322
 mode_tick_most = 2361
 
 [work.tunnel-guard.scripts]
 action = 0
 modifier = 0
-mode = 19006
+mode = 18636
 ai = 0
-bot = 78642264
+bot = 77882994
 
 [work.tunnel-guard.routes]
-work = 107385767
-searches = 43500
-cells = 4206536
+work = 118198552
+searches = 49182
+cells = 4305234
 
 [work.wall]
 pairs = 56541
@@ -2089,7 +2086,7 @@ searches = 32
 cells = 263
 
 [work.sides]
-pairs = 322592
+pairs = 342166
 mode_tick_most = 289366
 
 [work.sides.scripts]
@@ -2100,57 +2097,57 @@ ai = 0
 bot = 0
 
 [work.sides.routes]
-work = 6505222
-searches = 11800
-cells = 1189637
+work = 7166873
+searches = 17716
+cells = 802757
 
 [work.usa01]
-pairs = 1649816
+pairs = 2162978
 mode_tick_most = 293233
 
 [work.usa01.scripts]
 action = 0
 modifier = 0
-mode = 1508949987
+mode = 2065300250
 ai = 0
 bot = 0
 
 [work.usa01.routes]
-work = 33737693
-searches = 52060
-cells = 16443810
+work = 31106848
+searches = 66633
+cells = 10482062
 
 [work.usa02]
-pairs = 1729369
+pairs = 1892439
 mode_tick_most = 146291
 
 [work.usa02.scripts]
 action = 0
 modifier = 0
-mode = 1335274462
+mode = 1337498603
 ai = 0
 bot = 0
 
 [work.usa02.routes]
-work = 56847717
-searches = 55643
-cells = 8927644
+work = 47491614
+searches = 57658
+cells = 6864021
 
 [work.usa03]
-pairs = 736065
+pairs = 706939
 mode_tick_most = 240454
 
 [work.usa03.scripts]
 action = 0
 modifier = 0
-mode = 1366881878
+mode = 1326651181
 ai = 0
 bot = 0
 
 [work.usa03.routes]
-work = 20827729
-searches = 14120
-cells = 2782673
+work = 23447120
+searches = 16524
+cells = 3979713
 
 [work.drive]
 pairs = 27

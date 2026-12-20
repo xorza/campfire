@@ -18,6 +18,7 @@ use crate::pins::{HZ, MissionSteps};
 
 const BURTON: &str = "americainfantrycolonelburton";
 const FACTORY: &str = "americawarfactory";
+const BARRACKS: &str = "americabarracks";
 
 /// The fighters the map gives the person with Burton, who clear the first camp with him.
 const SQUAD: [&str; 3] = [
@@ -69,8 +70,9 @@ const ROUTE: [([i32; 2], [i32; 2]); 7] = [
 ];
 
 /// The play on the USA's third mission, at its easy level, ordered as its player would: once the
-/// intro gives it the input, the factory trains crusaders while Burton's squad clears the first
-/// camp and his charges destroy its buildings, which frees its prisoners and opens the border;
+/// intro gives it the input, the factory trains crusaders and the barracks missile defenders, which
+/// the army's infantry needs against the tunnels that fire on it, while Burton's squad clears the
+/// first camp and his charges destroy its buildings, which frees its prisoners and opens the border;
 /// then the army clears the detectors on Burton's way while he walks it hidden, its infantry crews
 /// the second camp's vehicles, which storm the stinger site at the mountain's foot, and Burton
 /// walks up the mountain, where the scripts give the person the victory (campaign.md, A mission
@@ -98,8 +100,10 @@ impl Usa03Play {
     /// short ends there.
     const WALK_AGAIN: u64 = HZ * 15;
 
-    /// The crusaders the factory trains, queued an order a tick.
+    /// The crusaders the factory trains and the missile defenders the barracks trains, each
+    /// queued an order a tick.
     const CRUSADERS: usize = 10;
+    const DEFENDERS: usize = 5;
 
     /// The radius round each point of the route the army clears, and how near Burton comes to
     /// his.
@@ -161,6 +165,15 @@ impl Usa03Play {
         };
         for _ in 0..Self::CRUSADERS {
             play.order_as(self.tools.person, &[Order::one(factory, train)]);
+            play.step();
+        }
+        let barracks = play.first_owned(BARRACKS, self.tools.person)?;
+        let defender = OrdersDirective::Slot {
+            slot: match_play::slot(packages, BARRACKS, "train_americainfantrymissiledefender")?,
+            target: ActionTarget::None,
+        };
+        for _ in 0..Self::DEFENDERS {
+            play.order_as(self.tools.person, &[Order::one(barracks, defender)]);
             play.step();
         }
         let camp = Assault {

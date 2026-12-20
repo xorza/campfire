@@ -40,6 +40,7 @@ mod beacons;
 mod destinations;
 mod error;
 mod formation;
+mod group_offset_book;
 mod guard;
 mod guard_book;
 mod guarding;
@@ -47,6 +48,7 @@ mod hunt;
 mod hunt_book;
 mod hunting;
 mod mode_beacon_data;
+mod mode_group_offset_data;
 mod mode_guard_data;
 mod mode_hunt_data;
 mod mode_priority_data;
@@ -101,6 +103,7 @@ pub use crate::error::{
     AcquireError, AiError, GuardError, InvertedRange, OrdersRefusal, RetaliationError, WanderError,
 };
 pub use crate::formation::{Formation, FormationKey, FormationPlace};
+pub use crate::group_offset_book::GroupOffsetBook;
 pub use crate::guard::{Guard, GuardPhase, GuardPost, GuardSpan, GuardSweep, GuardTargets};
 pub use crate::guard_book::GuardBook;
 pub use crate::guarding::Guarding;
@@ -108,6 +111,7 @@ pub use crate::hunt::{Hunt, Seeking};
 pub use crate::hunt_book::HuntBook;
 pub use crate::hunting::Hunting;
 pub use crate::mode_beacon_data::{ModeBeaconData, ModeBeaconPatch};
+pub use crate::mode_group_offset_data::{ModeGroupOffsetData, ModeGroupOffsetPatch};
 pub use crate::mode_guard_data::{ModeGuardData, ModeGuardPatch};
 pub use crate::mode_hunt_data::{ModeHuntData, ModeHuntPatch};
 pub use crate::mode_priority_data::{ModePriorityData, ModePriorityPatch};
@@ -235,6 +239,8 @@ impl Module for Orders {
         d.component::<UnitStance>();
         d.section::<ModeScatterData>();
         d.book::<ScatterBook>(ScatterBook::build);
+        d.section::<ModeGroupOffsetData>();
+        d.book::<GroupOffsetBook>(GroupOffsetBook::build);
         d.section::<ModeBeaconData>();
         d.book::<BeaconBook>(BeaconBook::build);
         d.engine_tags(&[Beacons::TAG]);
@@ -381,6 +387,7 @@ pub mod internals {
     use crate::ai_data::AiData;
     use crate::beacon_book::{BeaconBook, BeaconRule};
     use crate::error::AiError;
+    use crate::group_offset_book::GroupOffsetBook;
     use crate::guard_book::{GuardBook, GuardRule};
     use crate::hunt_book::HuntBook;
     use crate::mode_stances_data::ModeStancesData;
@@ -535,6 +542,11 @@ pub mod internals {
         /// Gives the match the mode's `[wander]`, of `ranges`.
         pub fn load_wander(world: &mut World, ranges: WanderData) {
             WanderBook::amend(world, |_, book| book.0 = Some(ranges));
+        }
+
+        /// Gives the match the mode's `[group_offset]`, of `radii`.
+        pub fn load_group_offset(world: &mut World, radii: u8) {
+            GroupOffsetBook::amend(world, |_, book| book.0 = Some(radii));
         }
 
         /// Gives the match the mode's `[scatter]`, of `radii`.

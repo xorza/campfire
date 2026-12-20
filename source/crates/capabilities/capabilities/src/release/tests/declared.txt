@@ -246,6 +246,7 @@ book orders ById<UnitType, WanderData>
 book orders WanderBook
 book orders StanceBook
 book orders ScatterBook
+book orders GroupOffsetBook
 book orders BeaconBook
 book orders ById<UnitType, Ai>
 observer Scripts::refill_view

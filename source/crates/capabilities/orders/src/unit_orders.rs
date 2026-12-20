@@ -27,11 +27,12 @@ use crate::attack_move::AttackMove;
 use crate::beacon_book::BeaconBook;
 use crate::beacons::{BeaconQueue, Beacons};
 use crate::formation::{Formation, FormationKey};
+use crate::group_offset_book::GroupOffsetBook;
 use crate::guard::GuardSpan;
 use crate::guard_book::GuardBook;
 use crate::hunt_book::HuntBook;
 use crate::order_drop_cause::OrderDropCause;
-use crate::order_group::{GroupOrder, GroupWalk, Mover, OrderGroup};
+use crate::order_group::{GroupGoal, GroupOrder, GroupWalk, Mover, OrderGroup};
 use crate::orders_directive::OrdersDirective;
 use crate::resetting::Resetting;
 use crate::scatter_book::ScatterBook;
@@ -103,10 +104,10 @@ impl UnitOrders {
     /// barred from is dropped (04-capabilities/actions.md, A player may be barred from an action).
     /// Each drop goes in `dropped`, with its cause.
     pub(super) fn check_player_orders<S: TeamSight>(
-        (tick, (map, regions), scatter, (guard, hunt, wander), beacon): (
+        (tick, (map, regions), (scatter, offset), (guard, hunt, wander), beacon): (
             Res<'_, SimTick>,
             (Res<'_, MapBook>, Res<'_, RegionBook>),
-            Res<'_, ScatterBook>,
+            (Res<'_, ScatterBook>, Res<'_, GroupOffsetBook>),
             (Res<'_, GuardBook>, Res<'_, HuntBook>, Res<'_, WanderBook>),
             Res<'_, BeaconBook>,
         ),
@@ -179,16 +180,20 @@ impl UnitOrders {
                 player_slot: order.player_slot,
                 number: order.number,
             };
+            let goal = |to| GroupGoal {
+                to,
+                offset_radii: offset.0,
+            };
             let grouped = match order.directive {
                 OrdersDirective::Move { to } => Some(GroupOrder::Walk {
-                    to,
+                    goal: goal(to),
                     walk: GroupWalk::Move,
                 }),
                 OrdersDirective::AttackMove { to } => Some(GroupOrder::Walk {
-                    to,
+                    goal: goal(to),
                     walk: GroupWalk::AttackMove,
                 }),
-                OrdersDirective::Waypoint { to } => Some(GroupOrder::Waypoint { to }),
+                OrdersDirective::Waypoint { to } => Some(GroupOrder::Waypoint { goal: goal(to) }),
                 OrdersDirective::Scatter => {
                     let Some(radii) = scatter.0 else {
                         dropped.refuse(None, OrderDropCause::NoRule);
@@ -230,7 +235,11 @@ impl UnitOrders {
                     let aims = aimers.contains(entity);
                     match grouped {
                         GroupOrder::Walk {
-                            to: GroundPoint { x, z },
+                            goal:
+                                GroupGoal {
+                                    to: GroundPoint { x, z },
+                                    ..
+                                },
                             walk: GroupWalk::Move,
                         } if aims || !walks && drivers.contains(entity) => {
                             checked.0.push((entity, UnitOrder::Aim { x, z }));
