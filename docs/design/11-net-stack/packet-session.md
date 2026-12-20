@@ -23,6 +23,16 @@ packet stream under the transport's messages. The sealed handshake is in [UDP](u
   so a drop before the accept, in the kernel, in a queue or in the transport's receive budget, is
   always safe: the sender sends again. Refused: ACKs at reception, as QUIC sends them, which turn
   each later drop into a lost reliable message. Source: WebTransport issue #23.
+- **An ACK names no number past a payload its frame holds.** The IO thread accepts a Ping or an
+  ACK-only as it opens it and the frame its payloads later, so an ACK names only the accepted
+  numbers below the oldest payload the frame holds, the largest of them with no delay, and no
+  ACK-only goes while it would name nothing new: a sender reads a number missing below the
+  largest as lost (RFC 9002 §6.1). A local server held to 35 ticks a second at four times its
+  rate lost 16 of its client's packets a second to the client's own probes, resent some 1,300
+  messages a second and held 40 of the client's 60 frames
+  ([A server behind its pace](../../research/slow-server.md)).
+  Refused: a Ping held for the frame, which takes no payload; a reordering window that grows
+  with each spurious loss, as RACK's (RFC 8985 §6.2), which loses each time before it learns.
 - **Every link runs the packet session, and the IO decides whether it is sealed.** A socket takes
   only the handshake's seal; the emulated network takes either; a later IO that encrypts itself, as
   WebTransport or Steam's relay, takes a plain one. Refused: always sealed, which gives every
