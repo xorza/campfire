@@ -165,8 +165,9 @@ impl StatsApi {
     }
 
     /// Queues modifier `id` of the call's package for `player`, one of the session's; an error
-    /// when `id` reads a param it does not declare.
+    /// when `id` reads a param it does not declare, or one a call gives.
     fn add_player_modifier(ctx: &Ctx, player: PlayerSlot, id: ModifierId) -> Checked<()> {
+        StatsColumn::given(ctx.view(), id, [])?;
         StatsColumn::check_way(
             ctx.view(),
             StatsCall::of(&ctx.frame()),

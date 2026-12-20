@@ -7,6 +7,7 @@ use campfire_sim::{MatchRate, StableId};
 use campfire_values::{ActionId, Allegiance, ModifierId, Rank};
 
 use crate::applier::Applier;
+use crate::given_params::GivenParams;
 use crate::instance::{StackEnd, StatShare};
 use crate::interval::Interval;
 use crate::lifetime::Lifetime;
@@ -37,13 +38,15 @@ pub(crate) struct ApplyAt<'a> {
 }
 
 /// A modifier an applier adds to a unit: its id, who applies it, the applier's source as its
-/// params read it, none when it is gone or there is none, and the duration a call names.
+/// params read it, none when it is gone or there is none, the duration a call names and the
+/// params it gives.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Adding<'a> {
     pub(crate) id: ModifierId,
     pub(crate) applier: Applier,
     pub(crate) source: Option<&'a ParamSource<'a>>,
     pub(crate) duration: Option<Ticks>,
+    pub(crate) given: GivenParams,
 }
 
 /// An instance as an application makes it, with the end of its stack, its stat shares and its

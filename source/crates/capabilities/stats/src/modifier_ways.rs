@@ -12,15 +12,19 @@ use campfire_values::{Named, PackageIndex, Param, UnknownName};
 
 use crate::error::EdgeError;
 use crate::error::{AppliedError, Way};
-use crate::modifier_appliers::{ModifierAppliers, Pass};
+use crate::modifier_appliers::{AppliedBy, ModifierAppliers, Pass};
 use crate::modifier_data::ModifierData;
 use crate::modifiers_data::ModifiersData;
 use crate::stat_graph::StatGraph;
 
 /// The ways each package's modifiers are applied, package by package: those `ModifierAppliers`
-/// gives, each passed on until nothing changes.
+/// gives, each passed on until nothing changes; and the modifiers data applies, package by
+/// package, which no call gives params.
 #[derive(Debug, Default)]
-pub struct ModifierWays(Vec<BTreeMap<String, BTreeSet<Way>>>);
+pub struct ModifierWays {
+    ways: Vec<BTreeMap<String, BTreeSet<Way>>>,
+    by_data: Vec<BTreeSet<String>>,
+}
 
 impl Fact for ModifierWays {}
 
@@ -38,11 +42,24 @@ impl ModifierWays {
     /// The ways of every package's modifiers, of what applies them.
     pub(crate) fn build(cx: &BookCx<'_>) -> Result<Self, BookError> {
         let appliers = cx.fact::<ModifierAppliers>()?;
-        let mut ways = Self(cx.packages().map(|_| BTreeMap::new()).collect());
+        let mut ways = Self {
+            ways: cx.packages().map(|_| BTreeMap::new()).collect(),
+            by_data: cx.packages().map(|_| BTreeSet::new()).collect(),
+        };
         for applied in &appliers.applied {
-            let package = &mut ways.0[usize::from(applied.package)];
+            let package = &mut ways.ways[usize::from(applied.package)];
             let held = package.entry(applied.modifier.clone()).or_default();
             held.insert(applied.way.clone());
+            if applied.by == AppliedBy::Data {
+                ways.by_data[usize::from(applied.package)].insert(applied.modifier.clone());
+            }
+        }
+        for pass in appliers
+            .passes
+            .iter()
+            .filter(|pass| pass.by == AppliedBy::Data)
+        {
+            ways.by_data[usize::from(pass.package)].insert(pass.to.clone());
         }
         ways.pass_on(&appliers.passes);
         Ok(ways)
@@ -50,7 +67,10 @@ impl ModifierWays {
 
     /// The ways of modifier `id` of the package at `package`; none for one nothing applies.
     pub(crate) fn of(&self, package: PackageIndex, id: &str) -> impl Iterator<Item = &Way> {
-        self.0[usize::from(package)].get(id).into_iter().flatten()
+        self.ways[usize::from(package)]
+            .get(id)
+            .into_iter()
+            .flatten()
     }
 
     /// The actions of `actions`, the package's at `package`, that apply its modifier `id`, each
@@ -138,7 +158,12 @@ impl ModifierWays {
                 let scripted = scripted.iter().filter_map(|name| DeclaredName::new(name));
                 let reads: BTreeSet<DeclaredName> =
                     modifier.param_refs().cloned().chain(scripted).collect();
-                for param in &reads {
+                if !modifier.given.is_empty()
+                    && ways.by_data[usize::from(package)].contains(id.as_str())
+                {
+                    return Err(fail(AppliedError::GivenByData));
+                }
+                for param in reads.difference(&modifier.given) {
                     let number = modifier.param_refs().any(|read| read == param);
                     // A param nothing declares is unknown, not a way's to give: where the
                     // modifier's numbers read it, here; where its script does, as the script's
@@ -211,9 +236,11 @@ impl ModifierWays {
             let actions = actions.map_or(&no_actions, |actions| &actions.0);
             for (id, modifier) in &modifiers.0 {
                 for (changed, change) in &modifier.stats {
-                    let given = change.value.param();
-                    let Some(name) = given.filter(|name| !modifier.params.contains_key(*name))
-                    else {
+                    let read = change.value.param();
+                    let applier = |name: &&DeclaredName| {
+                        !modifier.params.contains_key(*name) && !modifier.given.contains(*name)
+                    };
+                    let Some(name) = read.filter(applier) else {
                         continue;
                     };
                     for (action, data) in ways.actions_of(package, id.as_str(), actions) {
@@ -252,7 +279,7 @@ impl ModifierWays {
         loop {
             let mut added = false;
             for pass in passes {
-                let package = &mut self.0[usize::from(pass.package)];
+                let package = &mut self.ways[usize::from(pass.package)];
                 given.clear();
                 given.extend(
                     package

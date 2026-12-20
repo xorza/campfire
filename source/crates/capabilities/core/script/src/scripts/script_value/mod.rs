@@ -66,6 +66,11 @@ impl ScriptValue {
         self.0.as_int().ok()
     }
 
+    /// The value as a `Num`: a `Num`, or an integer a `Num` holds.
+    pub fn as_num(&self) -> Option<Num> {
+        (self.0.clone().try_cast::<Num>()).or_else(|| self.as_int().and_then(Num::from_int))
+    }
+
     /// The value as a text, if it is one.
     pub fn into_text(self) -> Option<ScriptText> {
         self.0

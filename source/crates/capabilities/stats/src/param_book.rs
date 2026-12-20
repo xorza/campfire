@@ -72,8 +72,8 @@ impl ParamBook {
     }
 
     /// The param at `place` a modifier's number reads: `modifier`'s own, or that of `action`,
-    /// which applied it, at `rank`, of `source`, as its way checked it holds. A scaling table's
-    /// is live, read again as its source changes.
+    /// which applied it, at `rank`, of `source`, as its way checked it holds; never one its call
+    /// gives, which its call holds. A scaling table's is live, read again as its source changes.
     pub(crate) fn modifier_param(
         &self,
         modifier: ModifierId,
@@ -85,6 +85,7 @@ impl ParamBook {
         const CHECKED: &str = "its way checked the param";
         let (origin, at) = match place {
             ParamPlace::Own(at) => (ParamOrigin::Modifier(modifier), usize::from(at)),
+            ParamPlace::Given(_) => unreachable!("a param its call gives is the call's"),
             ParamPlace::Applier(param) => {
                 let action = action.expect(CHECKED);
                 let at = self.0.appliers.get(action, param);

@@ -28,6 +28,7 @@ use campfire_values::{ActionId, ModifierId, Rank, UnitType};
 
 use crate::action_params::ActionParams;
 use crate::action_passives::ActionPassives;
+use crate::given_params::GivenParams;
 use crate::modifier_adds::HeldModifierAdds;
 use crate::modifier_carriers::ModifierCarriers;
 use crate::modifier_cues::{ModifierCues, ModifierExpiry, ModifierStart};
@@ -45,6 +46,7 @@ mod applier;
 mod applier_param;
 mod carried_mut;
 mod error;
+mod given_params;
 mod grant_pass;
 mod grants;
 mod held_modifiers;
@@ -514,6 +516,7 @@ impl Stats {
             target,
             id,
             duration: None,
+            given: GivenParams::NONE,
         };
         add.apply_world(world, applier);
     }
@@ -605,6 +608,7 @@ pub mod internals {
     use crate::Stats;
     use crate::applier::Applier;
     use crate::carried_mut::CarriedMut;
+    use crate::given_params::GivenParams;
     use crate::modifier_book::{ModifierBook, ModifierLoad, PackageModifier};
     use crate::modifier_data::ModifierData;
     use crate::modifiers::Modifiers;
@@ -637,6 +641,7 @@ pub mod internals {
                 target,
                 id,
                 duration: None,
+                given: GivenParams::NONE,
             };
             add.apply_world(world, applier);
         }

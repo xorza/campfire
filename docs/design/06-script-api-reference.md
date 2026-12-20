@@ -8,7 +8,7 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | --- | --- | --- | --- | --- | --- |
 | `add_charge` | `(unit: Unit, action: text)`, `action` an action | every role of the sim | abilities | since 1.0 | gives `unit`'s ability `action`, of the package that names the script, a charge, up to its most |
 | `add_levels` | `(unit: Unit, track: text, levels: int)`, `track` a track | every role of the sim | progression | since 1.0 | gives `unit` the experience its type needs for `levels` levels more on `track`, one of its unit type's, none past the track's last |
-| `add_modifier` | `(unit: Unit, id: text)` or `(unit: Unit, id: text, duration_ms: ms)`, `id` a modifier | every role of the sim | stats | since 1.0 | applies the modifier `id` of the package that names the script to `unit` from the acting unit, with the call's action at its rank, which gives each param the modifier reads and does not declare, and returns its handle |
+| `add_modifier` | `(unit: Unit, id: text)` or `(unit: Unit, id: text, duration_ms: ms or map)` or `(unit: Unit, id: text, given: ms or map)` or `(unit: Unit, id: text, duration_ms: ms or map, given: map)`, `id` a modifier | every role of the sim | stats | since 1.0 | applies the modifier `id` of the package that names the script to `unit` from the acting unit, with the call's action at its rank, which gives each param the modifier reads and does not declare, but those `given` gives by name, each that the modifier takes from its call, and returns its handle |
 | `add_player_levels` | `(player: Player, track: text, levels: int)`, `track` a track | mode | progression | since 1.0 | gives `player` the experience it needs for `levels` levels more on `track`, a player track, none past the track's last, and the points they give |
 | `add_player_modifier` | `(player: Player, id: text)`, `id` a modifier | every role of the sim | stats | since 1.0 | gives `player` the modifier `id` of the package that names the script, which every living unit it owns that the modifier's `affects` selects holds from no source and with no action, so the modifier declares each param it reads |
 | `add_resource` | `(player: Player, name: text, amount: int)`, `name` a player resource | every role of the sim | core | since 1.0 | adds `amount`, at least 0, of the player resource `name`, one the mode declares, to `player` |
@@ -707,6 +707,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `affects` | stats | since 1.0 |
 | `player` | stats | since 1.0 |
 | `params` | stats | since 1.0 |
+| `given` | stats | since 1.0 |
 | `state` | stats | since 1.0 |
 
 ### A modifier's `aura`

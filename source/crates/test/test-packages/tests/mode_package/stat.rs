@@ -361,6 +361,20 @@ pub(super) static STAT_FLAWS: &[Flaw] = &[
             )
         },
     ),
+    // A modifier whose call gives a param is applied by no data, which gives none: Gale's Gust
+    // Speed, the passive of her Gust action, taking its `bonus_speed` from its call.
+    Flaw::of(
+        GALE,
+        Edit::Set("modifiers.gust_speed.given", r#"["bonus_speed"]"#),
+        "hero-gale",
+        |problem| {
+            rule_at(
+                problem,
+                &entry("modifiers", "gust_speed"),
+                &AppliedError::GivenByData,
+            )
+        },
+    ),
     // A way that applies a modifier gives each param it reads and does not declare: Rime's Slow
     // reads `slow` of Fan of Frost, which applies it on hit; of Chill Arrows, whose held
     // modifier's script applies it; of Snow Owl, whose passive's aura applies it; and of no

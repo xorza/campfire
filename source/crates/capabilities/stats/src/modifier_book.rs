@@ -14,7 +14,8 @@ use campfire_values::{
 
 use crate::application::{Adding, Application, ApplyAt, NewInstance};
 use crate::applier_param::ApplierParam;
-use crate::error::{ModifierError, SpecError};
+use crate::error::{ModifierError, SpecError, StatsRefusal};
+use crate::given_params::GivenParams;
 use crate::instance::{Instance, StackEnd, StatShare};
 use crate::interval::Interval;
 use crate::interval_revival::IntervalRevival;
@@ -287,13 +288,33 @@ impl ModifierBook {
             && self.check_way(id, action, rank, params, rate).is_ok()
     }
 
+    /// The params a call that applies `id` gives it, of `given`'s names and values; an error for
+    /// a name it does not take from its call, or one it takes that `given` lacks
+    /// (04-capabilities/stats.md, A call may give a modifier's params).
+    pub(crate) fn given<'a>(
+        &self,
+        id: ModifierId,
+        given: impl IntoIterator<Item = (&'a str, Num)>,
+    ) -> Result<GivenParams, StatsRefusal> {
+        let names = &self.get(id).spec.given;
+        let mut params = GivenParams::NONE;
+        for (name, value) in given {
+            let at = names.iter().position(|taken| taken.as_str() == name);
+            params.set(at.ok_or(StatsRefusal::GivenUnread)?, value);
+        }
+        if !params.gives(names.len()) {
+            return Err(StatsRefusal::GivenMissing);
+        }
+        Ok(params)
+    }
+
     /// `adding` as applied `at`, by its applier's ability at its rank or by none, a way
-    /// checked: its numbers resolved from its own params, then the ability's, of its source as
-    /// it is now, its times in ticks at `at`'s rate; a stat change that reads a scaling table
-    /// keeps reading it, live. Its duration is the one a call names, when it names one. A
-    /// passive or an aura holds while its ability or carrier keeps it, so it has no duration,
-    /// and a passive applied again at another rank refreshes; a passive whose stacks end one by
-    /// one counts them from none.
+    /// checked: its numbers resolved from its own params or its call's, then the ability's, of
+    /// its source as it is now, its times in ticks at `at`'s rate; a stat change that reads a
+    /// scaling table keeps reading it, live. Its duration is the one a call names, when it names
+    /// one. A passive or an aura holds while its ability or carrier keeps it, so it has no
+    /// duration, and a passive applied again at another rank refreshes; a passive whose stacks
+    /// end one by one counts them from none.
     pub(crate) fn application<'a>(
         &'a self,
         at: ApplyAt<'a>,
@@ -307,14 +328,19 @@ impl ModifierBook {
             applier: from,
             source,
             duration,
+            given,
         } = adding;
         let ApplyAt {
             now,
             tick_rate: rate,
             params,
         } = at;
-        let param = move |place: ParamPlace| {
-            params.modifier_param(id, from.action, from.rank, place, source)
+        let param = move |place: ParamPlace| match place {
+            ParamPlace::Given(at) => ParamRead {
+                value: given.get(at),
+                live: None,
+            },
+            _ => params.modifier_param(id, from.action, from.rank, place, source),
         };
         let entry = self.get(id);
         let spec = &entry.spec;
@@ -522,6 +548,7 @@ pub(crate) mod internals {
                     affects: None,
                     player: None,
                     state: StateSchema::default(),
+                    given: Box::new([]),
                 },
                 script: None,
                 hooks: HookSet::default(),

@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU32;
 
 use campfire_capabilities::{Match, Release};
@@ -37,7 +37,7 @@ fn a_spec_resolves_every_name_of_its_modifier_at_load() {
                 Stat::named("armor").unwrap(),
                 StatChange {
                     op: StatOp::Add,
-                    value: Number::Value(Scalar::Int(-3)),
+                    value: param("gain"),
                 },
             ),
             (
@@ -59,6 +59,7 @@ fn a_spec_resolves_every_name_of_its_modifier_at_load() {
         affects: Some(FilterData::parse("allies:!rooted").unwrap()),
         player: Some(name("chill")),
         params: BTreeMap::from([(name("bind_ms"), one.clone()), (name("slow"), one)]),
+        given: BTreeSet::from([name("gain")]),
         state: BTreeMap::new(),
     };
     let rate = Match::TEST_RATE;
@@ -80,8 +81,9 @@ fn a_spec_resolves_every_name_of_its_modifier_at_load() {
     let filter = |text| Filter::parse(text, types.tags()).unwrap();
     let mut appliers = Names::default();
     let spec = ModifierSpec::of(&data, &names, &mut appliers);
-    // `bind_ms` and `slow` are its own, the first and second of its params by name; `stun_ms` is
-    // the applier's, the one name the spec adds to `appliers`. 1500 ms at 30 Hz is
+    // `bind_ms` and `slow` are its own, the first and second of its params by name; `gain` its
+    // call's, the first it gives; `stun_ms` is the applier's, the one name the spec adds to
+    // `appliers`. 1500 ms at 30 Hz is
     // 1500 × 30 / 1000 = 45 ticks. The changes follow the stats' order, an engine stat's first.
     let expected = ModifierSpec {
         duration: Some(SpecTime::Param(ParamPlace::Own(0))),
@@ -102,7 +104,7 @@ fn a_spec_resolves_every_name_of_its_modifier_at_load() {
             SpecChange {
                 stat: StatId::new(0),
                 op: StatOp::Add,
-                value: SpecNumber::Value(Num::from_int(-3).unwrap()),
+                value: SpecNumber::Param(ParamPlace::Given(0)),
             },
         ]),
         shield: Some(SpecNumber::Value(Num::from_int(40).unwrap())),
@@ -114,6 +116,7 @@ fn a_spec_resolves_every_name_of_its_modifier_at_load() {
         affects: Some(filter("allies:!rooted")),
         player: Some(ModifierId::new(7)),
         state: StateSchema::default(),
+        given: Box::new([name("gain")]),
     };
     assert_eq!(spec, Ok(expected));
     assert_eq!(appliers.texts().collect::<Vec<_>>(), ["stun_ms"]);
@@ -129,6 +132,27 @@ fn a_spec_resolves_every_name_of_its_modifier_at_load() {
     assert_eq!(ModifierSpec::of(&data, &names, &mut appliers), time);
     // A name read again keeps its id.
     assert_eq!(appliers.len(), 1);
+    // A param a call gives is not one of its own, is read by a stat change, by no time, shield
+    // or radius, and a call gives at most 4.
+    data.interval_ms = None;
+    let problem = |problem| Err(SpecError::Problem(problem));
+    data.given.insert(name("slow"));
+    let own = problem(ModifierProblem::GivenOwn);
+    assert_eq!(ModifierSpec::of(&data, &names, &mut appliers), own);
+    data.given.remove("slow");
+    data.given.insert(name("spare"));
+    let unread = problem(ModifierProblem::GivenUnread);
+    assert_eq!(ModifierSpec::of(&data, &names, &mut appliers), unread);
+    data.given.remove("spare");
+    data.shield = Some(param("gain"));
+    let not_stat = problem(ModifierProblem::GivenNotStat);
+    assert_eq!(ModifierSpec::of(&data, &names, &mut appliers), not_stat);
+    data.given.extend(["a", "b", "c", "d"].map(name));
+    let too_many = problem(ModifierProblem::GivenTooMany);
+    assert_eq!(ModifierSpec::of(&data, &names, &mut appliers), too_many);
+    data.shield = None;
+    data.given = BTreeSet::from([name("gain")]);
+    assert!(ModifierSpec::of(&data, &names, &mut appliers).is_ok());
 }
 
 #[test]

@@ -165,6 +165,84 @@ fn take_input(ctx, player, name, value) {
 }
 
 #[test]
+fn a_call_gives_the_params_a_modifier_takes_from_its_call() {
+    // Two modifiers of the map's tower, of 10 health, each adding the health its call gives as
+    // `gain`: `grown` for 300 ms, and `shrunk` for good or the time its call names
+    // (04-capabilities/stats.md, A call may give a modifier's params).
+    let given = r#"
+fn take_input(ctx, player, name, value) {
+    let tower = ctx.map.unit(0).unit;
+    if value == "grow" {
+        ctx.add_modifier(tower, "grown", #{ gain: 15 });
+    } else if value == "shrink" {
+        ctx.add_modifier(tower, "shrunk", #{ gain: -4 });
+    } else if value == "brief" {
+        ctx.add_modifier(tower, "shrunk", 100, #{ gain: 2 });
+    } else if value == "unread" {
+        ctx.add_modifier(tower, "grown", #{ gain: 1, bulk: 2 });
+    } else if value == "text" {
+        ctx.add_modifier(tower, "shrunk", #{ gain: "much" });
+    } else if value == "missing" {
+        ctx.add_modifier(tower, "grown", #{});
+    } else if value == "none" {
+        ctx.add_modifier(tower, "shrunk");
+    } else if value == "player" {
+        ctx.add_player_modifier(player, "shrunk");
+    }
+}
+"#;
+    let mut tree = mode_packages(&format!("{given}{PICKING}"));
+    let modifiers = "\n[modifiers.grown]\nduration_ms = 300\ngiven = [\"gain\"]\n\
+                     stats = { health = { param = \"gain\" } }\n\n[modifiers.shrunk]\n\
+                     given = [\"gain\"]\nstats = { health = { param = \"gain\" } }\n";
+    tree.edit(DATA, Edit::Append(modifiers));
+    let mut game = started(&tree, ScriptLimits::ROOMY).unwrap();
+    let tower = Mode::entity_by_id(&game, 0);
+    let health = |game: &Match| {
+        let life = game.get::<Life>(tower).unwrap();
+        [life.current(), life.max()]
+    };
+    assert_eq!(health(&game), [Num::int(10); 2]);
+    // In tick t, 15 more, its rise raising the health as much, for 300 ms, 3 ticks: it holds
+    // through t + 3 and ends as t + 4 starts. Then 4 less, for good, which keeps the health at
+    // the lower most: 25 − 4 = 21, then 21 − 15 = 6.
+    let t = game.now().get();
+    Mode::tick_inputs(&mut game, &[(0, input("probe", "grow"))]);
+    assert_eq!(health(&game), [Num::int(25); 2]);
+    Mode::tick_inputs(&mut game, &[(0, input("probe", "shrink"))]);
+    assert_eq!(health(&game), [Num::int(21); 2]);
+    while game.now().get() <= t + 4 {
+        Mode::tick_inputs(&mut game, &[]);
+    }
+    assert_eq!(health(&game), [Num::int(6); 2]);
+    // With a time it names, a call gives a param too: 2 more for 100 ms, a tick, as a renewal
+    // of `shrunk` of no source, whose gain it takes: 10 + 2 = 12 in tick u and u + 1, and back
+    // to 10 as u + 2 starts.
+    Mode::tick_inputs(&mut game, &[(0, input("probe", "brief"))]);
+    assert_eq!(health(&game)[1], Num::int(12));
+    Mode::tick_inputs(&mut game, &[]);
+    assert_eq!(health(&game)[1], Num::int(12));
+    Mode::tick_inputs(&mut game, &[]);
+    assert_eq!(health(&game), [Num::int(10); 2]);
+    // A param the modifier does not take, a value of no number, and a param it takes the call
+    // does not give, or a player modifier's call cannot, each fail the call, which adds nothing.
+    let refused = [
+        ("unread", StatsRefusal::GivenUnread),
+        ("text", StatsRefusal::GivenNotNumber),
+        ("missing", StatsRefusal::GivenMissing),
+        ("none", StatsRefusal::GivenMissing),
+        ("player", StatsRefusal::GivenMissing),
+    ];
+    for (probe, refusal) in refused {
+        let before = health(&game);
+        Mode::tick_inputs(&mut game, &[(0, input("probe", probe))]);
+        let failed = [FailureKind::Api(refusal.refused())];
+        assert_eq!(Mode::failures(&mut game), failed, "{probe}");
+        assert_eq!(health(&game), before, "{probe}");
+    }
+}
+
+#[test]
 fn a_player_modifier_holds_on_each_unit_of_its_player_it_selects_and_on_one_spawned_after() {
     let script = r#"
 fn on_input(ctx, player, name, value) {
