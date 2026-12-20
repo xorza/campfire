@@ -168,6 +168,19 @@ fn an_object_keeps_the_properties_that_make_it_other_than_its_template() {
         entry("objectWeather", 1, int(2)),
         entry("objectTime", 1, int(1)),
     ];
+    let mut grant = |place: &str, upgrade: &str| {
+        let key = format!("objectGrantUpgrade{place}");
+        entry(&key, 3, ChunkWriter::text(upgrade.as_bytes()))
+    };
+    let granted = [
+        grant("1", "Upgrade_B"),
+        grant("0", "Upgrade_A"),
+        grant("3", "Upgrade_D"),
+        grant("01", "Upgrade_X"),
+        grant("+2", "Upgrade_X"),
+    ];
+    let unset = grant("1", "");
+    let retyped = [granted[1].clone(), entry("objectGrantUpgrade0", 1, int(3))];
     let state = |entries: &[Vec<u8>]| {
         let bytes = body([0.0; 3], 0.0, 0, "Rock", entries);
         let object = MapObject::read(&mut ChunkReader::new(&bytes), &writer.table());
@@ -184,14 +197,18 @@ fn an_object_keeps_the_properties_that_make_it_other_than_its_template() {
             (PanelFlag::Recruitable, false),
         ])
     );
-    assert_eq!(state(&defaults), ObjectState::default());
+    let empty = ObjectState {
+        grants: BTreeMap::from([(0, String::new())]),
+        ..ObjectState::default()
+    };
+    assert_eq!(state(&defaults), empty);
+    assert_eq!(state(&defaults).upgrades().count(), 0);
     let held = state(&given);
     assert_eq!((held.health_percent, held.veterancy), (Some(25), 2));
     let every = [
         ObjectProperty::MostHealth,
         ObjectProperty::Mood,
         ObjectProperty::Sight,
-        ObjectProperty::Upgrade,
         ObjectProperty::Weather,
         ObjectProperty::Time,
     ];
@@ -199,6 +216,19 @@ fn an_object_keeps_the_properties_that_make_it_other_than_its_template() {
     // A later default takes an earlier value back.
     let mood = [given[3].clone(), defaults[1].clone()];
     assert_eq!(state(&mood).others, BTreeSet::new());
+    // The upgrades given are those from `objectGrantUpgrade0` on, up to the first missing or
+    // empty, in the order of their places, whatever the map's order; a key of a leading 0 or a
+    // sign is no place, and a value of another type takes a place's upgrade back. The given
+    // upgrade of place 1 alone, with no 0, is none.
+    assert_eq!(held.upgrades().count(), 0);
+    let upgrades = |entries: &[Vec<u8>]| {
+        let state = state(entries);
+        state.upgrades().map(str::to_owned).collect::<Vec<_>>()
+    };
+    assert_eq!(upgrades(&granted), ["Upgrade_A", "Upgrade_B"]);
+    let gap = [granted[1].clone(), unset, granted[2].clone()];
+    assert_eq!(upgrades(&gap), ["Upgrade_A"]);
+    assert_eq!(upgrades(&retyped), Vec::<String>::new());
 
     // A script's name of a flag is whole and of its case.
     assert_eq!(

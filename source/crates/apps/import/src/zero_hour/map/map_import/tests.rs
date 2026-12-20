@@ -263,8 +263,11 @@ fn a_name_stays_on_the_last_object_of_it_the_game_makes() {
 
 #[test]
 fn a_placed_unit_holds_its_flags_its_life_and_its_levels_as_params_and_one_of_none_stands_dead() {
-    // A unit the player may pick that gains levels, one of neither, and the wall, of no life.
+    // A unit the player may pick that gains levels, one of neither, and the wall, of no life;
+    // two upgrades the game holds.
     let mut fixture = MapFixture::new();
+    let upgrades = b"Upgrade Upgrade_A\n Type = OBJECT\nEnd\nUpgrade Upgrade_B\nEnd\n";
+    fixture.rules.upgrades.read(upgrades).unwrap();
     let body = "Body = ActiveBody ModuleTag_01\n MaxHealth = 400.0\n InitialHealth = 400.0\n End\n";
     let added = format!(
         "Object Veteran\n KindOf = VEHICLE SELECTABLE\n ExperienceRequired = 0 200 300 600\n \
@@ -292,7 +295,12 @@ fn a_placed_unit_holds_its_flags_its_life_and_its_levels_as_params_and_one_of_no
         let units = read_map(&imported.map).units.into_iter();
         let mut unit = units.filter(|unit| unit.unit_type.as_str() == object.to_lowercase());
         let unit = unit.next().unwrap();
-        (unit.params, imported.lost_properties, unit.dead)
+        (
+            unit.params,
+            imported.lost_properties,
+            unit.dead,
+            imported.granted,
+        )
     };
     let named = |name: &str| DeclaredName::new(name).unwrap();
     let holds = |names: &[&str]| {
@@ -312,11 +320,21 @@ fn a_placed_unit_holds_its_flags_its_life_and_its_levels_as_params_and_one_of_no
         ]),
         health_percent: Some(25),
         veterancy: 2,
+        grants: BTreeMap::from([(0, "Upgrade_A"), (1, "Upgrade_None"), (2, "Upgrade_B")])
+            .into_iter()
+            .map(|(place, upgrade)| (place, upgrade.to_owned()))
+            .collect(),
         others: [ObjectProperty::Mood].into(),
     };
     let quarter = life(Num::ONE / Num::int(4));
-    let (veteran, lost, dead) = params("Veteran", "Veteran", &state);
+    // Its upgrades are its modifiers after its flags', of those the game holds, which the mode
+    // declares.
+    let (veteran, lost, dead, granted) = params("Veteran", "Veteran", &state);
     assert!(!dead);
+    assert_eq!(
+        granted,
+        BTreeSet::from([named("upgrade_a"), named("upgrade_b")])
+    );
     assert_eq!(
         veteran,
         BTreeMap::from([
@@ -324,7 +342,9 @@ fn a_placed_unit_holds_its_flags_its_life_and_its_levels_as_params_and_one_of_no
                 "script_disabled",
                 "indestructible",
                 "unselectable",
-                "unrecruitable"
+                "unrecruitable",
+                "upgrade_a",
+                "upgrade_b"
             ]),
             quarter.clone(),
             (named("track"), ModeParam::Name(named("veterancy"))),
@@ -332,7 +352,13 @@ fn a_placed_unit_holds_its_flags_its_life_and_its_levels_as_params_and_one_of_no
         ])
     );
     assert_eq!(lost, [ObjectProperty::Mood].into());
-    let held = holds(&["script_disabled", "indestructible", "unrecruitable"]);
+    let held = holds(&[
+        "script_disabled",
+        "indestructible",
+        "unrecruitable",
+        "upgrade_a",
+        "upgrade_b",
+    ]);
     let plain = BTreeMap::from([held.clone(), quarter]);
     assert_eq!(params("Plain", "Plain", &state).0, plain);
     assert_eq!(
@@ -348,7 +374,7 @@ fn a_placed_unit_holds_its_flags_its_life_and_its_levels_as_params_and_one_of_no
         ..ObjectState::default()
     };
     let of_life = |percent| {
-        let (params, _, dead) = params("Veteran", "Veteran", &healthy(percent));
+        let (params, _, dead, _) = params("Veteran", "Veteran", &healthy(percent));
         (params, dead)
     };
     assert_eq!(of_life(0), (BTreeMap::new(), true));

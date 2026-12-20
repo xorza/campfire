@@ -139,12 +139,7 @@ impl MapBuilds {
                         dead: MapImport::placed_dead(&state, body),
                         name,
                         owner: None,
-                        params: MapImport::unit_params(
-                            &state,
-                            template,
-                            body,
-                            &rules.names.veterancy,
-                        ),
+                        params: MapImport::unit_params(&state, template, body, rules),
                     });
                     builds.teams.push(team.to_owned());
                     Some(builds.units.len() - 1)

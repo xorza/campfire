@@ -3,16 +3,19 @@ use std::fmt::{self, Display, Formatter};
 
 use serde::{Deserialize, Serialize};
 
+use crate::zero_hour::format::latin_1;
 use crate::zero_hour::format::map::map_dict::DictValue;
 
 /// What a placed object's properties give it besides its place, as
 /// `Object::updateObjValuesFromMapProperties` reads them: each panel flag it names, its health as
-/// a percent of its most, its veterancy from 0, and the other properties that change what it is.
+/// a percent of its most, its veterancy from 0, the upgrade each `objectGrantUpgrade<n>` names by
+/// its `n`, and the other properties that change what it is.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct ObjectState {
     pub(crate) flags: BTreeMap<PanelFlag, bool>,
     pub(crate) health_percent: Option<i32>,
     pub(crate) veterancy: i32,
+    pub(crate) grants: BTreeMap<u32, String>,
     pub(crate) others: BTreeSet<ObjectProperty>,
 }
 
@@ -91,7 +94,7 @@ impl Display for ObjectProperty {
             Self::MostHealth => "their most health",
             Self::Mood => "their mood",
             Self::Sight => "their sight",
-            Self::Upgrade => "their upgrades",
+            Self::Upgrade => "their upgrades of a name past what a name holds",
             Self::Weather => "their look in snow",
             Self::Time => "their look at night",
             Self::Script => "their script",
@@ -100,6 +103,23 @@ impl Display for ObjectProperty {
 }
 
 impl ObjectState {
+    /// The `n` of a key `objectGrantUpgrade<n>`, as `updateObjValuesFromMapProperties` writes the
+    /// keys it reads, of `n` in digits with no leading 0.
+    fn grant_place(key: &[u8]) -> Option<u32> {
+        let digits = key.strip_prefix(b"objectGrantUpgrade")?;
+        let place: u32 = std::str::from_utf8(digits).ok()?.parse().ok()?;
+        (place.to_string().as_bytes() == digits).then_some(place)
+    }
+
+    /// The upgrades it is given, in order: the names of its `objectGrantUpgrade<n>` from `n` 0 on,
+    /// up to the first it lacks or holds empty, as `updateObjValuesFromMapProperties` counts them.
+    pub(crate) fn upgrades(&self) -> impl Iterator<Item = &str> {
+        (0..)
+            .map_while(|place| self.grants.get(&place))
+            .take_while(|upgrade| !upgrade.is_empty())
+            .map(String::as_str)
+    }
+
     /// Takes the property `key` of `value`, if it is one of its own; one set twice keeps its last
     /// value, and a flag's of another type is none, as the game's `Dict` reads it.
     pub(crate) fn take(&mut self, key: &[u8], value: DictValue<'_>) {
@@ -107,6 +127,13 @@ impl ObjectState {
             match value {
                 DictValue::Bool(value) => self.flags.insert(flag, value),
                 _ => self.flags.remove(&flag),
+            };
+            return;
+        }
+        if let Some(place) = Self::grant_place(key) {
+            match value.text() {
+                Some(upgrade) => self.grants.insert(place, latin_1::text(upgrade)),
+                None => self.grants.remove(&place),
             };
             return;
         }
@@ -128,9 +155,6 @@ impl ObjectState {
             }
             (b"objectTime", DictValue::Int(time)) => (ObjectProperty::Time, time != 0),
             (b"objectWeather", DictValue::Int(weather)) => (ObjectProperty::Weather, weather != 0),
-            (_, DictValue::Text(upgrade)) if key.starts_with(b"objectGrantUpgrade") => {
-                (ObjectProperty::Upgrade, !upgrade.is_empty())
-            }
             _ => return,
         };
         if changes {

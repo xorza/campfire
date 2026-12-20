@@ -21,7 +21,7 @@ use campfire_units::{
 use campfire_values::{PackagePath, Scalar};
 use campfire_vision::{GridData, GridLooks};
 
-use crate::zero_hour::error::MapError;
+use crate::zero_hour::error::{MapError, NameError};
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::game_data_ini::TerrainDraw;
 use crate::zero_hour::format::ini::object_ini::ObjectIni;
@@ -60,6 +60,7 @@ use crate::zero_hour::map::terrain_atlas::{PackageTexture, TerrainAtlas};
 use crate::zero_hour::map::terrain_cells::TerrainCells;
 use crate::zero_hour::map::water_areas::WaterAreas;
 use crate::zero_hour::map::water_mesh::{WaterGround, WaterLook, WaterMesh};
+use crate::zero_hour::rules::import_name::ImportName;
 use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::stages::skirmish_ai_file::AiValues;
@@ -93,6 +94,8 @@ pub(crate) struct MapImport {
     pub(crate) dropped_areas: Vec<String>,
     pub(crate) dropped_labels: BTreeSet<String>,
     pub(crate) lost_properties: BTreeSet<ObjectProperty>,
+    /// The modifiers of the upgrades its objects are given, which the mode declares.
+    pub(crate) granted: BTreeSet<DeclaredName>,
     pub(crate) bridges: ImportedBridges,
     /// Its play area and its starts on it; none for a map no skirmish plays, and for one whose
     /// start its bounds drop.
@@ -371,6 +374,15 @@ impl MapImport {
         let mut towers = 0;
         let mut dropped_labels = BTreeSet::new();
         let mut lost_properties = BTreeSet::new();
+        let mut granted = BTreeSet::new();
+        for object in &file.objects {
+            for upgrade in Self::granted(&object.state, rules) {
+                match upgrade {
+                    Ok(modifier) => granted.insert(modifier),
+                    Err(_) => lost_properties.insert(ObjectProperty::Upgrade),
+                };
+            }
+        }
         let holders = Self::name_holders(file, ini);
         for (at, object) in file.objects.iter().enumerate() {
             if object.is_road_or_bridge() {
@@ -475,12 +487,7 @@ impl MapImport {
                     name: (object.name.clone())
                         .filter(|name| holders.get(name.as_str()) == Some(&at)),
                     owner: None,
-                    params: Self::unit_params(
-                        &object.state,
-                        template,
-                        body,
-                        &rules.names.veterancy,
-                    ),
+                    params: Self::unit_params(&object.state, template, body, rules),
                 };
                 lost_properties.extend(&object.state.others);
                 if placed == PlacedAs::Bridge {
@@ -551,7 +558,7 @@ impl MapImport {
                 &ObjectState::default(),
                 template,
                 placed_type.imported,
-                &rules.names.veterancy,
+                rules,
             );
             Ok::<_, MapError>(Some(PlacedUnitData {
                 unit_type: placed_type.name.declared().clone(),
@@ -849,6 +856,7 @@ impl MapImport {
             dropped_areas,
             dropped_labels,
             lost_properties,
+            granted,
             bridges: ImportedBridges {
                 laid,
                 drawn: drawn_bridges,
@@ -859,6 +867,19 @@ impl MapImport {
             starts,
             scripts,
         })
+    }
+
+    /// The modifier of each upgrade `state` is given that `rules` holds, as `findUpgrade` finds it,
+    /// in their order: an upgrade's modifier is its name's (campaign.md, A map's object holds
+    /// the upgrades it is given); an error for one of a name past what a name holds.
+    fn granted<'a>(
+        state: &'a ObjectState,
+        rules: &'a ZeroHourRules,
+    ) -> impl Iterator<Item = Result<DeclaredName, NameError>> + 'a {
+        let known = state
+            .upgrades()
+            .filter(|&upgrade| rules.upgrades.get(upgrade).is_some());
+        known.map(|upgrade| ImportName::latin(upgrade).declared())
     }
 
     /// Whether the unit of `state` and the type `body` stands dead from the start: of a life its
@@ -878,19 +899,21 @@ impl MapImport {
         state: &ObjectState,
         template: &IniObject,
         body: &ImportedType,
-        veterancy: &DeclaredName,
+        rules: &ZeroHourRules,
     ) -> BTreeMap<DeclaredName, ModeParam> {
         let selectable = template.kinds().holds(ObjectKind::Selectable);
         let flags = state.flags.iter().map(|(&flag, &value)| (flag, value));
-        let held = FlagModifier::held(
+        let mut held = FlagModifier::held(
             flags.filter(|&(flag, _)| flag != PanelFlag::Selectable || selectable),
         );
+        let granted = Self::granted(state, rules).filter_map(Result::ok);
+        held.extend(granted.map(ListEntry::Name));
         let wounded = (state.health_percent)
             .filter(|percent| (1..100).contains(percent) && body.life().is_some())
             .map(|percent| Num::int(i64::from(percent)) / Num::int(100));
         let levels = (state.veterancy > 0 && VeterancyImport::trains(template, body))
             .then(|| Scalar::Int(i64::from(state.veterancy)));
-        let track = levels.is_some().then(|| veterancy.clone());
+        let track = levels.is_some().then(|| rules.names.veterancy.clone());
         let params = [
             (!held.is_empty()).then_some(("modifiers", ModeParam::List(held))),
             wounded.map(|share| ("life", ModeParam::Value(Scalar::Decimal(share)))),

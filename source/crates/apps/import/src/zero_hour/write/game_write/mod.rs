@@ -72,6 +72,8 @@ use crate::zero_hour::map::map_scripts::script_cues::ScriptCues;
 use crate::zero_hour::map::map_scripts::{MapScripts, MapScriptsFile};
 use crate::zero_hour::map::road_pieces::RoadPieces;
 use crate::zero_hour::map::solo_modifier::SoloModifier;
+use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
+use crate::zero_hour::modifiers::mode_modifiers::ModifierSource;
 use crate::zero_hour::rules::game_time;
 use crate::zero_hour::rules::import_name::ImportName;
 use crate::zero_hour::rules::rules_names::RulesNames;
@@ -191,6 +193,8 @@ struct WrittenMaps {
     bridges: BTreeMap<MapName, MapBridgeCounts>,
     textures: BTreeSet<ArchivePath>,
     texts: BTreeMap<String, TextPattern>,
+    /// The modifiers of the upgrades the maps' objects are given.
+    granted: BTreeSet<DeclaredName>,
 }
 
 /// What the effects and the sounds read beside the looks: the weapons combat converted, the powers
@@ -295,6 +299,12 @@ impl<'r> GameWrite<'r> {
             veterancy: &veterancy,
         };
         let upgrades = UpgradeImport::convert(sources, &names, &mut stores)?;
+        // An upgrade a map's object is given is its modifier, as every upgrade a research gives
+        // or a module reads (campaign.md, A map's object holds the upgrades it is given).
+        for granted in &maps.granted {
+            let nothing = ImportedModifier::default();
+            (stores.modifiers).insert(ModifierSource::Upgrade, granted.clone(), nothing)?;
+        }
         PropagandaImport::convert(game, &names, &mut stores)?;
         HordeImport::convert(game, &names, &mut stores)?;
         let heals = HealImport::convert(game, &names, &mut stores)?;
@@ -539,6 +549,7 @@ impl<'r> GameWrite<'r> {
             bridges: BTreeMap::new(),
             textures: BTreeSet::new(),
             texts: BTreeMap::new(),
+            granted: BTreeSet::new(),
         };
         let mut paths = BTreeMap::<MapName, ArchivePath>::new();
         let mut bridge_models = BridgeModels::default();
@@ -689,6 +700,7 @@ impl<'r> GameWrite<'r> {
                     area,
                 });
             }
+            written.granted.extend(imported.granted);
             for property in imported.lost_properties {
                 losses.drop(ImportLoss::Placed {
                     map: name.clone(),
