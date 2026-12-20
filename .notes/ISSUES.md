@@ -4,7 +4,6 @@ The issue log: every open problem of the project, under the step it waits for. T
 
 ## Decide
 
-- **Navigation.** A person's units may be sent, and walk round, outside the play area a mode moves, as `MD_USA01`'s infantry walks past the border from the base to the depot, where Zero Hour keeps a person's routes and goals within the active border and lets a computer's leave it: the routes of a person's units held to the play area, or every unit's.
 
 ## Research
 

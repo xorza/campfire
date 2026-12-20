@@ -14,10 +14,10 @@ use campfire_geometry::Metric;
 use campfire_math::{Num, Vec3};
 use campfire_navigation::{Altitude, PartyKey, Route};
 use campfire_players::{CommandSource, DroppedOrders, OrderedUnits, PlayerRows, TickCommands};
-use campfire_sim::{DueIndex, DueUnit, EntityIndex, Position, SimTick, UnitDues};
+use campfire_sim::{DueIndex, DueUnit, EntityIndex, Position, SimTick, UnitDues, Unpredicted};
 use campfire_units::{
     AimOnly, Body, BuildTarget, Dead, Destination, FiringRider, FiringRiders, GroundPoint, MapBook,
-    MoveStep, Owner, RegionBook, TieDriver,
+    MoveStep, Owner, PlayArea, RegionBook, TieDriver,
 };
 use campfire_values::{TagSet, Team, UnitTags, UnitType};
 use campfire_vision::{SeenTargets, TeamSight, Watch};
@@ -104,9 +104,13 @@ impl UnitOrders {
     /// barred from is dropped (04-capabilities/actions.md, A player may be barred from an action).
     /// Each drop goes in `dropped`, with its cause.
     pub(super) fn check_player_orders<S: TeamSight>(
-        (tick, (map, regions), (scatter, offset), (guard, hunt, wander), beacon): (
+        (tick, (map, regions, areas), (scatter, offset), (guard, hunt, wander), beacon): (
             Res<'_, SimTick>,
-            (Res<'_, MapBook>, Res<'_, RegionBook>),
+            (
+                Res<'_, MapBook>,
+                Res<'_, RegionBook>,
+                Query<'_, '_, &PlayArea, Allow<Unpredicted>>,
+            ),
             (Res<'_, ScatterBook>, Res<'_, GroupOffsetBook>),
             (Res<'_, GuardBook>, Res<'_, HuntBook>, Res<'_, WanderBook>),
             Res<'_, BeaconBook>,
@@ -267,8 +271,17 @@ impl UnitOrders {
                         path: path.and_then(Waypoints::path).map(<[Vec3]>::len),
                     });
                 }
+                // A player's walk goes within the play area, as Zero Hour's
+                // `clampWaypointPosition` keeps a group's goal in the active boundary; the mode's
+                // within the map (04-capabilities/navigation.md, A person's routes stay in the
+                // play area).
+                let area = areas
+                    .single()
+                    .ok()
+                    .filter(|_| order.source != CommandSource::Mode);
+                let bounds = area.map_or(map.bounds, PlayArea::bounds);
                 if !group.is_empty() {
-                    group.order(grouped, key, map.bounds, &mut checked.0, &mut dropped);
+                    group.order(grouped, key, bounds, &mut checked.0, &mut dropped);
                 }
                 return;
             }

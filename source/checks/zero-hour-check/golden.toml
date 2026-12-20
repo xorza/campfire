@@ -971,23 +971,23 @@ ms = 104433
 
 [[missions.usa01]]
 step = "depot"
-ms = 373100
+ms = 381100
 
 [[missions.usa01]]
 step = "boarded"
-ms = 476733
+ms = 481800
 
 [[missions.usa01]]
 step = "arrived"
-ms = 506266
+ms = 510300
 
 [[missions.usa01]]
 step = "facility"
-ms = 1026800
+ms = 702833
 
 [[missions.usa01]]
 step = "won"
-ms = 1049400
+ms = 726633
 
 [[missions.usa02]]
 step = "given"
@@ -1031,19 +1031,19 @@ ms = 177000
 
 [[missions.usa03]]
 step = "second camp"
-ms = 376833
+ms = 396366
 
 [[missions.usa03]]
 step = "crewed"
-ms = 396833
+ms = 416366
 
 [[missions.usa03]]
 step = "stinger"
-ms = 434833
+ms = 458366
 
 [[missions.usa03]]
 step = "won"
-ms = 493833
+ms = 516166
 
 [work.skirmish]
 pairs = 118201
@@ -1729,9 +1729,9 @@ ai = 0
 bot = 0
 
 [work.fence.routes]
-work = 136386
+work = 136169
 searches = 321
-cells = 12119
+cells = 11902
 
 [work.fire-wall]
 pairs = 3519
@@ -2102,20 +2102,20 @@ searches = 17716
 cells = 802757
 
 [work.usa01]
-pairs = 2162978
+pairs = 1675312
 mode_tick_most = 293233
 
 [work.usa01.scripts]
 action = 0
 modifier = 0
-mode = 2065300250
+mode = 1505872695
 ai = 0
 bot = 0
 
 [work.usa01.routes]
-work = 31106848
-searches = 66633
-cells = 10482062
+work = 27428938
+searches = 55804
+cells = 8786135
 
 [work.usa02]
 pairs = 1892439
@@ -2124,30 +2124,30 @@ mode_tick_most = 146291
 [work.usa02.scripts]
 action = 0
 modifier = 0
-mode = 1337498801
+mode = 1337471092
 ai = 0
 bot = 0
 
 [work.usa02.routes]
-work = 47491614
-searches = 57658
+work = 47489458
+searches = 57643
 cells = 6864021
 
 [work.usa03]
-pairs = 706939
+pairs = 763484
 mode_tick_most = 240454
 
 [work.usa03.scripts]
 action = 0
 modifier = 0
-mode = 1326651181
+mode = 1387230501
 ai = 0
 bot = 0
 
 [work.usa03.routes]
-work = 23447120
-searches = 16524
-cells = 3979713
+work = 21747992
+searches = 17489
+cells = 2116441
 
 [work.drive]
 pairs = 27

@@ -328,6 +328,7 @@ fn the_nearest_open_cell_is_the_nearest_of_the_grid_or_the_window_by_every_cell(
             crowd: None,
             twin: None,
             ignores: None,
+            area: None,
         };
         planner.mark_blockers(walkable);
         let open = |at: usize| {
@@ -375,6 +376,7 @@ fn the_nearest_open_cell_is_the_nearest_of_the_grid_or_the_window_by_every_cell(
         crowd: None,
         twin: None,
         ignores: None,
+        area: None,
     };
     let mut planner = RoutePlanner::new(clearance.grid(), 1);
     let mut waypoints = PlannedLegs::default();
@@ -444,6 +446,7 @@ fn a_window_marks_exactly_its_cells_among_all_its_blockers_cells() {
             crowd: None,
             twin: None,
             ignores: None,
+            area: None,
         };
         planner.mark_blockers(walkable);
         let mut spanned = vec![false; window.cells()];
@@ -691,6 +694,7 @@ fn a_friend_steps_aside_to_no_place_another_friend_steps_aside_to() {
         crowd: None,
         twin: None,
         ignores: None,
+        area: None,
     };
     let to = quarters(18, 13);
     let cases = [
@@ -766,6 +770,7 @@ fn a_friend_steps_aside_across_the_friends_it_may_not_move_and_ends_on_none() {
             crowd: None,
             twin: None,
             ignores: None,
+            area: None,
         };
         let found = planner
             .yield_place(walkable, friend, to, passage, &[])
@@ -938,4 +943,45 @@ fn a_route_crosses_a_deck_at_its_entries_and_keeps_each_legs_layer() {
     assert_eq!(grid.layer_at(deck_walker, goal), Layer::FIRST);
     assert_eq!(grid.layer_at(walker, goal), Layer::FIRST);
     assert_eq!(grid.layer_at(walker, half(1)), deck_layer);
+}
+
+#[test]
+fn a_held_route_keeps_to_its_area_and_crosses_into_it() {
+    // A wall down column 3 over rows 0 to 3, open below in row 4. A walker from (1.5, 1.5) to
+    // (6.5, 1.5) goes round through row 4; held to the area from (0, 0) to (8, 3.5), whose cells
+    // are rows 0 to 3, it finds no way and ends on the cell it reached nearest the goal, (2, 1),
+    // short of it. A goal past the area, (1.5, 4.5), is its nearest point, (1.5, 3.5), which the
+    // walker sees and walks to, short of the goal asked. A walker past the area, at (6.5, 4.5),
+    // walks into it to (6.5, 1.5) (04-capabilities/navigation.md, A person's routes stay in the
+    // play area).
+    let Walled { grid, statics } =
+        walled(&["...#....", "...#....", "...#....", "...#....", "........"]);
+    let clearance = grid.clearance(walker());
+    let bounds = Bounds::new([Num::ZERO; 2], [Num::int(8), Num::HALF * 7]).unwrap();
+    let area = HeldArea::of(clearance.grid(), bounds);
+    let mut planner = RoutePlanner::new(clearance.grid(), 1);
+    let mut waypoints = PlannedLegs::default();
+    let mut route = |area: Option<&HeldArea>, from, to| {
+        let walkable = Walkable::of(clearance, &statics).held_to(area);
+        let planned = planner.plan(walkable, from, to, &mut waypoints);
+        (planned.reached, waypoints.points().to_vec())
+    };
+    let (reached, points) = route(None, quarters(6, 6), quarters(26, 6));
+    assert!(reached);
+    assert!(
+        points.iter().any(|point| point.z > Num::int(4)),
+        "{points:?}"
+    );
+    assert_eq!(
+        route(Some(&area), quarters(6, 6), quarters(26, 6)),
+        (false, vec![quarters(10, 6)])
+    );
+    assert_eq!(
+        route(Some(&area), quarters(6, 6), quarters(6, 18)),
+        (false, vec![quarters(6, 14)])
+    );
+    assert_eq!(
+        route(Some(&area), quarters(26, 18), quarters(26, 6)),
+        (true, vec![quarters(26, 6)])
+    );
 }

@@ -292,6 +292,7 @@ impl WalledScene {
                     walls: CrowdWalls::Priced,
                     goal,
                     ignores: None,
+                    area: None,
                 },
             })
             .collect();

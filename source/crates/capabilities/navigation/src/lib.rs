@@ -86,6 +86,7 @@ mod footing;
 mod forced_moves;
 mod gait;
 mod group_box;
+mod held_areas;
 mod held_place;
 mod hemmed;
 mod kind_room;

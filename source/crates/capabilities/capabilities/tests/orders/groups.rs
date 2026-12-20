@@ -5,7 +5,7 @@ use std::num::NonZeroI64;
 use campfire_math::Distance;
 use campfire_navigation::{FlightData, FlightRise};
 use campfire_sim::MatchRate;
-use campfire_units::{Surfaces, WalkPace};
+use campfire_units::{MapBook, PlayArea, Surfaces, WalkPace};
 use campfire_values::TypeScope;
 
 use super::*;
@@ -19,16 +19,24 @@ fn a_move_to_a_group_keeps_its_shape_away_from_its_box_and_shares_one_route_sear
     // (18.5, 8), (21.5, 12) and (19.5, 9); a move to (3, 4), inside the box, sends each to (3, 4)
     // itself. The others stay. Past the wall the three plan one search, where three orders of one
     // unit each plan three; (3, 4) each sees, so its route is the line, with no search
-    // (04-capabilities/navigation.md, A route in sight is a line).
+    // (04-capabilities/navigation.md, A route in sight is a line). In a play area that ends at
+    // x = 15 the move's point is (15, 10), and each offset from it is held to the area too:
+    // (13.5, 8), (15, 12) and (14.5, 9) (04-capabilities/navigation.md, A person's routes stay in
+    // the play area).
     let half = |x: i64, z: i64| Vec3::new(Num::HALF * x, Num::ZERO, Num::HALF * z);
     let away = [half(37, 16), half(43, 24), half(39, 18)];
-    for (goal, goals, one_each, searched) in [
-        ((20, 10), away, false, 1),
-        ((3, 4), [Vec3::from((3, 0, 4)); 3], false, 0),
-        ((20, 10), [Vec3::from((20, 0, 10)); 3], true, 3),
+    let held = [half(27, 16), half(30, 24), half(29, 18)];
+    for (goal, goals, one_each, searched, area_x) in [
+        ((20, 10), away, false, 1, 30),
+        ((3, 4), [Vec3::from((3, 0, 4)); 3], false, 0, 30),
+        ((20, 10), [Vec3::from((20, 0, 10)); 3], true, 3, 30),
+        ((20, 10), held, false, 1, 15),
     ] {
         let mut game = orders_match();
         let bounds = Bounds::new([Num::int(-30); 2], [Num::int(30); 2]).unwrap();
+        MapBook::amend(&mut game, |_, map| map.bounds = bounds);
+        let area = Bounds::new([Num::int(-30); 2], [Num::int(area_x), Num::int(30)]).unwrap();
+        PlayArea::set(&mut game, area);
         let walker = Walker {
             layer: Layer::FIRST,
             radius: Distance::new(Num::ZERO).unwrap(),

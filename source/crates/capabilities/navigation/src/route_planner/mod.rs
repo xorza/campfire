@@ -15,11 +15,13 @@ use crate::pathing_grid::Twin;
 use crate::planned_legs::PlannedLegs;
 use crate::regions::{NearestScratch, Reachable};
 use crate::route::RouteFound;
+use crate::route_planner::held_area::HeldArea;
 use crate::route_planner::open_cells::OpenCells;
 use crate::segment::Segment;
 
 #[cfg(feature = "internals")]
 pub(crate) mod bench;
+pub(crate) mod held_area;
 pub(crate) mod open_cells;
 mod scans;
 mod yield_place;
@@ -79,8 +81,9 @@ pub(crate) struct Scan<T> {
 /// Where a route may go: the clearance of its walker with the static bodies it was marked from;
 /// on a short route, its window and blockers, all of the walker's layer; and on a long route, what
 /// the units that stand cost it, and the walker's twin across the decks, which it may step to at
-/// an entry; and the unit the walker walks into, whose static body blocks none of its lines. A
-/// short route has no twin: it stays on its walker's layer.
+/// an entry; the unit the walker walks into, whose static body blocks none of its lines; and the
+/// play area a person's walker is held to. A short route has no twin: it stays on its walker's
+/// layer.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Walkable<'a> {
     pub(crate) clearance: Clearance<'a>,
@@ -89,6 +92,7 @@ pub(crate) struct Walkable<'a> {
     pub(crate) crowd: Option<CrowdPrice<'a>>,
     pub(crate) twin: Option<Twin<'a>>,
     pub(crate) ignores: Option<StableId>,
+    pub(crate) area: Option<&'a HeldArea>,
 }
 
 /// A short route's window of cells, which it stays in, the units that block it there, and the
@@ -105,8 +109,8 @@ pub(crate) struct Short<'a> {
 /// A square of cells, columns and rows from `low` to `high`, both in, `[column, row]` each.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Window {
-    low: [usize; 2],
-    high: [usize; 2],
+    pub(super) low: [usize; 2],
+    pub(super) high: [usize; 2],
 }
 
 /// The way a walker passes, which a friend that steps aside clears: the walker's place, then the
@@ -193,7 +197,14 @@ impl<'a> Walkable<'a> {
             crowd: None,
             twin: None,
             ignores: None,
+            area: None,
         }
+    }
+
+    /// It, for a walker held to `area`, a person's (04-capabilities/navigation.md, A person's
+    /// routes stay in the play area).
+    pub(crate) const fn held_to(self, area: Option<&'a HeldArea>) -> Self {
+        Self { area, ..self }
     }
 
     /// It, for a walker that walks into `unit`, whose static body it passes through, as Zero
@@ -219,7 +230,7 @@ impl<'a> Walkable<'a> {
             LayerSide::Own => self,
             LayerSide::Twin => {
                 let twin = self.twin.expect("a route on the twin's side has a twin");
-                Self::of(twin.other(), self.statics).ignoring(self.ignores)
+                (Self::of(twin.other(), self.statics).ignoring(self.ignores)).held_to(self.area)
             }
         }
     }
@@ -255,7 +266,8 @@ impl<'a> Walkable<'a> {
     }
 
     /// Whether something blocks a walker along `segment`: a static body, a cell the walls block it
-    /// from, a short route's blocker, or a cell the crowd prices.
+    /// from, a short route's blocker, a cell the crowd prices, or the edge of the area it is held
+    /// to, which it may cross into and not out of.
     pub(crate) fn blocks(&self, segment: Segment) -> bool {
         self.blocks_counting(segment, &mut 0)
     }
@@ -271,6 +283,7 @@ impl<'a> Walkable<'a> {
             });
         *work = work.saturating_add(statics.work);
         statics.blocked
+            || self.area.is_some_and(|area| area.leaves(segment))
             || self.clearance.is_walled(segment, self.crowd, work)
             || self.short.is_some_and(|short| {
                 (short.blockers.iter()).any(|body| body.comes_closer(segment, walker.radius))
@@ -401,7 +414,11 @@ impl RoutePlanner {
         }
         waypoints.clear();
         let grid = walkable.clearance.grid();
-        let goal = grid.clamp(goal);
+        let asked = grid.clamp(goal);
+        // A held walker's goal is the area's point nearest it, which the route reaches short of
+        // the goal asked (04-capabilities/navigation.md, A person's routes stay in the play area).
+        let goal = walkable.area.map_or(asked, |area| area.clamp(asked));
+        let held_short = goal != asked;
         self.mark_blockers(walkable);
         let mut work = 1;
         let side = match walkable.twin {
@@ -427,7 +444,7 @@ impl RoutePlanner {
                 ),
                 expanded: 0,
                 work,
-                reached: true,
+                reached: !held_short,
                 through: false,
             };
         }
@@ -533,7 +550,7 @@ impl RoutePlanner {
             at = self.came_from[at] as usize;
             self.cells.push(Self::number(at));
         }
-        let reached = found && clear && !replaced;
+        let reached = found && clear && !replaced && !held_short;
         let through = walkable.crowd.is_some_and(|crowd| {
             let own = self.cells.iter().map(|&node| node as usize);
             own.filter(|&node| node < self.cells_count)
@@ -714,8 +731,12 @@ impl RoutePlanner {
         let columns = grid.columns();
         let (column, row) = (cell % columns, cell / columns);
         let excused = (side == LayerSide::Own).then_some(&*self.excused);
-        let open =
-            |column: usize, row: usize| Self::passable((&self.overlay, excused), walk, column, row);
+        // A held walker in its area steps to none of the cells past it.
+        let held = walkable.area.filter(|area| area.holds(column, row));
+        let kept = |column: usize, row: usize| held.is_none_or(|area| area.holds(column, row));
+        let open = |column: usize, row: usize| {
+            kept(column, row) && Self::passable((&self.overlay, excused), walk, column, row)
+        };
         // Each straight cell is tested once: a diagonal step needs the two beside it open too.
         let straight = [(0, -1), (-1, 0), (1, 0), (0, 1)]
             .map(|(dx, dz)| open(column.wrapping_add_signed(dx), row.wrapping_add_signed(dz)));
@@ -742,7 +763,8 @@ impl RoutePlanner {
         {
             let (x, z) = (column.wrapping_add_signed(dx), row.wrapping_add_signed(dz));
             let inside = x < columns && z < grid.rows();
-            let entered = inside && Some(self.node(side, z * columns + x)) == search.to;
+            let entered =
+                inside && kept(x, z) && Some(self.node(side, z * columns + x)) == search.to;
             let diagonal = dx != 0 && dz != 0;
             if !entered
                 && !(if diagonal {
