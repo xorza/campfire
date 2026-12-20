@@ -370,11 +370,20 @@ fn a_grant_to_a_fresh_unit_counts_its_inventory_slots() {
     // Hero Y carries 255 inventory slots of a third kind, `bag`, which no choice fills, and no
     // action. Granted two spells of it as it spawns, it would hold 257 slots, past the 256 a unit
     // holds: the grant fails, and its call's spawn with it. Granted one, it holds 256, the spell
-    // after the inventory's slots.
+    // after the inventory's slots. Spawned with none, it holds 255, and two calls of one tick
+    // that grant it one each fill it with the first, and the second fails, as the first's slot
+    // counts though the view the calls read began before it.
     let script = r#"
 fn take_input(ctx, player, name, value) {
+    if value == "more" {
+        ctx.grant(ctx.unit(ctx.state.count), "bag", ["blink"]);
+        return;
+    }
     let id = ctx.spawn_unit("hero-y", "a", ctx.map.markers("camp")[0].position, player);
-    ctx.grant(id, "bag", if value == "two" { ["blink", "blink"] } else { ["blink"] });
+    ctx.state.count = id.id;
+    if value != "none" {
+        ctx.grant(id, "bag", if value == "two" { ["blink", "blink"] } else { ["blink"] });
+    }
 }
 "#;
     let mut set = mode_packages(&format!("{script}{PICKING}"));
@@ -426,6 +435,20 @@ fn take_input(ctx, player, name, value) {
             .take(255)
             .all(|slot| slot.action.is_none() && slot.kind == bag)
     );
+    Mode::tick_inputs(&mut game, &[(0, input("probe", "none"))]);
+    Mode::tick_inputs(
+        &mut game,
+        &[(0, input("probe", "more")), (0, input("probe", "more"))],
+    );
+    assert_eq!(
+        Mode::failures(&mut game),
+        [FailureKind::Api(ModeRefusal::TooManySlots.refused())]
+    );
+    let counts = owned(&mut game)
+        .iter()
+        .map(ActionSlots::len)
+        .collect::<Vec<_>>();
+    assert_eq!(counts, [ActionSlots::LIMIT; 2]);
 }
 
 #[test]

@@ -7,6 +7,7 @@ use campfire_script::{
     CallError, CallExtension, CallParams, CallStart, Commit, Frame, ListPlace, ParamScope,
     ScriptRole, ScriptValue, StateValue,
 };
+use campfire_sim::StableId;
 use campfire_units::{AudienceAll, AudienceNone};
 use campfire_values::Scalar;
 
@@ -27,8 +28,10 @@ use crate::region_visits::RegionVisits;
 /// the mode's own script sees it, the mode's state, which it writes and reads back, and which
 /// commits with the choices it makes before its effects apply; the bodies the batch's calls
 /// spawned, which a body spawned next needs room from, as the batch's view holds none of them;
-/// and the order its searches for room visit a grid's points in, made as the mode installs, so
-/// no call orders them (04-capabilities/navigation.md, A search's order has an owner).
+/// the slots the batch's calls granted each unit that stood, which a grant after them counts, as
+/// the batch's view holds its slots as the batch began; and the order its searches for room
+/// visit a grid's points in, made as the mode installs, so no call orders them
+/// (04-capabilities/navigation.md, A search's order has an owner).
 #[derive(Debug)]
 pub(crate) struct ModeCall {
     book: Arc<ModeSpec>,
@@ -49,6 +52,8 @@ pub(crate) struct ModeCall {
     visits: RegionVisits,
     /// How many of `bodies` the batch's committed calls spawned.
     committed: usize,
+    /// How many slots the batch's calls granted each unit that stood, a unit once.
+    granted: Vec<(StableId, usize)>,
     pub(crate) search_order: GridOrder,
 }
 
@@ -61,6 +66,7 @@ impl CallExtension for ModeCall {
     fn begin_batch(&mut self, world: &World) {
         self.bodies.clear();
         self.committed = 0;
+        self.granted.clear();
         let players = self.book.teams.players();
         self.players
             .refresh(world, &self.book.schema.players, players);
@@ -141,6 +147,7 @@ impl ModeCall {
             result: None,
             bodies: Vec::new(),
             committed: 0,
+            granted: Vec::new(),
             players: PlayerStates::default(),
             visits: RegionVisits::default(),
             search_order: GridOrder::build(),
@@ -162,6 +169,22 @@ impl ModeCall {
     /// choices, and ends the match (03-game-scripting.md, Rules scripts in order).
     pub(crate) fn holds_mode(&self) -> bool {
         self.running == Some(self.book.schema.mode)
+    }
+
+    /// How many slots the batch's calls granted `id`, a unit that stood.
+    pub(crate) fn granted_to(&self, id: StableId) -> usize {
+        self.granted
+            .iter()
+            .find(|&&(granted, _)| granted == id)
+            .map_or(0, |&(_, count)| count)
+    }
+
+    /// Counts `count` slots granted `id`, a unit that stood, as a grant applies.
+    pub(crate) fn grant(&mut self, id: StableId, count: usize) {
+        match self.granted.iter_mut().find(|(granted, _)| *granted == id) {
+            Some((_, held)) => *held += count,
+            None => self.granted.push((id, count)),
+        }
     }
 
     /// The match's mode.
