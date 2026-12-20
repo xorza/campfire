@@ -1,5 +1,8 @@
 //! The hunt of `orders` (04-capabilities/control.md, A hunt seeks the nearest enemy anywhere).
 
+use campfire_math::Distance;
+use campfire_navigation::{Party, PartyKey};
+use campfire_sim::SnapshotError;
 use campfire_units::StatusTags;
 use campfire_vision::Sight;
 
@@ -262,4 +265,114 @@ fn a_hunt_is_dropped_in_a_mode_of_no_hunt_and_by_a_unit_of_no_scan() {
         [(Some(hunters.dummy), OrderDropCause::NoScan, false)]
     );
     assert_eq!(hunters.next_seek(), Some(Tick::new(6)));
+}
+
+#[test]
+fn a_restore_refuses_a_held_order_whose_parts_it_would_refuse_as_given() {
+    // The hunt's match keeps hunts but no guard and no wander, its map has one region, and its
+    // bounds reach 50 m; the hunter has one slot, its weapon's. Each order its parts would hold
+    // restores, and each they would refuse is refused by the held order's name, before the
+    // wind-down gives it.
+    let start = || {
+        let mut game = Books::load(true).game;
+        game.insert_resource(RegionBook::new(vec![block([-40, -10], [-20, 10])]));
+        game
+    };
+    let mut hunters = Hunters::place(true, &[]);
+    hunters
+        .game
+        .insert_resource(RegionBook::new(vec![block([-40, -10], [-20, 10])]));
+    let hunter = hunters.hunter;
+    let slots = hunters.game.part::<ActionSlots>(hunter).len();
+    assert_eq!(slots, 1);
+    let past = Vec3::new(Vec3::BOUND + Num::ONE, Num::ZERO, Num::ZERO);
+    let party = |goal| {
+        Some(Party {
+            key: PartyKey::Spawn(hunter),
+            goal,
+        })
+    };
+    let guard = |span| UnitOrder::Guard {
+        x: Num::ZERO,
+        z: Num::ZERO,
+        targets: GuardTargets::All,
+        span,
+    };
+    let sweep = |scan| {
+        GuardSpan::Sweep(GuardSweep {
+            reach: Distance::new(Num::ONE).unwrap(),
+            scan,
+        })
+    };
+    let walk = |party| UnitOrder::Move {
+        x: Num::ZERO,
+        z: Num::ZERO,
+        party,
+        pace: None,
+    };
+    let cases = [
+        (UnitOrder::Stop, true),
+        (UnitOrder::Hunt { region: None }, true),
+        (
+            UnitOrder::Hunt {
+                region: Some(RegionId::new(0)),
+            },
+            true,
+        ),
+        (
+            UnitOrder::Hunt {
+                region: Some(RegionId::new(1)),
+            },
+            false,
+        ),
+        (guard(sweep(Ticks::ONE)), true),
+        (guard(sweep(Ticks::ZERO)), false),
+        (guard(GuardSpan::Ranges), false),
+        (guard(GuardSpan::Region(RegionId::new(0))), false),
+        (UnitOrder::Wander, false),
+        (walk(party(Vec3::ZERO)), true),
+        (walk(party(past)), false),
+        (
+            UnitOrder::Attack {
+                aim: AttackAim::Ground(Vec3::ZERO),
+            },
+            true,
+        ),
+        (
+            UnitOrder::Attack {
+                aim: AttackAim::Ground(past),
+            },
+            false,
+        ),
+        (
+            UnitOrder::Slot {
+                slot: 0,
+                target: ActionTarget::Point(Vec3::ZERO),
+            },
+            true,
+        ),
+        (
+            UnitOrder::Slot {
+                slot: 0,
+                target: ActionTarget::Point(past),
+            },
+            false,
+        ),
+        (
+            UnitOrder::Slot {
+                slot: 1,
+                target: ActionTarget::None,
+            },
+            false,
+        ),
+    ];
+    let refused = SnapshotError::Invalid {
+        ty: HeldOrder::NAME,
+        id: Some(hunter),
+    };
+    for (order, holds) in cases {
+        hunters.game.insert_parts(hunter, HeldOrder::holding(order));
+        let refusal = Release::refusal_into(&hunters.game, &mut start());
+        assert_eq!(refusal, (!holds).then(|| refused.clone()), "{order:?}");
+    }
 }

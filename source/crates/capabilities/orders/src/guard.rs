@@ -39,6 +39,25 @@ pub enum GuardSpan {
     Sweep(GuardSweep),
 }
 
+impl GuardSpan {
+    /// Whether a guard may span it in `world`: a sweep scans at least each tick, and the others
+    /// need a mode that keeps guards, a region one of the map's.
+    pub(crate) fn runs_in(self, world: &World) -> bool {
+        let guards = || {
+            world
+                .get_resource::<GuardBook>()
+                .is_some_and(|book| book.0.is_some())
+        };
+        match self {
+            Self::Sweep(sweep) => sweep.scan >= Ticks::ONE,
+            Self::Region(region) => {
+                guards() && world.resource::<RegionBook>().get(region).is_some()
+            }
+            Self::Ranges => guards(),
+        }
+    }
+}
+
 /// A guard that sweeps its post's area: it takes what lies within `reach` of its post, holds it
 /// while it lies there, scans each `scan`, and ends once a scan finds nothing with its unit back
 /// at its post (04-capabilities/control.md, A guard may sweep an area).
@@ -156,19 +175,8 @@ impl SimComponent for Guard {
     // Its point lies within the world's bound, as a place does, and it sweeps or the mode keeps
     // guards; a sweep scans at least each tick, and a region is the map's.
     fn check(&self, world: &World, _: Entity) -> bool {
-        let guards = world
-            .get_resource::<GuardBook>()
-            .is_some_and(|book| book.0.is_some());
-        self.0.is_none_or(|post| {
-            let runs = match post.span {
-                GuardSpan::Sweep(sweep) => sweep.scan >= Ticks::ONE,
-                GuardSpan::Region(region) => {
-                    guards && world.resource::<RegionBook>().get(region).is_some()
-                }
-                GuardSpan::Ranges => guards,
-            };
-            runs && post.at.within_bound()
-        })
+        self.0
+            .is_none_or(|post| post.span.runs_in(world) && post.at.within_bound())
     }
 }
 

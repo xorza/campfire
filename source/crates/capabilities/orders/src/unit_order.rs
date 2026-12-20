@@ -259,6 +259,43 @@ impl UnitOrder {
         }
     }
 
+    /// Whether `entity` may hold `self` in `world`, to be given as its wind-down ends, as the
+    /// parts it becomes check them: a slot one of its unit's, as the cast it starts reads it, and
+    /// its target's point, an attack's aim's and a party's goal within the bound of a place, as
+    /// the action and the route they start hold them; a hunt, a guard or a wander the mode keeps,
+    /// of a region of the map's. The ground points it names are clamped to the map's bounds as it
+    /// is given.
+    fn holds_in(self, world: &World, entity: Entity) -> bool {
+        let slot_of = |slot| {
+            world
+                .get::<ActionSlots>(entity)
+                .is_some_and(|slots| usize::from(slot) < slots.len())
+        };
+        match self {
+            Self::Slot { slot, target } => slot_of(slot) && target.within_bound(),
+            Self::Build { slot, .. } | Self::Gather { slot, .. } => slot_of(slot),
+            Self::Attack { aim } => aim.within_bound(),
+            Self::Hunt { region } => Hunt::admits(world, region),
+            Self::Guard { span, .. } => span.runs_in(world),
+            Self::Wander => WanderAbout::admits(world),
+            Self::Move { party, .. } | Self::AttackMove { party, .. } => {
+                party.is_none_or(|party| party.goal.within_bound())
+            }
+            Self::Aim { .. }
+            | Self::FollowPath
+            | Self::Reset
+            | Self::Stop
+            | Self::Repair { .. }
+            | Self::Dock { .. }
+            | Self::Use { .. }
+            | Self::Enter { .. }
+            | Self::Exit { .. }
+            | Self::Evacuate
+            | Self::Waypoint { .. }
+            | Self::Formation { .. } => true,
+        }
+    }
+
     pub(crate) fn give(
         self,
         unit: OrderedUnitItem<'_, '_>,
@@ -558,19 +595,8 @@ impl SimComponent for HeldOrder {
     const NAME: &'static str = "orders.held_order";
     type Host = UnitEntity;
 
-    // A held order of a slot names one its unit has, as the cast it starts reads it.
     fn check(&self, world: &World, entity: Entity) -> bool {
-        let Some(
-            UnitOrder::Slot { slot, .. }
-            | UnitOrder::Build { slot, .. }
-            | UnitOrder::Gather { slot, .. },
-        ) = self.0
-        else {
-            return true;
-        };
-        world
-            .get::<ActionSlots>(entity)
-            .is_some_and(|slots| usize::from(slot) < slots.len())
+        self.0.is_none_or(|order| order.holds_in(world, entity))
     }
 }
 
@@ -594,4 +620,16 @@ impl TimedProcess for HeldOrder {
 impl Replication for HeldOrder {
     const KIND: DataKind = DataKind::Unit;
     type Sending = SentPredicted;
+}
+
+#[cfg(feature = "internals")]
+pub(crate) mod internals {
+    use crate::unit_order::{HeldOrder, UnitOrder};
+
+    impl HeldOrder {
+        /// Holding `order`, as a unit given it in its wind-down does.
+        pub const fn holding(order: UnitOrder) -> Self {
+            Self(Some(order))
+        }
+    }
 }

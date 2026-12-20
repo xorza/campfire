@@ -21,17 +21,21 @@ impl WanderAbout {
     pub const fn place(self) -> Vec3 {
         self.0
     }
+
+    /// Whether a unit may wander about a place: only in a mode that says how far.
+    pub(crate) fn admits(world: &World) -> bool {
+        world
+            .get_resource::<WanderBook>()
+            .is_some_and(|book| book.0.is_some())
+    }
 }
 
 impl SimComponent for WanderAbout {
     const NAME: &'static str = "orders.wander_about";
     type Host = UnitEntity;
 
-    // A unit wanders about a place only in a mode that says how far.
     fn check(&self, world: &World, _: Entity) -> bool {
-        world
-            .get_resource::<WanderBook>()
-            .is_some_and(|book| book.0.is_some())
+        Self::admits(world)
     }
 }
 
