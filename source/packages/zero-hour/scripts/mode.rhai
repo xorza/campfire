@@ -1432,8 +1432,7 @@ fn map_queue_units(ctx, map, player) {
             }
             if order.factory < 0 && order.done < order.need {
                 let factory = this.map_factory(ctx, map, player, unit_type, record.first);
-                if factory != () {
-                    map_send(ctx, [factory], #{ slot: #{ slot: `train_${unit_type}`, target: "none" } });
+                if factory != () && map_train(ctx, factory, unit_type) {
                     order.factory = factory.id;
                     order.given = this.frame;
                 }
@@ -1726,8 +1725,7 @@ fn map_reinforce(ctx, map, player, least) {
         this.map_order(ctx, [unit], "stop");
     } else {
         let factory = this.map_factory(ctx, map, player, unit_type, false);
-        if factory != () {
-            map_send(ctx, [factory], #{ slot: #{ slot: `train_${unit_type}`, target: "none" } });
+        if factory != () && map_train(ctx, factory, unit_type) {
             order.factory = factory.id;
             order.given = this.frame;
         }
@@ -1911,8 +1909,9 @@ fn map_gather(ctx, unit, anchor) {
 
 // The factory of `player`'s build list to train `unit_type`, of the frame's run `this`, as
 // `AIPlayer::findFactory` finds one: a building of the list its player owns, no site, that may
-// start the train, the first idle, else, when `busy_ok`, the last busy; `()` of none. One a team's
-// order trains at is busy.
+// start the train whatever its cost, as `isPossibleToMakeUnit` counts none, the first idle, else,
+// when `busy_ok`, the last busy; `()` of none. One a team's order trains at is busy
+// (04-capabilities/production.md, A computer side's team waits for its money).
 fn map_factory(ctx, map, player, unit_type, busy_ok) {
     let entries = map.data.get("ai").get("bases");
     let me = ctx.players[player];
@@ -1928,7 +1927,7 @@ fn map_factory(ctx, map, player, unit_type, busy_ok) {
         }
         let factory = ctx.unit(memory[at * 5]);
         if factory == () || !factory.is_alive || factory.owner != me
-            || factory.site_progress != () || !ctx.can_start(factory, action) {
+            || factory.site_progress != () || !ctx.can_start_unpaid(factory, action) {
             continue;
         }
         if factory.queue.is_empty() && !this.map_trains_at(factory.id) {
@@ -1939,6 +1938,18 @@ fn map_factory(ctx, map, player, unit_type, busy_ok) {
         }
     }
     busy
+}
+
+// Orders `factory` to train a unit of `unit_type` once its side affords it, as `startTraining`'s
+// `queueCreateUnit` queues one only then, so an order short of money tries again: whether it
+// ordered it.
+fn map_train(ctx, factory, unit_type) {
+    let action = `train_${unit_type}`;
+    if !ctx.can_start(factory, action) {
+        return false;
+    }
+    map_send(ctx, [factory], #{ slot: #{ slot: action, target: "none" } });
+    true
 }
 
 // Whether an order of a team being built trains at the factory of the id `id`, of the frame's run

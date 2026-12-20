@@ -385,6 +385,11 @@ fn a_build_waits_for_its_sides_units_then_recruits_what_it_can_and_trains_the_re
     // its side's pass of the same frame recruits Idle into the first, sends it home, and orders
     // Barracks to train the second, which pays for it. The trooper it trains a second on joins
     // Squad, whose orders are then all built, so it is ready, and starts once both idle at home.
+    // Of 25 money, short of a trooper's 30 but past half Squad's cost of 1.5 troopers, 22, Barracks
+    // is Squad's factory still, as `AIPlayer::findFactory` counts no cost: as the side's timer
+    // ends at frame 1, Wanted's conditions build Squad, which recruits Idle, and its second order
+    // waits for the money, ordering no train it would refuse (04-capabilities/production.md, A
+    // computer side's team waits for its money).
     let actions = format!("{BUILD}, {ALLOW}, {BUILD}");
     let mut play = TeamMatch::start(Field {
         actions: &actions,
@@ -414,6 +419,20 @@ fn a_build_waits_for_its_sides_units_then_recruits_what_it_can_and_trains_the_re
     play.play(900);
     assert_eq!(play.ints("map_team_states"), [1]);
     assert_eq!(play.ints("map_ai_queue"), Vec::<i64>::new());
+    let poor = "{ kind = \"player_set_money\", params = [{ player = 1 }, 25] }";
+    let actions = format!("{poor}, {ALLOW}");
+    let mut play = TeamMatch::start(Field {
+        actions: &actions,
+        squad: WANTED,
+        ..Field::default()
+    });
+    play.play(60);
+    assert_eq!(
+        play.ints("map_ai_queue"),
+        [0, 1, 0, 0, 0, -1, 2, 0, 1, 1, 1, -1, -1, 0, 0, 1, 0, -1, -1]
+    );
+    assert_eq!(play.troopers().len(), 2);
+    assert_eq!(play.ints("map_unit_ids"), [idle]);
 }
 
 #[test]

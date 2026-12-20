@@ -117,7 +117,7 @@ fn a_research_pays_as_it_joins_gives_its_modifier_as_it_ends_and_never_runs_twic
     let now = game.resource::<SimTick>().start();
     let mut checks = SystemState::<StartChecks<'_, '_>>::new(&mut game);
     let may_start = [second, theirs].map(|id| checks.get(&game).unwrap().may_start(id, 0, now));
-    assert_eq!(may_start, [false, true]);
+    assert_eq!(may_start, [None, Some(StartCost::Afforded)]);
     Production::order_train(&mut game, second);
     Production::order_train(&mut game, theirs);
     game.step();

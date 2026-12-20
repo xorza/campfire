@@ -15,6 +15,10 @@ impl Price {
     /// The whole cost.
     pub const FULL: Self = Self(Num::ONE);
 
+    /// None of the cost, as a read of whether an action may start whatever its player holds
+    /// prices it.
+    pub const NONE: Self = Self(Num::ZERO);
+
     /// The price of a cost share `share` over the whole: times one plus the share, none below
     /// nothing.
     pub fn of_share(share: Num) -> Self {

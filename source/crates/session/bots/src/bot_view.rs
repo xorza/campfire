@@ -120,7 +120,8 @@ impl<S: TeamSight> BotView<'_, '_, S> {
     }
 
     /// Puts in `facts` what the units of the player of `player_slot` are in tick `now`: each train
-    /// and build each may start, as the order's own checks find them, by unit, rising, then by
+    /// and build each may start whatever its cost, with what it costs, as the order's own checks
+    /// find them, by unit, rising, then by
     /// slot; and each whose action has begun, with the action, by unit, rising.
     pub(crate) fn facts(
         &self,
@@ -155,13 +156,13 @@ impl<S: TeamSight> BotView<'_, '_, S> {
                 .indexed()
                 .filter_map(|(at, slot)| Some((at, slot.action?)));
             for (at, action) in held {
-                if self.starts.may_start(id, at, now) {
-                    starts.push((id, action));
+                if let Some(cost) = self.starts.may_start(id, at, now) {
+                    starts.push((id, action, cost));
                 }
             }
         }
         debug_assert!(
-            starts.is_sorted_by_key(|&(id, _)| id),
+            starts.is_sorted_by_key(|&(id, ..)| id),
             "the units of a bot's facts rise"
         );
         debug_assert!(

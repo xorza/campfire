@@ -1491,19 +1491,20 @@ fn a_place_search_takes_the_nearest_point_of_its_grid_where_its_build_passes() {
     } = Building::new(Rules::of(Style::Alone));
     let builder = yard.builder(&mut game, halves(-12, 0), Team::new(0), 0);
     assert_eq!(search(&mut game, builder, 8, 0), point(0, 0));
-    // The builder may start its build of 15 gold with its player's 100, and not with 14.
+    // The builder may start its build of 15 gold with its player's 100, its player affording it;
+    // with 14 it may start it whatever its cost, its player short of it.
     let may_start = |game: &mut Match| {
         let now = game.resource::<SimTick>().end();
         let mut checks = SystemState::<StartChecks<'_, '_>>::new(game);
         checks.get(game).unwrap().may_start(builder, 0, now)
     };
-    assert!(may_start(&mut game));
+    assert_eq!(may_start(&mut game), Some(StartCost::Afforded));
     let mut held = game.player_resources_mut(PlayerSlot::new(0)).unwrap();
     held.pay(&[ResourceAmount {
         resource: shop.gold,
         amount: 86,
     }]);
-    assert!(!may_start(&mut game));
+    assert_eq!(may_start(&mut game), Some(StartCost::Short));
     for (seen, found) in [
         (TeamSet::of(Team::new(0)), point(0, -1)),
         (TeamSet::of(Team::new(1)), point(0, 0)),

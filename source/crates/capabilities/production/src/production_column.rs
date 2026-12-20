@@ -23,6 +23,7 @@ use crate::player_supply::PlayerSupply;
 use crate::power_book::PowerBook;
 use crate::queued_spec::QueuedSpec;
 use crate::site::{Site, SiteProgress};
+use crate::start_cost::StartCost;
 use crate::supply_book::SupplyBook;
 use crate::train_queue::TrainQueue;
 
@@ -51,8 +52,9 @@ pub struct ProductionColumn {
     held: Vec<HeldCount>,
     players: Option<(WorldId, Counts)>,
     queued: ById<ActionId, QueuedSpec>,
-    /// What each unit of a player the mode plays may start, by unit, then action, rising.
-    played: Vec<(StableId, ActionId)>,
+    /// What each unit of a player the mode plays may start whatever its cost, with whether its
+    /// player affords it, by unit, then action, rising.
+    played: Vec<(StableId, ActionId, StartCost)>,
 }
 
 /// Each player's supply and power, of the world the query was made for.
@@ -231,16 +233,23 @@ impl ProductionColumn {
     }
 
     /// Whether the unit `id` of a player the mode plays may start, as the tick began, the train,
-    /// the research or the build of an action in one of its slots that `is` takes; false in a view
-    /// with no production, and for a unit of a player the mode plays not.
-    pub fn may_start(view: &View, id: StableId, mut is: impl FnMut(ActionId) -> bool) -> bool {
+    /// the research or the build of an action in one of its slots that `is` takes, whatever its
+    /// cost, and what it costs, `Afforded` when any such start is; none in a view with no
+    /// production, and for a unit of a player the mode plays not.
+    pub fn may_start(
+        view: &View,
+        id: StableId,
+        mut is: impl FnMut(ActionId) -> bool,
+    ) -> Option<StartCost> {
         let found = view.column(|column: &Self| {
-            let from = column.played.partition_point(|&(unit, _)| unit < id);
+            let from = column.played.partition_point(|&(unit, ..)| unit < id);
             (column.played[from..].iter())
-                .take_while(|&&(unit, _)| unit == id)
-                .any(|&(_, action)| is(action))
+                .take_while(|&&(unit, ..)| unit == id)
+                .filter(|&&(_, action, _)| is(action))
+                .map(|&(.., cost)| cost)
+                .min()
         });
-        found.unwrap_or(false)
+        found.flatten()
     }
 
     /// How many living, complete units of `unit_type` `player_slot` holds, its riders among them,

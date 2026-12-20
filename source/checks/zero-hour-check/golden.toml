@@ -4,7 +4,7 @@ drive_ticks = 1600
 
 [fingerprints]
 game = "7e6262859db6c0cb125af9a095c49a9ff19d204f0ba7a963fa8a80089f1e76c9"
-rules = "b9a59ed47be616569cb4f798fc7cbe8a2a6d8291a845dd5d010697bfc87f01ac"
+rules = "156f1f99c0728e8e985a51d44879be61e8ed801a644dd41165c5708680756175"
 
 [map]
 heights = [270, 340]
@@ -2124,7 +2124,7 @@ mode_tick_most = 146291
 [work.usa02.scripts]
 action = 0
 modifier = 0
-mode = 1337498603
+mode = 1337498801
 ai = 0
 bot = 0
 

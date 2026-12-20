@@ -5,7 +5,6 @@ The issue log: every open problem of the project, under the step it waits for. T
 ## Decide
 
 - **Navigation.** A person's units may be sent, and walk round, outside the play area a mode moves, as `MD_USA01`'s infantry walks past the border from the base to the depot, where Zero Hour keeps a person's routes and goals within the active border and lets a computer's leave it: the routes of a person's units held to the play area, or every unit's.
-- **Zero Hour.** A computer side's build of a team is refused while the side lacks the money to train a type of it, as a factory is found by `ctx.can_start`, which counts the cost, where `AIPlayer::isPossibleToBuildTeam` queues a team short of money and trains it as the money comes, in a mission's side and the skirmish bot alike: a read of whether a unit may start an action whatever its cost, or the build refused as now.
 - **Zero Hour.** A mission's computer side builds only where its team sees, as a build order tests every player's place by its team's sight, where `AIPlayer::buildStructureWithDozer` tests no shroud, so a side rebuilds no building whose place it sees no more: a computer side's build that skips the sight test, or the test kept for every player.
 
 ## Research
