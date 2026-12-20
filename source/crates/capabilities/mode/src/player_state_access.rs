@@ -1,5 +1,5 @@
 use campfire_common::PlayerSlot;
-use campfire_script::{ApiBuilder, ApiError, Checked, Ctx, ScriptHandle, ScriptValue};
+use campfire_script::{ApiBuilder, ApiError, Checked, Ctx, HandleHolds, ScriptHandle, ScriptValue};
 
 use crate::mode_call::ModeCall;
 use crate::mode_ctx::ModeCtx;
@@ -52,4 +52,5 @@ impl PlayerStateAccess {
 impl ScriptHandle for PlayerStateAccess {
     const NAME: &'static str = "PlayerState";
     const TITLE: &'static str = "A player's state";
+    const HOLDS: HandleHolds = HandleHolds::Call;
 }

@@ -24,6 +24,7 @@ pub(crate) mod error;
 pub(crate) mod event_phase;
 pub(crate) mod frame;
 pub(crate) mod given_names;
+pub(crate) mod handle_holds;
 pub(crate) mod hook;
 pub(crate) mod hook_set;
 mod id_args;

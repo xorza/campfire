@@ -8,7 +8,7 @@ use campfire_common::{PlayerSlot, Tick};
 use campfire_sim::StableId;
 
 use crate::script_host::ScriptId;
-use crate::scripts::call_start::CallStart;
+use crate::scripts::call_start::{CallStart, DrawsFrom};
 use crate::scripts::ctx::Ctx;
 use crate::scripts::hook::{Hook, HookDecl};
 use crate::scripts::hook_set::HookSet;
@@ -72,16 +72,27 @@ pub struct ModeAnswer<'a, 'w> {
     resume: u8,
     /// How many scripts answered the call that waits.
     partial: u8,
+    /// How many of the first events still to answer lie past the queue's bound, and draw from
+    /// no budget.
+    over: usize,
 }
 
 impl<'a, 'w> ModeAnswer<'a, 'w> {
-    /// The answer through `scripts` at `now`, of whose first event `resume` of the scripts that
-    /// define its hook answered it before.
+    /// The most events of a queue that wait for the mode's budget: those past it, the first of
+    /// the queue, draw from none, as `calc_damage` does, so every event is answered on every
+    /// replica and no queue grows past it from tick to tick (03-game-scripting.md, An event waits
+    /// in the scripts that did not answer it).
+    pub const MOST_WAITING: usize = 4_096;
+
+    /// The answer through `scripts` at `now` of a queue of `waiting` events, each answered by one
+    /// `call_from` or `call_in`, of whose first `resume` of the scripts that define its hook
+    /// answered it before.
     pub const fn new(
         batch: &'a mut ScriptBatch<'w>,
         scripts: &'a [ListedScript],
         now: Tick,
         resume: u8,
+        waiting: usize,
     ) -> Self {
         Self {
             batch,
@@ -89,7 +100,17 @@ impl<'a, 'w> ModeAnswer<'a, 'w> {
             now,
             resume,
             partial: 0,
+            over: waiting.saturating_sub(Self::MOST_WAITING),
         }
+    }
+
+    /// What the next event draws from: none while it lies past the queue's bound.
+    const fn next_draws_from(&mut self) -> DrawsFrom {
+        if self.over == 0 {
+            return DrawsFrom::Budget;
+        }
+        self.over -= 1;
+        DrawsFrom::Nothing
     }
 
     /// The `ctx` of the calls.
@@ -125,12 +146,18 @@ impl<'a, 'w> ModeAnswer<'a, 'w> {
         args: impl Fn(&Ctx) -> Option<H::Args>,
     ) -> ControlFlow<()> {
         let hook = Hook::of::<H>();
+        let draws_from = self.next_draws_from();
         let skip = usize::from(mem::take(&mut self.resume));
         let defining = self.scripts.iter().enumerate();
         let defining = defining.filter(|(_, listed)| listed.hooks.contains(hook));
         for (answered, (at, listed)) in defining.enumerate().skip(skip) {
             let place = ListPlace::new(at).expect("a mode's list is within its limit");
-            match self.answer_in::<H>(place, listed.script, id, payer, &args) {
+            let start = CallStart {
+                payer,
+                draws_from,
+                ..CallStart::listed(place, self.now)
+            };
+            match self.answer_in::<H>(&start, listed.script, id, &args) {
                 Outcome::Answered => {}
                 Outcome::NoCall => return ControlFlow::Continue(()),
                 Outcome::Waits => {
@@ -151,35 +178,36 @@ impl<'a, 'w> ModeAnswer<'a, 'w> {
         id: Option<StableId>,
         args: impl Fn(&Ctx) -> Option<H::Args>,
     ) -> ControlFlow<()> {
+        let draws_from = self.next_draws_from();
         let Some(listed) = self.scripts.get(place.index()) else {
             return ControlFlow::Continue(());
         };
         if !listed.hooks.contains(Hook::of::<H>()) {
             return ControlFlow::Continue(());
         }
-        match self.answer_in::<H>(place, listed.script, id, None, &args) {
+        let start = CallStart {
+            draws_from,
+            ..CallStart::listed(place, self.now)
+        };
+        match self.answer_in::<H>(&start, listed.script, id, &args) {
             Outcome::Answered | Outcome::NoCall => ControlFlow::Continue(()),
             Outcome::Waits => ControlFlow::Break(()),
         }
     }
 
-    /// Runs `H` in `script`, at `place` in the list, with the arguments `args` gives.
+    /// Runs `H` in `script`, a call that starts as `start` says, for `id`, with the arguments
+    /// `args` gives.
     fn answer_in<H: HookDecl>(
         &mut self,
-        place: ListPlace,
+        start: &CallStart,
         script: ScriptId,
         id: Option<StableId>,
-        payer: Option<PlayerSlot>,
         args: &impl Fn(&Ctx) -> Option<H::Args>,
     ) -> Outcome {
         let Some(args) = args(self.batch.ctx()) else {
             return Outcome::NoCall;
         };
-        let start = CallStart {
-            payer,
-            ..CallStart::listed(place, self.now)
-        };
-        let answered = self.batch.answer(start, Hook::of::<H>(), id, |batch| {
+        let answered = self.batch.answer(*start, Hook::of::<H>(), id, |batch| {
             batch.call::<H>(script, args).map(drop)
         });
         match answered {

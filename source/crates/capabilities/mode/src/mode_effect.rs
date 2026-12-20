@@ -22,6 +22,7 @@ use crate::match_fade::MatchFade;
 use crate::match_mix::{MatchMix, MixPart};
 use crate::match_music::MatchMusic;
 use crate::match_stage::{MatchStage, StageChange, WreckTimes};
+use crate::mode_call::ModeCall;
 use crate::mode_sound_id::ModeSoundId;
 use crate::mode_world::ModeWorldCrate;
 use crate::save_asked::SaveAsked;
@@ -192,6 +193,7 @@ impl Effect for ModeEffect {
                 let Some(entity) = world.entity_of(id) else {
                     return;
                 };
+                ModeCall::of_mut(frame).grant(id, grant.abilities.len());
                 let mut unit = world.entity_mut(entity);
                 if let Ok(mut held) = unit.get_components_mut::<SlotsMut>() {
                     grant.apply(&mut held);

@@ -26,7 +26,7 @@ impl AttackAim {
     }
 
     /// Whether its point, when it is one, lies within the world's bound, as a restore checks it.
-    pub(crate) const fn within_bound(self) -> bool {
+    pub const fn within_bound(self) -> bool {
         match self {
             Self::Ground(at) => at.within_bound(),
             Self::Enemy(_) | Self::Forced(_) => true,

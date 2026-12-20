@@ -77,13 +77,21 @@ fn channel(mode: ChannelMode) -> Receiving {
 
 /// A channel of `mode` under a budget of `limit` bytes.
 fn channel_within(mode: ChannelMode, limit: usize) -> Receiving {
-    let channel = ChannelReceiver::new(
-        ChannelTypeId::of::<LoneChannel>(),
-        "LoneChannel",
-        &ChannelSetup {
+    channel_of(
+        ChannelSetup {
             mode,
             ..ChannelSetup::default()
         },
+        limit,
+    )
+}
+
+/// A channel of `setup` under a budget of `limit` bytes.
+fn channel_of(setup: ChannelSetup, limit: usize) -> Receiving {
+    let channel = ChannelReceiver::new(
+        ChannelTypeId::of::<LoneChannel>(),
+        "LoneChannel",
+        &setup,
         ChannelReader::Messages,
     );
     Receiving {
@@ -537,4 +545,117 @@ fn reassembly_reserves_budget_and_the_head_is_reserved_anyway() {
         BufferOutcome::OverBudget
     );
     assert_eq!((ordered.partial_fragments(), ordered.held()), (0, stored));
+}
+
+/// A channel of `mode` that holds four messages, with room to spare in its budget.
+fn channel_of_four(mode: ChannelMode) -> Receiving {
+    channel_of(
+        ChannelSetup {
+            mode,
+            max_messages: NonZeroU16::new(4).unwrap(),
+            ..ChannelSetup::default()
+        },
+        usize::MAX,
+    )
+}
+
+/// The ids of the messages `channel` gives its reader, in order.
+fn read_ids(channel: &mut Receiving) -> Vec<Option<u16>> {
+    core::iter::from_fn(|| channel.read_message())
+        .map(|message| message.message_id.map(|id| id.0))
+        .collect()
+}
+
+#[test]
+fn an_unreliable_channel_drops_and_counts_what_passes_its_count() {
+    let mut channel = channel_of_four(ChannelMode::UnorderedUnreliable);
+    for tick in 0..6 {
+        assert_eq!(
+            receive(&mut channel, message(None, tick, b"m")).unwrap(),
+            BufferOutcome::Stored
+        );
+    }
+    // A fragmented message that completes into the full list is dropped too, and its partial's
+    // charge goes back.
+    let [first, second] = fragments(9);
+    receive(&mut channel, first).unwrap();
+    assert!(channel.held() > 0);
+    assert_eq!(
+        receive(&mut channel, second).unwrap(),
+        BufferOutcome::Stored
+    );
+    assert_eq!(channel.held(), 0);
+    // Four of the six whole ones fit the count; the fifth, the sixth and the fragmented one are
+    // dropped.
+    assert_eq!(read_ids(&mut channel), [None; 4]);
+    assert_eq!(channel.take_vitals(SampleWindow::Second).dropped, 3);
+}
+
+#[test]
+fn a_full_reliable_channel_refuses_until_its_reader_reads() {
+    for mode in [ChannelMode::OrderedReliable, ChannelMode::UnorderedReliable] {
+        let mut channel = channel_of_four(mode);
+        let capacity = match &channel.state {
+            ReceiveState::ReliableOrdered { ready, .. }
+            | ReceiveState::ReliableUnordered { ready, .. } => ready.capacity(),
+            ReceiveState::UnreliableUnordered { .. } | ReceiveState::Sequenced { .. } => {
+                unreachable!()
+            }
+        };
+        // The first packet's 0..=3 move `pending` to 4, so the second's 4..=7 lie in the window,
+        // but the ready list holds its four: each is refused, whole or in part.
+        for id in 0..4 {
+            assert_eq!(
+                receive(&mut channel, message(Some(id), 0, b"m")).unwrap(),
+                BufferOutcome::Stored
+            );
+        }
+        for id in 4..8 {
+            assert_eq!(
+                receive(&mut channel, message(Some(id), 0, b"m")).unwrap(),
+                BufferOutcome::OverBudget,
+                "{mode:?} {id}"
+            );
+        }
+        let [first, _] = fragments(4);
+        assert_eq!(
+            receive(&mut channel, first).unwrap(),
+            BufferOutcome::OverBudget
+        );
+        assert_eq!(channel.held(), 0);
+        assert_eq!(read_ids(&mut channel), [0, 1, 2, 3].map(Some));
+        // The resent packet's copy enters once the reader read.
+        for id in 4..8 {
+            assert_eq!(
+                receive(&mut channel, message(Some(id), 1, b"m")).unwrap(),
+                BufferOutcome::Stored
+            );
+        }
+        assert_eq!(read_ids(&mut channel), [4, 5, 6, 7].map(Some));
+        let after = match &channel.state {
+            ReceiveState::ReliableOrdered { ready, .. }
+            | ReceiveState::ReliableUnordered { ready, .. } => ready.capacity(),
+            ReceiveState::UnreliableUnordered { .. } | ReceiveState::Sequenced { .. } => {
+                unreachable!()
+            }
+        };
+        assert_eq!(after, capacity, "{mode:?}");
+    }
+}
+
+#[test]
+fn an_ordered_channel_fills_its_list_past_a_gap_up_to_its_count_and_the_rest_next_frame() {
+    let mut channel = channel_of_four(ChannelMode::OrderedReliable);
+    // 0 and 1 wait unread; 3, 4 and 5 wait behind the gap at 2, within the window of 2.
+    for id in [0, 1, 3, 4, 5] {
+        receive(&mut channel, message(Some(id), 0, b"m")).unwrap();
+    }
+    assert_eq!(channel.held(), 3 * GapStore::<ChannelMessage>::SLOT + 3);
+    // 2 fills the gap: 2 and 3 bring the list to its four, and 4 and 5 stay charged behind it.
+    receive(&mut channel, message(Some(2), 0, b"m")).unwrap();
+    assert_eq!(channel.held(), 2 * GapStore::<ChannelMessage>::SLOT + 2);
+    assert_eq!(read_ids(&mut channel), [0, 1, 2, 3].map(Some));
+    channel.update(1);
+    assert_eq!(read_ids(&mut channel), [4, 5].map(Some));
+    assert_eq!(channel.held(), 0);
 }

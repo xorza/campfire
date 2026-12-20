@@ -16,6 +16,11 @@ pub enum ScriptRole {
 }
 
 impl ScriptRole {
+    /// Its place among the roles.
+    pub const fn index(self) -> usize {
+        self as usize
+    }
+
     pub const fn name(self) -> &'static str {
         match self {
             Self::Action => "action",

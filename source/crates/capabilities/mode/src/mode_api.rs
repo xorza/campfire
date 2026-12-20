@@ -7,7 +7,7 @@ use campfire_navigation::{NavigationColumn, PathEnd, RoomAsk, RoomSearch, Spawni
 use campfire_players::{PlayerResources, PlayersCall, ResourceAmount};
 use campfire_script::{
     ApiBuilder, ApiError, ApiHolder, ApiVersion, ArgCtx, CapabilityRefusal, Checked, Ctx,
-    DataTable, Frame, IdName, IdNames, ListPlace, Listing, MaybeName, MemberDecl,
+    DataTable, Frame, HandleHolds, IdName, IdNames, ListPlace, Listing, MaybeName, MemberDecl,
     PlannedCapability, PlayerHandle, RoleSet, ScriptCall, ScriptHandle, ScriptList, ScriptMap,
     ScriptNum, ScriptPosition, ScriptText, ScriptTicks, ScriptValue, StateField, StateType,
     StateValue, Status, TextArg, Unit, UnitAt,
@@ -1499,8 +1499,8 @@ impl ModeApi {
     }
 
     /// Queues the actions `ids` into the slot kind `kind` of `id`, which has `slots` slots
-    /// before the grants this call queued: with the spawn of a unit the call spawns, so it
-    /// spawns with them, or on its own for a unit that stands.
+    /// before the grants of the batch's calls and this call's: with the spawn of a unit the call
+    /// spawns, so it spawns with them, or on its own for a unit that stands.
     fn grant(
         ctx: &Ctx,
         id: StableId,
@@ -1523,6 +1523,7 @@ impl ModeApi {
             })
             .collect::<Checked<Vec<_>>>()?;
         let mut frame = ctx.write()?;
+        let applied = ModeCall::of(&frame).granted_to(id);
         let queued: usize = frame
             .queued::<ModeEffect>()
             .map(|effect| match effect {
@@ -1533,7 +1534,7 @@ impl ModeApi {
                 _ => 0,
             })
             .sum();
-        if slots + queued + abilities.len() > ActionSlots::LIMIT {
+        if slots + applied + queued + abilities.len() > ActionSlots::LIMIT {
             return Err(ModeRefusal::TooManySlots.fail().into());
         }
         let grant = SlotGrant {
@@ -1939,4 +1940,5 @@ impl ModeApi {
 impl ScriptHandle for StateAccess {
     const NAME: &'static str = "ModeState";
     const TITLE: &'static str = "The mode's state";
+    const HOLDS: HandleHolds = HandleHolds::Call;
 }

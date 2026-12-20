@@ -137,7 +137,14 @@ send costs.
   send past it is refused, `ChannelFull`, which ends a reliable link as `Backlogged` does and
   drops an unreliable message, so a burst after a gap grows no list in its frame, as
   yojimbo's `messageSendQueueSize` and `messageReceiveQueueSize`, 1024 by default, bound its
-  channels ([Net bounds](../../research/net-bounds.md#the-lists-a-burst-grows)). Refused: each list
+  channels ([Net bounds](../../research/net-bounds.md#the-lists-a-burst-grows)). A receiver whose
+  ready list holds the count takes nothing more until its reader reads: a reliable channel
+  refuses the message's packet, which its sender sends again, and an ordered one leaves what
+  waits past a gap charged until the next frame finds room; an unreliable one drops the message
+  and counts it, as renet's unreliable channel drops past its memory bound. Refused: a protocol
+  violation past the count, which a frame whose reader did not run would make of an honest peer;
+  ready messages charged to the receive budget, which mixes the bound of what is delivered with
+  the bound of what is held. Refused: each list
   reserved at the count the byte budget allows, about 13,000 entries, a megabyte a list of each
   channel of each link; growth at a new most, which a burst's frame pays. Replicon's list of
   received packets and its map of unacknowledged mutations are its own, and stay so.

@@ -192,22 +192,30 @@ fn insert_confirmed_history(app: &mut App, entity: Entity, history: ConfirmedHis
 
 fn two_point_history() -> ConfirmedHistory<TestComp> {
     let mut history = ConfirmedHistory::<TestComp>::default();
-    history.insert_present(NetTick::new(10), TestComp(0.0));
-    history.insert_present(NetTick::new(20), TestComp(10.0));
+    history.insert_present(NetTick::new(10), RepliconTick::new(10), TestComp(0.0));
+    history.insert_present(NetTick::new(20), RepliconTick::new(20), TestComp(10.0));
     history
 }
 
 fn two_point_history2() -> ConfirmedHistory<TestComp2> {
     let mut history = ConfirmedHistory::<TestComp2>::default();
-    history.insert_present(NetTick::new(10), TestComp2(0.0));
-    history.insert_present(NetTick::new(20), TestComp2(10.0));
+    history.insert_present(NetTick::new(10), RepliconTick::new(10), TestComp2(0.0));
+    history.insert_present(NetTick::new(20), RepliconTick::new(20), TestComp2(10.0));
     history
 }
 
 fn two_point_bundle_history<const N: usize>() -> ConfirmedHistory<TestBundleComp<N>> {
     let mut history = ConfirmedHistory::<TestBundleComp<N>>::default();
-    history.insert_present(NetTick::new(10), TestBundleComp::<N>(0.0));
-    history.insert_present(NetTick::new(20), TestBundleComp::<N>(10.0));
+    history.insert_present(
+        NetTick::new(10),
+        RepliconTick::new(10),
+        TestBundleComp::<N>(0.0),
+    );
+    history.insert_present(
+        NetTick::new(20),
+        RepliconTick::new(20),
+        TestBundleComp::<N>(10.0),
+    );
     history
 }
 
@@ -569,11 +577,11 @@ fn a_bundle_keeps_the_histories_while_a_component_rule_applies_after_a_member_go
     app.finish();
 
     let mut first = ConfirmedHistory::<TestComp>::default();
-    first.insert_present(NetTick::new(10), TestComp(0.0));
-    first.insert_present(NetTick::new(20), TestComp(10.0));
+    first.insert_present(NetTick::new(10), RepliconTick::new(10), TestComp(0.0));
+    first.insert_present(NetTick::new(20), RepliconTick::new(20), TestComp(10.0));
     let mut second = ConfirmedHistory::<TestComp2>::default();
-    second.insert_present(NetTick::new(10), TestComp2(3.0));
-    second.insert_removed(NetTick::new(20));
+    second.insert_present(NetTick::new(10), RepliconTick::new(10), TestComp2(3.0));
+    second.insert_removed(NetTick::new(20), RepliconTick::new(20));
     let entity = app
         .world_mut()
         .spawn((Interpolated, TestComp(-1.0), TestComp2(-1.0), first, second))
@@ -610,13 +618,13 @@ fn a_bundle_keeps_the_histories_while_a_component_rule_applies_before_a_delayed_
     app.finish();
 
     let mut first = ConfirmedHistory::<TestComp>::default();
-    first.insert_present(NetTick::new(10), TestComp(0.0));
-    first.insert_present(NetTick::new(20), TestComp(10.0));
-    first.insert_present(NetTick::new(30), TestComp(20.0));
+    first.insert_present(NetTick::new(10), RepliconTick::new(10), TestComp(0.0));
+    first.insert_present(NetTick::new(20), RepliconTick::new(20), TestComp(10.0));
+    first.insert_present(NetTick::new(30), RepliconTick::new(30), TestComp(20.0));
     let mut second = ConfirmedHistory::<TestComp2>::default();
-    second.insert_removed(NetTick::new(10));
-    second.insert_present(NetTick::new(20), TestComp2(4.0));
-    second.insert_present(NetTick::new(30), TestComp2(8.0));
+    second.insert_removed(NetTick::new(10), RepliconTick::new(10));
+    second.insert_present(NetTick::new(20), RepliconTick::new(20), TestComp2(4.0));
+    second.insert_present(NetTick::new(30), RepliconTick::new(30), TestComp2(8.0));
     let entity = app
         .world_mut()
         .spawn((Interpolated, TestComp(-1.0), first, second))
@@ -871,8 +879,8 @@ fn an_idle_confirmed_history_advances_to_the_latest_empty_mutate_tick() {
 
     let entity = app.world_mut().spawn(TestComp(9.5)).id();
     let mut history = ConfirmedHistory::<TestComp>::default();
-    history.insert_present(NetTick::new(10), TestComp(0.0));
-    history.insert_present(NetTick::new(20), TestComp(10.0));
+    history.insert_present(NetTick::new(10), RepliconTick::new(10), TestComp(0.0));
+    history.insert_present(NetTick::new(20), RepliconTick::new(20), TestComp(10.0));
     insert_confirmed_history(&mut app, entity, history);
 
     app.finish();
@@ -906,7 +914,7 @@ fn a_diff_history_waits_while_the_diff_of_its_completed_tick_is_pending() {
     confirm_server_tick(&mut app, 1, NetTick::new(5));
 
     let mut history = ConfirmedHistory::<TestComp>::default();
-    history.insert_present(NetTick::new(0), TestComp(0.0));
+    history.insert_present(NetTick::new(0), RepliconTick::new(0), TestComp(0.0));
     let mut receiver = HistoryDiffReceiver::<TestComp>::default();
     receiver.bridge_record_cursor(NetTick::new(0), Some(idx(0)));
     receiver
@@ -1027,12 +1035,12 @@ fn diff_history_presence_does_not_need_a_receiver() {
 
     let inserted_history = || {
         let mut history = ConfirmedHistory::<TestComp>::default();
-        history.insert_present(NetTick::new(0), TestComp(4.0));
+        history.insert_present(NetTick::new(0), RepliconTick::new(0), TestComp(4.0));
         history
     };
     let removed_history = || {
         let mut history = inserted_history();
-        history.insert_removed(NetTick::new(3));
+        history.insert_removed(NetTick::new(3), RepliconTick::new(3));
         history
     };
     // Each entity, then one like it that the app holds disabled, whose part comes and goes with
@@ -1073,7 +1081,11 @@ fn diff_history_drains_below_a_later_pending_diff() {
     let keyframes = || {
         let mut history = ConfirmedHistory::<TestComp>::default();
         for tick in [0_u16, 10, 20, 30] {
-            history.insert_present(NetTick::new(u32::from(tick)), TestComp(f32::from(tick)));
+            history.insert_present(
+                NetTick::new(u32::from(tick)),
+                RepliconTick::new(u32::from(tick)),
+                TestComp(f32::from(tick)),
+            );
         }
         history
     };
@@ -1145,7 +1157,7 @@ fn a_confirmed_diff_history_waits_for_an_older_pending_diff() {
     confirm_server_tick(&mut app, 1, NetTick::new(6));
 
     let mut history = ConfirmedHistory::<TestComp>::default();
-    history.insert_present(NetTick::new(0), TestComp(0.0));
+    history.insert_present(NetTick::new(0), RepliconTick::new(0), TestComp(0.0));
     let mut receiver = HistoryDiffReceiver::<TestComp>::default();
     receiver.bridge_record_cursor(NetTick::new(0), Some(idx(0)));
     receiver
@@ -1200,7 +1212,7 @@ fn a_confirmed_diff_history_waits_for_an_older_pending_diff() {
         while let Some(Ticked { tick, value }) =
             receiver.bridge_take_ready_update(&history).unwrap()
         {
-            history.insert_present(tick, value);
+            history.insert_present(tick, RepliconTick::new(tick.get()), value);
         }
     }
     assert!(!receiver.has_pending_diffs());
@@ -1229,7 +1241,7 @@ fn a_confirmed_history_never_moves_back() {
 
     let entity = app.world_mut().spawn(TestComp(9.5)).id();
     let mut history = ConfirmedHistory::<TestComp>::default();
-    history.insert_present(NetTick::new(120), TestComp(10.0));
+    history.insert_present(NetTick::new(120), RepliconTick::new(120), TestComp(10.0));
     insert_confirmed_history(&mut app, entity, history);
 
     app.finish();
@@ -1254,9 +1266,9 @@ fn a_confirmed_history_keeps_its_bracketing_pair_through_a_gap_of_losses() {
 
     let entity = app.world_mut().spawn(TestComp(999.0)).id();
     let mut history = ConfirmedHistory::<TestComp>::default();
-    history.insert_present(NetTick::new(10), TestComp(0.0));
-    history.insert_present(NetTick::new(20), TestComp(10.0));
-    history.insert_present(NetTick::new(30), TestComp(20.0));
+    history.insert_present(NetTick::new(10), RepliconTick::new(10), TestComp(0.0));
+    history.insert_present(NetTick::new(20), RepliconTick::new(20), TestComp(10.0));
+    history.insert_present(NetTick::new(30), RepliconTick::new(30), TestComp(20.0));
     insert_confirmed_history(&mut app, entity, history);
 
     app.finish();
@@ -1289,8 +1301,8 @@ fn a_confirmed_history_inserts_its_component_at_its_start_tick() {
 
     let entity = app.world_mut().spawn_empty().id();
     let mut history = ConfirmedHistory::<TestComp>::default();
-    history.insert_present(NetTick::new(10), TestComp(0.0));
-    history.insert_present(NetTick::new(20), TestComp(10.0));
+    history.insert_present(NetTick::new(10), RepliconTick::new(10), TestComp(0.0));
+    history.insert_present(NetTick::new(20), RepliconTick::new(20), TestComp(10.0));
     insert_confirmed_history(&mut app, entity, history);
 
     app.finish();
@@ -1307,8 +1319,8 @@ fn a_live_component_stays_until_its_confirmed_history_reaches_it() {
 
     let entity = app.world_mut().spawn(TestComp(99.0)).id();
     let mut history = ConfirmedHistory::<TestComp>::default();
-    history.insert_present(NetTick::new(10), TestComp(0.0));
-    history.insert_present(NetTick::new(20), TestComp(10.0));
+    history.insert_present(NetTick::new(10), RepliconTick::new(10), TestComp(0.0));
+    history.insert_present(NetTick::new(20), RepliconTick::new(20), TestComp(10.0));
     insert_confirmed_history(&mut app, entity, history);
 
     app.finish();
@@ -1327,8 +1339,8 @@ fn a_confirmed_history_inserts_and_interpolates_at_its_start_tick() {
 
     let entity = app.world_mut().spawn_empty().id();
     let mut history = ConfirmedHistory::<TestComp>::default();
-    history.insert_present(NetTick::new(10), TestComp(0.0));
-    history.insert_present(NetTick::new(20), TestComp(10.0));
+    history.insert_present(NetTick::new(10), RepliconTick::new(10), TestComp(0.0));
+    history.insert_present(NetTick::new(20), RepliconTick::new(20), TestComp(10.0));
     insert_confirmed_history(&mut app, entity, history);
 
     app.finish();
@@ -1343,8 +1355,8 @@ fn a_removal_waits_for_the_interpolation_tick_to_reach_it() {
 
     let entity = app.world_mut().spawn(TestComp(99.0)).id();
     let mut history = ConfirmedHistory::<TestComp>::default();
-    history.insert_present(NetTick::new(10), TestComp(10.0));
-    history.insert_removed(NetTick::new(20));
+    history.insert_present(NetTick::new(10), RepliconTick::new(10), TestComp(10.0));
+    history.insert_removed(NetTick::new(20), RepliconTick::new(20));
     insert_confirmed_history(&mut app, entity, history);
 
     app.finish();
@@ -1362,8 +1374,8 @@ fn an_insert_after_a_removal_waits_for_its_tick() {
 
     let entity = app.world_mut().spawn_empty().id();
     let mut history = ConfirmedHistory::<TestComp>::default();
-    history.insert_removed(NetTick::new(10));
-    history.insert_present(NetTick::new(20), TestComp(20.0));
+    history.insert_removed(NetTick::new(10), RepliconTick::new(10));
+    history.insert_present(NetTick::new(20), RepliconTick::new(20), TestComp(20.0));
     insert_confirmed_history(&mut app, entity, history);
 
     app.finish();

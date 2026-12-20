@@ -2,8 +2,8 @@ use std::cell::{RefCell, RefMut};
 use std::rc::Rc;
 
 use campfire_script::{
-    ApiBuilder, ApiError, ApiHolder, CapabilityRefusal, Checked, MemberDecl, ScriptHandle,
-    ScriptValue, StateField, StateSchema, StateValue, View, plain_script_arg,
+    ApiBuilder, ApiError, ApiHolder, CapabilityRefusal, Checked, HandleHolds, MemberDecl,
+    ScriptHandle, ScriptValue, StateField, StateSchema, StateValue, View, plain_script_arg,
 };
 use campfire_sim::StableId;
 use campfire_values::{ModifierId, NameId};
@@ -215,9 +215,11 @@ plain_script_arg!(ModifierHandle);
 impl ScriptHandle for ModifierHandle {
     const NAME: &'static str = "Modifier";
     const TITLE: &'static str = "Modifier `m`";
+    const HOLDS: HandleHolds = HandleHolds::Call;
 }
 
 impl ScriptHandle for ModifierState {
     const NAME: &'static str = "ModifierState";
     const TITLE: &'static str = "A modifier's state";
+    const HOLDS: HandleHolds = HandleHolds::Call;
 }

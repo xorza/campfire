@@ -25,7 +25,7 @@ pub struct ScriptOperations {
 impl ScriptWork {
     /// Counts `operations` a call of a hook of `role` ran.
     pub(crate) const fn ran(&mut self, role: ScriptRole, operations: u64) {
-        self.operations[role as usize].add(operations);
+        self.operations[role.index()].add(operations);
     }
 
     /// The operations since the last take of `window`.

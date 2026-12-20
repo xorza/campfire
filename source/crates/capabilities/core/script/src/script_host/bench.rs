@@ -73,6 +73,30 @@ pub(crate) fn script(c: &mut Criterion) {
             });
         });
     }
+    // A script's own work, an operation at a time: a loop of arithmetic, a table's field, a
+    // comparison and an assignment, the mix of a bot's or a mode's bookkeeping, whose count of
+    // operations the host's meter gives, so the case's rate is of operations.
+    let operations = host
+        .compile(
+            "fn operations(ctx, unit) { let m = #{ a: 3 }; let s = 0; \
+             for i in 0..1000 { s += i * m.a; if s > 1000000 { s = 0; } } s }",
+        )
+        .expect("the bench's script compiles");
+    let counted = host
+        .call(&mut budget, operations, "operations", (ctx, ctx))
+        .expect("the bench's hooks run");
+    black_box(&counted);
+    let spent = usize::try_from(host.spent()).expect("a call's count fits");
+    group.throughput(campfire_measure::elements(spent));
+    group.bench_function("operations", |b| {
+        b.iter(|| {
+            let called = host
+                .call(&mut budget, operations, "operations", (ctx, ctx))
+                .expect("the bench's hooks run");
+            black_box(&called);
+        });
+    });
+    group.throughput(campfire_measure::elements(CALLS));
     group.bench_function("handle", |b| {
         b.iter(|| {
             for unit in 0..CALLS {

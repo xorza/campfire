@@ -470,6 +470,7 @@ impl<C: HistoryComponent> PredictionHistory<C> {
         let Some(confirm_history) = found.get::<ConfirmHistory>() else {
             return;
         };
+        let message = confirm_history.last_tick();
         if !found.contains::<Predicted>()
             || found.contains::<Self>()
             || found.contains::<ConfirmedHistory<C>>()
@@ -505,7 +506,7 @@ impl<C: HistoryComponent> PredictionHistory<C> {
         let mut predicted = Self::default();
         predicted.add_state(before, HistoryState::Removed);
         let mut confirmed = ConfirmedHistory::<C>::default();
-        confirmed.insert_removed(confirmed_tick);
+        confirmed.insert_removed(confirmed_tick, message);
         world
             .commands()
             .entity(entity)

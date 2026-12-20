@@ -20,8 +20,14 @@ use crate::history_state::HistoryState;
 /// Stores authoritative component states received from the remote.
 ///
 /// The entries are ordered from oldest to newest. An entry is either an explicit authoritative
-/// update or removal received from replication, or an unchanged anchor when prediction or
-/// interpolation has external proof that the authoritative state did not change at a tick.
+/// update or removal received from replication, each kept as sent, an equal one too, or an
+/// unchanged anchor when prediction or interpolation has external proof that the authoritative
+/// state did not change at a tick: a received state that equals the one before it is no such
+/// proof, as an earlier state the server sent may still arrive between them.
+///
+/// Several messages may map to one tick, as a paused server's sends do, and Replicon applies a
+/// pass's messages newest first, so an explicit entry keeps its message's Replicon tick, and a
+/// state at its tick replaces it only from a message as new or newer.
 ///
 /// An anchor holds its tick alone: its state is the newest explicit one at or before it, which a
 /// binary search finds. A late explicit update inserted before an anchor therefore becomes the
@@ -35,7 +41,14 @@ pub struct ConfirmedHistory<C> {
     /// The tick of every entry, explicit or an anchor.
     entries: TickBuffer<()>,
     /// The explicit states, each at an entry's tick.
-    explicit: TickBuffer<HistoryState<C>>,
+    explicit: TickBuffer<Sent<C>>,
+}
+
+/// An explicit state of a [`ConfirmedHistory`], with the Replicon tick of the message that sent it.
+#[derive(Debug, Reflect)]
+struct Sent<C> {
+    message: RepliconTick,
+    state: HistoryState<C>,
 }
 
 impl<C> Default for ConfirmedHistory<C> {
@@ -100,13 +113,13 @@ impl<C> ConfirmedHistory<C> {
     /// The latest authoritative state at or before `tick`.
     pub fn get_state_at_or_before(&self, tick: NetTick) -> Option<&HistoryState<C>> {
         let index = self.explicit.index_at_or_before(tick)?;
-        self.explicit.get(index).map(|state| state.value)
+        self.explicit.get(index).map(|sent| &sent.value.state)
     }
 
     /// The latest authoritative state strictly before `tick`.
     pub fn get_state_before(&self, tick: NetTick) -> Option<&HistoryState<C>> {
         let index = self.explicit.index_before(tick)?;
-        self.explicit.get(index).map(|state| state.value)
+        self.explicit.get(index).map(|sent| &sent.value.state)
     }
 
     /// Whether the component was removed at a tick after `after`, through `through`. A removal
@@ -116,7 +129,7 @@ impl<C> ConfirmedHistory<C> {
             .iter()
             .skip(self.explicit.count_at_or_before(after))
             .take_while(|state| state.tick <= through)
-            .any(|state| matches!(state.value, HistoryState::Removed))
+            .any(|sent| matches!(sent.value.state, HistoryState::Removed))
     }
 
     /// The authoritative state exactly at `tick`.
@@ -125,10 +138,20 @@ impl<C> ConfirmedHistory<C> {
         self.get_state_at_or_before(tick)
     }
 
-    /// Inserts the explicit `state` at `tick`, replacing an entry there.
-    fn insert_explicit(&mut self, tick: NetTick, state: HistoryState<C>) {
+    /// Inserts the authoritative `state` at `tick` as the message of Replicon tick `message`
+    /// sent it, explicit, in tick order: it replaces an anchor there, and an explicit entry of a
+    /// message no newer, but not one of a newer message.
+    pub fn insert(&mut self, tick: NetTick, message: RepliconTick, state: HistoryState<C>) {
+        if let Some(index) = self.explicit.index_at(tick)
+            && self
+                .explicit
+                .get(index)
+                .is_some_and(|held| held.value.message.is_newer(message))
+        {
+            return;
+        }
         self.entries.insert(tick, ());
-        self.explicit.insert(tick, state);
+        self.explicit.insert(tick, Sent { message, state });
     }
 
     /// Inserts an anchor at `tick`, replacing an explicit entry there: its state is the one
@@ -144,10 +167,11 @@ impl<C> ConfirmedHistory<C> {
         }
     }
 
-    /// A history of `value` alone, at `tick`: a live value that the history takes over.
-    pub fn seed(tick: NetTick, value: C) -> Self {
+    /// A history of `value` alone, at `tick`, the state of the confirmation of Replicon tick
+    /// `message`: a live value that the history takes over.
+    pub fn seed(tick: NetTick, message: RepliconTick, value: C) -> Self {
         let mut history = Self::default();
-        history.insert_explicit(tick, HistoryState::Updated(value));
+        history.insert_present(tick, message, value);
         history
     }
 
@@ -155,36 +179,17 @@ impl<C> ConfirmedHistory<C> {
         self.entries.clear();
         self.explicit.clear();
     }
-}
 
-impl<C: PartialEq> ConfirmedHistory<C> {
-    /// Insert an authoritative state while preserving tick order.
-    ///
-    /// If the state is equal to the effective authoritative state immediately
-    /// before `tick`, the entry is stored as an unchanged anchor.
-    pub fn insert(&mut self, tick: NetTick, state: HistoryState<C>) {
-        if self
-            .get_state_before(tick)
-            .is_some_and(|prev| prev == &state)
-        {
-            self.insert_anchor(tick);
-        } else {
-            self.insert_explicit(tick, state);
-        }
+    /// Inserts a present authoritative value, as `insert` does.
+    pub fn insert_present(&mut self, tick: NetTick, message: RepliconTick, value: C) {
+        self.insert(tick, message, HistoryState::Updated(value));
     }
 
-    /// Insert a present authoritative value while preserving tick order.
-    pub fn insert_present(&mut self, tick: NetTick, value: C) {
-        self.insert(tick, HistoryState::Updated(value));
+    /// Inserts an authoritative removal, as `insert` does.
+    pub fn insert_removed(&mut self, tick: NetTick, message: RepliconTick) {
+        self.insert(tick, message, HistoryState::Removed);
     }
 
-    /// Insert an authoritative removal while preserving tick order.
-    pub fn insert_removed(&mut self, tick: NetTick) {
-        self.insert(tick, HistoryState::Removed);
-    }
-}
-
-impl<C> ConfirmedHistory<C> {
     /// Add an unchanged sample at `tick`.
     ///
     /// Use this when another system has proven that the authoritative component
@@ -277,7 +282,7 @@ impl<C: HistoryComponent> ConfirmedHistory<C> {
                 snapshot: true,
             },
         );
-        Self::record(entity, tick, HistoryState::Updated(value));
+        Self::record(entity, tick, ctx.message_tick, HistoryState::Updated(value));
         Ok(())
     }
 
@@ -295,33 +300,41 @@ impl<C: HistoryComponent> ConfirmedHistory<C> {
             );
             return;
         };
-        Self::record(entity, tick, HistoryState::Removed);
+        Self::record(entity, tick, ctx.message_tick, HistoryState::Removed);
     }
 
-    /// Records `state` at `tick` in the entity's confirmed history, which goes on if it is not there.
-    fn record(entity: &mut DeferredEntity<'_>, tick: NetTick, state: HistoryState<C>) {
+    /// Records `state` at `tick`, sent by the message of Replicon tick `message`, in the
+    /// entity's confirmed history, which goes on if it is not there.
+    fn record(
+        entity: &mut DeferredEntity<'_>,
+        tick: NetTick,
+        message: RepliconTick,
+        state: HistoryState<C>,
+    ) {
         if let Some(mut history) = entity.get_mut::<Self>() {
-            history.insert(tick, state);
+            history.insert(tick, message, state);
         } else {
             let mut history = Self::default();
-            history.insert(tick, state);
+            history.insert(tick, message, state);
             entity.insert(history);
         }
     }
 
-    /// Records `value` at `tick` in the entity's confirmed history, or in the one it gets.
+    /// Records `value` at `tick`, sent by the message of Replicon tick `message`, in the
+    /// entity's confirmed history, or in the one it gets.
     pub(crate) fn write(
         entity: &mut DeferredEntity<'_>,
         new_history: &mut Option<Self>,
         tick: NetTick,
+        message: RepliconTick,
         value: C,
     ) {
         if let Some(mut history) = entity.get_mut::<Self>() {
-            history.insert_present(tick, value);
+            history.insert_present(tick, message, value);
         } else {
             new_history
                 .get_or_insert_with(Self::default)
-                .insert_present(tick, value);
+                .insert_present(tick, message, value);
         }
     }
 }
@@ -351,7 +364,7 @@ impl<'a, C> IntoIterator for &'a ConfirmedHistory<C> {
 #[derive(Debug)]
 pub struct Iter<'a, C> {
     entries: EntryIter<'a, ()>,
-    explicit: core::iter::Peekable<EntryIter<'a, HistoryState<C>>>,
+    explicit: core::iter::Peekable<EntryIter<'a, Sent<C>>>,
     current: Option<&'a HistoryState<C>>,
 }
 
@@ -360,8 +373,8 @@ impl<'a, C> Iterator for Iter<'a, C> {
 
     fn next(&mut self) -> Option<Self::Item> {
         for entry in self.entries.by_ref() {
-            if let Some(state) = self.explicit.next_if(|state| state.tick == entry.tick) {
-                self.current = Some(state.value);
+            if let Some(sent) = self.explicit.next_if(|sent| sent.tick == entry.tick) {
+                self.current = Some(&sent.value.state);
             }
             if let Some(HistoryState::Updated(value)) = self.current {
                 return Some(Ticked::new(entry.tick, value));

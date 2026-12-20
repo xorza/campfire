@@ -1,5 +1,6 @@
 use campfire_math::Vec3;
 
+use crate::scripts::handle_holds::HandleHolds;
 use crate::scripts::script_value::ScriptType;
 
 /// What a script holds a name on: a type the API registers, as its handle's members are, or
@@ -11,11 +12,12 @@ pub struct ApiHolder {
 }
 
 /// A type the API registers for scripts to hold, a type of the module that registers it: its
-/// name in scripts, and the title the reference gives its members
-/// (06-script-api.md, A holder is its registered type).
+/// name in scripts, the title the reference gives its members
+/// (06-script-api.md, A holder is its registered type), and what it holds.
 pub trait ScriptHandle: ScriptType {
     const NAME: &'static str;
     const TITLE: &'static str;
+    const HOLDS: HandleHolds;
 }
 
 impl ApiHolder {
@@ -47,4 +49,5 @@ impl ApiHolder {
 impl ScriptHandle for Vec3 {
     const NAME: &'static str = "Vector";
     const TITLE: &'static str = "Vector";
+    const HOLDS: HandleHolds = HandleHolds::Data;
 }

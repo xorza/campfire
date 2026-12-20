@@ -3,7 +3,7 @@ use campfire_sim::StableId;
 
 use crate::script_host::budget::Budget;
 use crate::script_host::{ScriptHost, ScriptId};
-use crate::scripts::call_start::{CallStart, Purity, Spent};
+use crate::scripts::call_start::{CallStart, DrawsFrom, Purity, Spent};
 use crate::scripts::ctx::Ctx;
 use crate::scripts::error::CallError;
 use crate::scripts::hook::{Hook, HookDecl};
@@ -87,16 +87,23 @@ impl ScriptBatch<'_> {
     }
 
     /// Calls the hook `H` of `script` with `args` in the running call, which writes, from the
-    /// budget it draws from.
+    /// budget it draws from, or from none, as an event past its queue's bound, which only the
+    /// limit per call bounds.
     pub fn call<H: HookDecl>(
         &mut self,
         script: ScriptId,
         args: H::Args,
     ) -> Result<ScriptValue, CallError> {
-        let budget = self.ctx.frame().budget();
-        let budget = budget.expect("a call that writes draws from a budget");
-        let budgets = self.world.resource_mut::<ScriptBudgets>().into_inner();
-        let called = call_in::<H>(self.host, budgets.get_mut(budget), script, args);
+        let draws_from = self.ctx.frame().draws_from();
+        let called = match draws_from {
+            DrawsFrom::Budget => {
+                let budget = self.ctx.frame().budget();
+                let budget = budget.expect("a call that writes draws from a budget");
+                let budgets = self.world.resource_mut::<ScriptBudgets>().into_inner();
+                call_in::<H>(self.host, budgets.get_mut(budget), script, args)
+            }
+            DrawsFrom::Nothing => call_in::<H>(self.host, &mut Budget::new(u64::MAX), script, args),
+        };
         self.count::<H>();
         called
     }
@@ -142,7 +149,7 @@ impl ScriptBatch<'_> {
             .map_err(CallError::from_script);
         self.count::<H>();
         let called = called.and_then(|value| {
-            memory.check().map_err(CallError::Memory)?;
+            memory.check(self.host).map_err(CallError::Memory)?;
             Ok(value)
         });
         if called.is_err() {

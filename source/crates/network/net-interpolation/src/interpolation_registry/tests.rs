@@ -123,8 +123,12 @@ fn a_diff_interpolation_applies_its_registered_sampler() {
     app.finish();
 
     let mut history = ConfirmedHistory::<CompRepliconDiff>::default();
-    history.insert_present(NetTick::new(10), CompRepliconDiff(0));
-    history.insert_present(NetTick::new(20), CompRepliconDiff(10));
+    history.insert_present(NetTick::new(10), RepliconTick::new(10), CompRepliconDiff(0));
+    history.insert_present(
+        NetTick::new(20),
+        RepliconTick::new(20),
+        CompRepliconDiff(10),
+    );
     let entity = app
         .world_mut()
         .spawn((Interpolated, CompRepliconDiff(99), history))
@@ -169,8 +173,8 @@ fn a_sealed_registry_refuses_a_rule() {
 #[test]
 fn a_sample_past_the_end_takes_the_newest_value() {
     let mut history = ConfirmedHistory::<TestComp>::default();
-    history.insert_present(NetTick::new(10), TestComp(0.0));
-    history.insert_present(NetTick::new(20), TestComp(10.0));
+    history.insert_present(NetTick::new(10), RepliconTick::new(10), TestComp(0.0));
+    history.insert_present(NetTick::new(20), RepliconTick::new(20), TestComp(10.0));
 
     assert_eq!(
         sample_for_rule(&history, NetTick::new(30), 0.0),
@@ -185,7 +189,7 @@ fn a_sample_past_the_end_takes_the_newest_value() {
 #[test]
 fn a_sample_of_one_keyframe_takes_its_value() {
     let mut history = ConfirmedHistory::<TestComp>::default();
-    history.insert_present(NetTick::new(10), TestComp(42.0));
+    history.insert_present(NetTick::new(10), RepliconTick::new(10), TestComp(42.0));
 
     assert_eq!(sample_for_rule(&history, NetTick::new(5), 0.0), None);
     assert_eq!(

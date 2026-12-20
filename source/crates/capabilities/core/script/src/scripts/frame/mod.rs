@@ -7,7 +7,7 @@ use campfire_values::{
 
 use crate::scripts::budget_of::BudgetOf;
 use crate::scripts::call_extension::{CallExtension, CallExtensions, CallParams, Commit};
-use crate::scripts::call_start::{CallStart, Purity};
+use crate::scripts::call_start::{CallStart, DrawsFrom, Purity};
 use crate::scripts::error::{ApiError, CallError};
 use crate::scripts::frame::effects::{Effect, Effects};
 use crate::scripts::script_limits::ScriptLimits;
@@ -47,9 +47,15 @@ impl Frame {
         self.call.map(|call| call.role)
     }
 
-    /// The budget the running call draws from, none for a pure call or none running.
+    /// The budget the running call draws from, none for a pure call, one that draws from none,
+    /// or none running.
     pub(crate) fn budget(&self) -> Option<BudgetOf> {
         self.call.as_ref().and_then(BudgetOf::of_call)
+    }
+
+    /// What the running call draws from.
+    pub(crate) const fn draws_from(&self) -> DrawsFrom {
+        self.running().draws_from
     }
 
     pub fn acting(&self) -> Option<StableId> {

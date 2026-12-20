@@ -80,3 +80,35 @@ fn a_player_restores_only_on_the_team_it_plays_for() {
     };
     assert_eq!(Release::refusal_into(&game, &mut start()), Some(refused));
 }
+
+#[test]
+fn a_restore_refuses_an_amount_or_a_total_below_none() {
+    // One player of two resources: its amounts and totals at 0 restore, and each held at -1,
+    // which no payment or gain leaves, is refused at that player.
+    let start = || {
+        let mut game = Match::builder(&[Capability::Stats])
+            .role(Role::Rules)
+            .unstarted()
+            .build();
+        Players::start_without_mode(&mut game, [Team::new(0)], 2);
+        game
+    };
+    let mut game = start();
+    assert_eq!(Release::refusal_into(&game, &mut start()), None);
+    let player = game.player_entity(PlayerSlot::new(0)).unwrap();
+    let refused = SnapshotError::Invalid {
+        ty: PlayerResources::NAME,
+        id: Some(StableId::of_player(PlayerSlot::new(0))),
+    };
+    for (row, at) in [(0, 1), (1, 0), (1, 5)] {
+        let mut flawed = game.get::<PlayerResources>(player).unwrap().clone();
+        flawed.held_mut()[row][at] = -1;
+        game.entity_mut(player).insert(flawed);
+        assert_eq!(
+            Release::refusal_into(&game, &mut start()),
+            Some(refused.clone()),
+            "{row} {at}"
+        );
+        game.entity_mut(player).insert(PlayerResources::new(2));
+    }
+}

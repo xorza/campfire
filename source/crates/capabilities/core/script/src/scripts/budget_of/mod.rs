@@ -1,6 +1,6 @@
 use campfire_common::PlayerSlot;
 
-use crate::scripts::call_start::{CallStart, Purity};
+use crate::scripts::call_start::{CallStart, DrawsFrom, Purity};
 use crate::scripts::script_role::ScriptRole;
 
 /// The budget a script call draws from, as scripting gives them (02-engine-core.md, Operation
@@ -24,9 +24,9 @@ impl BudgetOf {
     /// budget; a call of the mode, the mode's, or its payer's when it answers a player's input; an
     /// action's or a modifier's, its payer's, the player that controls its acting unit, the think
     /// budget when none does or the unit is gone, and the mode's when it has no acting unit, as a
-    /// modifier from no source.
+    /// modifier from no source; none for a call that draws from none.
     pub const fn of_call(start: &CallStart) -> Option<Self> {
-        if matches!(start.purity, Purity::Reads) {
+        if matches!(start.purity, Purity::Reads) || matches!(start.draws_from, DrawsFrom::Nothing) {
             return None;
         }
         Some(match (start.role, start.payer, start.acting) {

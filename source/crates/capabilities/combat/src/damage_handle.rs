@@ -1,5 +1,6 @@
 use campfire_script::{
-    ApiBuilder, ApiHolder, MaybeName, MemberDecl, ScriptHandle, ScriptValue, View, plain_script_arg,
+    ApiBuilder, ApiHolder, HandleHolds, MaybeName, MemberDecl, ScriptHandle, ScriptValue, View,
+    plain_script_arg,
 };
 use campfire_units::HitHandle;
 use campfire_values::ActionId;
@@ -94,4 +95,5 @@ plain_script_arg!(DamageHandle);
 impl ScriptHandle for DamageHandle {
     const NAME: &'static str = "Damage";
     const TITLE: &'static str = "Damage `d`";
+    const HOLDS: HandleHolds = HandleHolds::Call;
 }

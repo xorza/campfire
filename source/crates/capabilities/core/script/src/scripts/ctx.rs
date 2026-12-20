@@ -11,6 +11,7 @@ use crate::scripts::api_holder::{ApiHolder, ScriptHandle};
 use crate::scripts::error::{ApiError, Checked};
 use crate::scripts::frame::Frame;
 use crate::scripts::frame::effects::{Effect, EffectKind};
+use crate::scripts::handle_holds::HandleHolds;
 use crate::scripts::role_set::RoleSet;
 use crate::scripts::script_role::ScriptRole;
 use crate::scripts::script_value::ScriptValue;
@@ -150,11 +151,13 @@ impl Params {
 impl ScriptHandle for Ctx {
     const NAME: &'static str = ApiHolder::CTX.name();
     const TITLE: &'static str = ApiHolder::CTX.title();
+    const HOLDS: HandleHolds = HandleHolds::Call;
 }
 
 impl ScriptHandle for Params {
     const NAME: &'static str = "Params";
     const TITLE: &'static str = "`ctx.params`";
+    const HOLDS: HandleHolds = HandleHolds::Call;
 }
 
 #[cfg(feature = "internals")]

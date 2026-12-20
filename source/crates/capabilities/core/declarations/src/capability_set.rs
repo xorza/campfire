@@ -45,6 +45,6 @@ impl CapabilitySet {
     }
 
     const fn bit(capability: Capability) -> u32 {
-        1 << capability as u32
+        1 << capability.index()
     }
 }

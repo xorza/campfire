@@ -4,7 +4,7 @@ What the 3v3's load, match build and hot script calls cost, in time and in alloc
 
 ## Machine and method
 
-- **Machine:** Intel Core i9-13980HX, 32 threads, Linux 7.2, a laptop on mains power, with CI running remotely and no other build.
+- **Machine:** a high-end laptop CPU of 32 threads, on mains power, with CI running remotely and no other build.
 - **A run:** `./drive.py bench -- --exact <id>` for each case, criterion's defaults, at `3d0368653`. The allocation cases run in their own bench binary, whose global allocator counts each allocation, a growth among them, and report a call's count.
 
 ## Load and build
@@ -40,3 +40,17 @@ What the 3v3's load, match build and hot script calls cost, in time and in alloc
 | `integration/script_allocations/calc_damage` | 85 | The mode's `calc_damage` of a damage of 40, its pure call started |
 
 - Each count is the same in every sample: the calls allocate the same each time.
+
+## An operation
+
+Measured 2026-12-21 on the same machine, by `cargo benches --exact atomic/script_host/operations`, criterion's defaults of the workspace: a hook of a loop of 1,000 iterations, each an addition of a product of a map's field and a comparison, which runs 11,012 operations, its time times its throughput, which criterion takes from the host's count.
+
+| Case | Time a call | Operations a second |
+| --- | ---: | ---: |
+| `atomic/script_host/operations` | 163.96 µs | 67.16 M |
+
+- An operation costs 14.889 ns, the median's time over its count, the slower of Rhai's statements: a field's read and a call of an operator each count one.
+- At that cost a tick of 30 Hz, 1/30 s, runs 2,238,789 operations; the largest power of two within it is 2,097,152.
+- Ten budgets, an eight-player session's players', `think` and `mode`, share that tick at 223,878 operations each, whose largest power of two, 131,072, is under the 410,000 of Zero Hour's imported limits: the Zero Hour check with its limits lowered to it failed its skirmish bot's think as over its limit, and its missions' plays.
+- Zero Hour's measured frame of the first mission's scripts, 203,616 operations ([Zero Hour](../design/09-zero-hour.md#decisions)), costs 3.03 ms at that rate.
+

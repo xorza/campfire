@@ -235,7 +235,7 @@ impl Lanes<'_> {
         for name in crates {
             args.extend(words(["-p", name.as_str()]));
         }
-        args.extend(words(["--bench", "*", "--jobs"]));
+        args.extend(words(["--features", "internals", "--bench", "*", "--jobs"]));
         args.push(jobs.get().to_string().into());
         args.extend(self.lock());
         let mut build = args.clone();

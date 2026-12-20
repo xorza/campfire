@@ -24,7 +24,7 @@ impl Callbacks for SpawnCallbacks {
     }
 
     fn register(&mut self, capability: Capability, hook: SpawnCallback) {
-        self.0.register(capability as usize, hook);
+        self.0.register(capability.index(), hook);
     }
 }
 

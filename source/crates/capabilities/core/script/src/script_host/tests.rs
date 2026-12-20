@@ -1,4 +1,6 @@
-use campfire_math::{Num, Vec3};
+use std::fmt::Write as _;
+
+use campfire_math::Vec3;
 use rhai::{EvalAltResult, INT, ImmutableString};
 
 use super::*;
@@ -333,6 +335,69 @@ fn calls_fail_at_their_limits_the_same_way_in_every_build() {
     let overflow =
         matches!(&deeper, Some(ScriptError::Runtime(text)) if text.to_string() == "Stack overflow");
     assert!(overflow, "{deeper:?}");
+
+    // The sizes a value may reach, each at its bound and one past it, on a host whose limit
+    // per call lets a loop fill a table: a text of 64 KiB, a list and a table of 16,384 items,
+    // and a call's 256 variables.
+    let mut roomy = ScriptHost::new(NonZeroU64::new(1 << 24).unwrap());
+    // A text doubled 16 times from one byte holds 2^16 bytes, then `more` adds to it.
+    assert_eq!(MAX_STRING_SIZE, 1 << 16);
+    let text = |more: &str| format!("let s = \"a\"; for i in 0..16 {{ s += s; }} {more} s");
+    let table = |items: usize| {
+        format!("let m = #{{}}; for i in 0..{items} {{ m[`k${{i}}`] = i; }} m.len()")
+    };
+    let variables = |count: usize| {
+        let mut lets = String::new();
+        for at in 0..count {
+            write!(lets, "let v{at} = {at}; ").unwrap();
+        }
+        lets + "0"
+    };
+    let sized = [
+        (text(""), MAX_STRING_SIZE),
+        (
+            format!("let a = []; a.pad({MAX_ARRAY_SIZE}, 0); a.len()"),
+            MAX_ARRAY_SIZE,
+        ),
+        (table(MAX_MAP_SIZE), MAX_MAP_SIZE),
+        (variables(MAX_VARIABLES), 0),
+    ];
+    for (body, len) in sized {
+        // A text's length is read here, as the engine binds no `len` of a text.
+        let at = run(&mut roomy, &body).map(|value| match value.as_immutable_string_ref() {
+            Ok(text) => text.len(),
+            Err(_) => usize::try_from(value.as_int().unwrap()).unwrap(),
+        });
+        assert_eq!(at.ok(), Some(len), "{body:.40}");
+    }
+    let past = [
+        (text("s += \"a\";"), "Length of string too large"),
+        (
+            format!("let a = []; a.pad({}, 0); a.len()", MAX_ARRAY_SIZE + 1),
+            "Size of array/BLOB too large",
+        ),
+        (table(MAX_MAP_SIZE + 1), "Size of object map too large"),
+        (variables(MAX_VARIABLES + 1), "Too many variables defined"),
+    ];
+    for (body, error) in past {
+        let failed = run(&mut roomy, &body).err();
+        let pinned =
+            matches!(&failed, Some(ScriptError::Runtime(text)) if text.to_string() == error);
+        assert!(pinned, "{error}: {failed:?}");
+    }
+    // A script defines at most 256 functions.
+    let functions = |count: usize| {
+        let mut functions = String::new();
+        for at in 0..count {
+            write!(functions, "fn f{at}() {{}} ").unwrap();
+        }
+        functions
+    };
+    assert!(roomy.compile(&functions(MAX_FUNCTIONS)).is_ok());
+    assert!(matches!(
+        roomy.compile(&functions(MAX_FUNCTIONS + 1)),
+        Err(CompileError(_))
+    ));
 }
 
 /// A value whose properties scripts read and write through its indexer: each name holds its

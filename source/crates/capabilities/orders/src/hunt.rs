@@ -37,6 +37,16 @@ impl Hunt {
         Self(Some(Seeking { next, region }))
     }
 
+    /// Whether a unit may hunt within `region`, or anywhere for none: the mode keeps hunts, and
+    /// a region is the map's.
+    pub(crate) fn admits(world: &World, region: Option<RegionId>) -> bool {
+        let hunts = world
+            .get_resource::<HuntBook>()
+            .is_some_and(|book| book.0.is_some());
+        let regions = world.resource::<RegionBook>();
+        hunts && region.is_none_or(|region| regions.get(region).is_some())
+    }
+
     /// What it seeks next; none for no hunt.
     pub const fn seeking(self) -> Option<Seeking> {
         self.0
@@ -76,13 +86,8 @@ impl SimComponent for Hunt {
 
     // A unit hunts only in a mode that keeps hunts, and within a region of the map.
     fn check(&self, world: &World, _: Entity) -> bool {
-        self.0.is_none_or(|seeking| {
-            let hunts = world
-                .get_resource::<HuntBook>()
-                .is_some_and(|book| book.0.is_some());
-            let regions = world.resource::<RegionBook>();
-            hunts && (seeking.region).is_none_or(|region| regions.get(region).is_some())
-        })
+        self.0
+            .is_none_or(|seeking| Self::admits(world, seeking.region))
     }
 }
 

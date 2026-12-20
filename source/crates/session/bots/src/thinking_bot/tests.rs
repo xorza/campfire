@@ -294,6 +294,30 @@ fn on_bot_think(ctx) {
         panic!("{failed}");
     };
     assert_eq!(failed.kind(), FailureKind::Memory(MemoryRefusal::NoTable));
+    // A memory keeps a unit's id, and refuses its handle, which reads only within its call: the
+    // first think keeps the hero's id; the second orders the hero to (5, 2) and keeps its handle,
+    // and fails, so its order goes nowhere and the memory holds the id alone, as the third,
+    // which orders again, finds it.
+    let tree = proving(
+        "fn on_bot_think(ctx) { let hero = ctx.own_units(ctx.params.hero); \
+         if \"unit\" in this { return; } \
+         if \"id\" in this { ctx.order(hero, #{ orders: #{ move: #{ to: [5, 2] } } }); \
+         this.unit = hero[0]; } else { this.id = hero[0].id; } }",
+    );
+    let (packages, mut fixed) = (
+        tree.packages(),
+        FixedSession::new(tree.packages(), 2).start(),
+    );
+    let mut memory = ScriptMemory::new();
+    let first = think_on(&packages, &mut fixed, 100_000, &mut memory).unwrap();
+    assert!(first.sent.is_empty(), "{:?}", first.sent);
+    for _ in 0..2 {
+        let kept = think_on(&packages, &mut fixed, 100_000, &mut memory).unwrap_err();
+        let ThinkError::Call(kept) = kept else {
+            panic!("{kept}");
+        };
+        assert_eq!(kept.kind(), FailureKind::Memory(MemoryRefusal::Handle));
+    }
 }
 
 #[test]

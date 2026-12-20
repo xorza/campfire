@@ -4,6 +4,7 @@ use core::marker::PhantomData;
 use bevy_ecs::entity_disabling::Disabled;
 use bevy_ecs::error::BevyError;
 use bevy_ecs::prelude::{Allow, Entity, Query, ResMut};
+use bevy_replicon::prelude::RepliconTick;
 use bevy_replicon::shared::replication::deferred_entity::DeferredEntity;
 use bevy_replicon::shared::replication::diff::ComponentDelta;
 use bevy_replicon::shared::replication::diff::{DiffBuffer, Diffable, diff_index::DiffIndex};
@@ -53,6 +54,8 @@ impl core::error::Error for HistoryDiffError {}
 #[derive(Debug, Clone)]
 struct PendingDiffMessage<Diff> {
     tick: NetTick,
+    /// The Replicon tick of the message that sent the diffs.
+    message: RepliconTick,
     first_diff_index: DiffIndex,
     /// The cursor after the last diff, checked once when the message is queued.
     cursor: DiffIndex,
@@ -137,6 +140,15 @@ pub struct HistoryDiffReceiver<C: Diffable> {
     marker: PhantomData<fn() -> C>,
 }
 
+/// A queued diff message the history now gives a base for: its value at its tick, and the
+/// Replicon tick of the message that sent it.
+#[derive(Debug, PartialEq)]
+pub(crate) struct ReadyUpdate<C> {
+    tick: NetTick,
+    message: RepliconTick,
+    value: C,
+}
+
 impl<C: Diffable> Default for HistoryDiffReceiver<C> {
     fn default() -> Self {
         Self {
@@ -175,6 +187,7 @@ impl<C: HistoryComponent + Diffable> HistoryDiffReceiver<C> {
             );
             return Ok(());
         };
+        let message = ctx.message_tick;
         let mut new_history = None;
         match diff {
             ComponentDelta::Snapshot {
@@ -192,14 +205,18 @@ impl<C: HistoryComponent + Diffable> HistoryDiffReceiver<C> {
                         snapshot: true,
                     },
                 );
-                ConfirmedHistory::write(entity, &mut new_history, tick, component);
+                ConfirmedHistory::write(entity, &mut new_history, tick, message, component);
             }
             ComponentDelta::Diffs { index, diffs } => {
                 ctx.get_or_default::<Self>()
-                    .queue_diff(tick, index, diffs)?;
+                    .queue_diff(tick, message, index, diffs)?;
             }
         }
-        while let Some(Ticked { tick, value }) = {
+        while let Some(ReadyUpdate {
+            tick,
+            message,
+            value,
+        }) = {
             let receiver = ctx.get_or_default::<Self>();
             match new_history.as_ref() {
                 Some(history) => receiver.take_ready_update(history)?,
@@ -218,7 +235,7 @@ impl<C: HistoryComponent + Diffable> HistoryDiffReceiver<C> {
                     snapshot: false,
                 },
             );
-            ConfirmedHistory::write(entity, &mut new_history, tick, value);
+            ConfirmedHistory::write(entity, &mut new_history, tick, message, value);
         }
         if let Some(history) = new_history {
             entity.insert(history);
@@ -418,6 +435,7 @@ impl<C: Diffable> HistoryDiffReceiver<C> {
     pub(crate) fn queue_diff(
         &mut self,
         tick: NetTick,
+        message: RepliconTick,
         index: DiffIndex,
         diffs: Vec<C::Diff>,
     ) -> Result<(), HistoryDiffError> {
@@ -433,6 +451,7 @@ impl<C: Diffable> HistoryDiffReceiver<C> {
         let first_diff_index = index - offset;
         self.queue_pending(PendingDiffMessage {
             tick,
+            message,
             first_diff_index,
             cursor: index,
             diffs,
@@ -447,7 +466,7 @@ impl<C: Diffable> HistoryDiffReceiver<C> {
     pub(crate) fn take_ready_update(
         &mut self,
         history: &ConfirmedHistory<C>,
-    ) -> Result<Option<Ticked<C>>, HistoryDiffError>
+    ) -> Result<Option<ReadyUpdate<C>>, HistoryDiffError>
     where
         C: Clone,
     {
@@ -472,7 +491,11 @@ impl<C: Diffable> HistoryDiffReceiver<C> {
             value.apply_diff(diff)?;
         }
         self.record_cursor(pending.tick, Some(pending.cursor));
-        Ok(Some(Ticked::new(pending.tick, value)))
+        Ok(Some(ReadyUpdate {
+            tick: pending.tick,
+            message: pending.message,
+            value,
+        }))
     }
 
     fn is_retired_cursor(&self, cursor: DiffIndex) -> bool {
@@ -509,6 +532,7 @@ impl<C: Diffable> HistoryDiffReceiver<C> {
 
 #[cfg(feature = "internals")]
 pub(crate) mod internals {
+    use bevy_replicon::prelude::RepliconTick;
     use bevy_replicon::shared::replication::diff::{Diffable, diff_index::DiffIndex};
     use campfire_net_core::{NetTick, Ticked};
 
@@ -536,17 +560,18 @@ pub(crate) mod internals {
             let offset = u16::try_from(last).map_err(|_| HistoryDiffError::TooManyDiffs {
                 diff_count: diffs.len(),
             })?;
-            self.queue_diff(tick, first_diff_index + offset, diffs)
+            self.bridge_queue_diff(tick, first_diff_index + offset, diffs)
         }
 
-        /// Queues the diffs ending at `index`, as the bridge's `queue_diff` does.
+        /// Queues the diffs ending at `index`, as the bridge's `queue_diff` does, sent by a
+        /// message of the Replicon tick of `tick`'s number, as one message a tick sends them.
         pub fn bridge_queue_diff(
             &mut self,
             tick: NetTick,
             index: DiffIndex,
             diffs: Vec<C::Diff>,
         ) -> Result<(), HistoryDiffError> {
-            self.queue_diff(tick, index, diffs)
+            self.queue_diff(tick, RepliconTick::new(tick.get()), index, diffs)
         }
 
         /// The next update `history` lets apply, as the bridge's `take_ready_update` takes it.
@@ -557,7 +582,8 @@ pub(crate) mod internals {
         where
             C: Clone,
         {
-            self.take_ready_update(history)
+            let ready = self.take_ready_update(history)?;
+            Ok(ready.map(|ready| Ticked::new(ready.tick, ready.value)))
         }
     }
 }

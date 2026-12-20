@@ -163,9 +163,9 @@ impl ModeHooks {
             }
             debug_assert!(pending.is_empty(), "the events go back after each run");
             mem::swap(&mut *pending, &mut *world.resource_mut::<Q>());
-            let resume = pending.partial();
+            let (resume, waiting) = (pending.partial(), pending.len());
             let (answered, partial) = Calls::scope(world, now, |call| {
-                let mut answer = call.mode_answer(resume);
+                let mut answer = call.mode_answer(resume, waiting);
                 let answered = pending.answer(&mut answer);
                 (answered, answer.partial())
             });

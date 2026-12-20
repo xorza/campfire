@@ -1,9 +1,11 @@
+use std::iter;
 use std::num::NonZeroU64;
 
 use campfire_codec::{Binary, BinaryError};
 use campfire_combat::{Kept, UnansweredDeaths};
 use campfire_common::Tick;
 use campfire_progression::LevelUps;
+use campfire_script::ModeAnswer;
 use campfire_values::DeathKind;
 
 use super::*;
@@ -239,6 +241,21 @@ fn on_player_leave(ctx, player) {
     let all = "leave 2;join 1;join 2;leave 1;";
     assert_eq!(Mode::field(&game, "kind"), StateValue::Text(all.into()));
     assert!(game.resource::<UnansweredPlayerSlotEvents>().0.is_empty());
+    // Three joins past the queue's bound run from no budget, so the budget still holds two of
+    // the rest: five run, and the bound less two wait.
+    let most = ModeAnswer::MOST_WAITING;
+    let join = PlayerSlotEvent {
+        player_slot: PlayerSlot::new(1),
+        kind: joined,
+    };
+    game.resource_mut::<UnansweredPlayerSlotEvents>()
+        .0
+        .extend(iter::repeat_n(join, most + 3));
+    Mode::tick_player_slots(&mut game, &[]);
+    let all = format!("{all}{}", "join 1;".repeat(5));
+    assert_eq!(Mode::field(&game, "kind"), StateValue::Text(all));
+    let waiting = game.resource::<UnansweredPlayerSlotEvents>();
+    assert_eq!(waiting.0.len(), most - 2);
 }
 
 #[test]

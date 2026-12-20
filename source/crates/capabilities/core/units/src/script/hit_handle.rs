@@ -1,3 +1,4 @@
+use campfire_script::HandleHolds;
 use campfire_script::{ScriptHandle, ScriptValue, View};
 use campfire_sim::StableId;
 use campfire_values::Hit;
@@ -27,4 +28,5 @@ impl HitHandle {
 impl ScriptHandle for HitHandle {
     const NAME: &'static str = "Hit";
     const TITLE: &'static str = "Hit `hit`";
+    const HOLDS: HandleHolds = HandleHolds::Call;
 }

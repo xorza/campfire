@@ -43,10 +43,13 @@ impl<C: HistoryComponent> ConfirmedHistory<C> {
         };
         let confirm_history = entity_ref.get::<ConfirmHistory>();
         let ticks = world.get_resource::<ConfirmedTickMap>();
-        let tick = confirm_history
+        let confirmed = confirm_history
             .zip(ticks)
-            .and_then(|(confirm_history, ticks)| ticks.confirmed_state_tick(confirm_history));
-        let Some(tick) = tick else {
+            .and_then(|(confirm_history, ticks)| {
+                let tick = ticks.confirmed_state_tick(confirm_history)?;
+                Some((tick, confirm_history.last_tick()))
+            });
+        let Some((tick, message)) = confirmed else {
             debug!(
                 ?entity,
                 component = core::any::type_name::<C>(),
@@ -55,7 +58,7 @@ impl<C: HistoryComponent> ConfirmedHistory<C> {
             return Seed::Unresolved;
         };
         let mut seeded = world.entity_mut(entity);
-        seeded.insert(Self::seed(tick, component));
+        seeded.insert(Self::seed(tick, message, component));
         if live == LiveValue::Moves {
             seeded.remove::<C>();
         }

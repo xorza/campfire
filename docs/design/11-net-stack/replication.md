@@ -41,6 +41,14 @@ visibility.
   stands at, as several Replicon ticks may map to one. A link that joins a paused app, as a
   replay's viewer joins a replay held at a report's tick, so takes its state. Refused: a send of
   a replay's own, which a paused load or a join of a paused local match would also need.
+- **A confirmed history keeps each state as the server sent it** (decided 2026-12-21). A
+  received state is explicit, an equal one too, and holds the Replicon tick of its message, which
+  an equal tick's later state replaces only from a message as new: Replicon applies a pass's
+  messages newest first, so an older state can land after a newer one, at a later tick or at the
+  same one when a paused app sends twice in a tick. An anchor marks only a tick another system
+  proves unchanged. Refused: an equal state stored as an anchor, which a late older state then
+  moves onto, so a toggle sent A, B, A rolled back; the last state written at a tick, which kept
+  the older of a paused tick's two sends.
 - **A client that both targets name is predicted alone.** `InterpolationYield`, a mirror of the
   prediction target's mode, is a second filter of `InterpolatedSend` that hides it on each link
   the prediction target names, as Replicon shows a component where every filter of its scope does,

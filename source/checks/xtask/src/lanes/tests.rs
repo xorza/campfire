@@ -304,7 +304,8 @@ fn the_benches_build_their_crates_in_the_jobs_the_memory_holds() {
     for (ci, lock) in [(false, ""), (true, " --locked")] {
         let lanes = Lanes { ci, dirs: &dirs };
         let [build, run] = lanes.bench_run(&crates, BenchJobs::of(50 << 30), &criterion);
-        let selection = format!("cargo bench -p a -p b --bench * --jobs 2{lock}");
+        let selection =
+            format!("cargo bench -p a -p b --features internals --bench * --jobs 2{lock}");
         assert_eq!(build.name, "bench-build");
         assert_eq!(line(&build), format!("{selection} --no-run"));
         assert_eq!(priority(&build), StepPriority::Background);
