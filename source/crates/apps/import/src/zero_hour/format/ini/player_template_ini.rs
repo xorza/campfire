@@ -154,8 +154,8 @@ impl PlayerTemplate {
 #[cfg(test)]
 pub(crate) mod samples {
     /// `Data\INI\PlayerTemplate.ini` of the fixture install: the observer's, which no player
-    /// plays and starts with nothing, and America's, whose skirmish starts it with a command
-    /// center and a dozer.
+    /// plays and starts with nothing, and America's, in blue, whose skirmish starts it with a
+    /// command center and a dozer.
     pub(crate) const PLAYER_TEMPLATES: &str = "PlayerTemplate FactionObserver\r
   Side = Observer\r
   PlayableSide = No\r
@@ -163,6 +163,7 @@ End\r
 PlayerTemplate FactionAmerica\r
   Side = America\r
   BaseSide = USA\r
+  PreferredColor = R:0 G:0 B:255\r
   PlayableSide = Yes\r
   StartingBuilding = AmericaCommandCenter\r
   StartingUnit0 = AmericaVehicleDozer ; the builder\r
@@ -244,7 +245,11 @@ mod tests {
         let civilian = ini.named("FactionCivilian").unwrap();
         assert_eq!(civilian.color, Some([255; 3]));
         assert!(civilian.intrinsic.is_empty());
-        assert_eq!(ini.named("FactionAmerica").unwrap().color, None);
+        assert_eq!(
+            ini.named("FactionAmerica").unwrap().color,
+            Some([0, 0, 255])
+        );
+        assert_eq!(ini.named("FactionObserver").unwrap().color, None);
         let wrong = b"PlayerTemplate A\n PreferredColor = R:256 G:0 B:0\nEnd\n";
         let refused = PlayerTemplateIni::default().read(wrong);
         assert_eq!(refused, Err(IniError::Range { line: 2 }));

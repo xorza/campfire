@@ -168,6 +168,8 @@ fn a_map_s_lights_are_its_time_of_day_s_on_the_engine_s_axes() {
     let mut file = ZeroHourMap::read(&map(8)).unwrap();
     let mut names = ImportNames::default();
     let imported = fixture.import(&file, &mut names, 3).unwrap();
+    // A skirmish's map declares no player, so gives no colors.
+    assert_eq!(imported.colors, None);
     // The afternoon's lights: light `l` of time 2 has ambient [2, l, 0], diffuse [2, l, 1]
     // and position [2, l, 2], which is the engine's [2, 2, −l]. The objects' lights are 3 to
     // 5, their ambient light 3's; the terrain's, 0 to 2, are its file's, their ambient light 0's.
@@ -999,6 +1001,9 @@ fn a_maps_scripts_name_the_teams_they_use_its_waypoints_and_the_types_they_make(
         base.position,
         MapPoint::Ground([Num::int(20), Num::int(-30)])
     );
+    // Its one player, of no faction and no color of its own, wears the neutral player's white.
+    let colors = imported.colors.as_deref().map(String::from_utf8_lossy);
+    assert_eq!(colors.as_deref(), Some("players = [[255, 255, 255]]\n"));
     let scripts = imported.scripts;
     assert_eq!(scripts.no_type, BTreeSet::from(["Nowhere".to_owned()]));
     let file = scripts.file.unwrap();

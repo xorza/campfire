@@ -14,14 +14,15 @@ use crate::zero_hour::format::map::team_template::TeamTemplate;
 use crate::zero_hour::format::{game_float, latin_1};
 
 /// A side of a map's `SidesList`, as `SidesList::ParseSidesDataChunk` reads one: its player's
-/// name, empty for the neutral side, its faction's, its player template's name, whether a person
-/// plays it, the names of the sides it regards as allies and as enemies, in the order its lists
+/// name, empty for the neutral side, its faction's, its player template's name, its color,
+/// `playerColor`'s red, green and blue, none where it gives none, whether a person plays it, the names of the sides it regards as allies and as enemies, in the order its lists
 /// give them, its build list, in the file's order, and its scripts, none for a side the file gives
 /// no list of.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct MapSide {
     pub(crate) name: String,
     pub(crate) faction: String,
+    pub(crate) color: Option<[u8; 3]>,
     pub(crate) is_human: bool,
     pub(crate) allies: Vec<String>,
     pub(crate) enemies: Vec<String>,
@@ -84,6 +85,16 @@ impl MapSide {
                 match key {
                     b"playerName" => side.name = text.unwrap_or_default(),
                     b"playerFaction" => side.faction = text.unwrap_or_default(),
+                    // `Player::initFromDict` takes the integer's low three bytes, its alpha whole.
+                    b"playerColor" => {
+                        side.color = match value {
+                            DictValue::Int(color) => {
+                                let [blue, green, red, _] = color.to_le_bytes();
+                                Some([red, green, blue])
+                            }
+                            _ => None,
+                        };
+                    }
                     b"playerIsHuman" => side.is_human = matches!(value, DictValue::Bool(true)),
                     b"playerAllies" => side.allies = names(),
                     b"playerEnemies" => side.enemies = names(),

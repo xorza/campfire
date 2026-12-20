@@ -3,8 +3,8 @@ use std::num::NonZeroU32;
 
 use bevy_math::Vec3;
 use campfire_client_files::{
-    ClientFile, ClientObject, ClientObjects, MapConditions, MapLight, MapLights, ObjectLook,
-    TerrainFile, TerrainFileFields, TerrainSurface,
+    ClientFile, ClientObject, ClientObjects, MapColors, MapConditions, MapLight, MapLights,
+    ObjectLook, TerrainFile, TerrainFileFields, TerrainSurface,
 };
 use campfire_codec::{Binary, Toml};
 use campfire_common::DeclaredName;
@@ -84,6 +84,9 @@ pub(crate) struct MapImport {
     pub(crate) road_pieces: RoadPieces,
     pub(crate) dropped_roads: Vec<DroppedRoads>,
     pub(crate) lights: Vec<u8>,
+    /// The colors of its players, none for a map of none (campaign.md, A map's player wears its
+    /// side's color).
+    pub(crate) colors: Option<Vec<u8>>,
     pub(crate) objects: Vec<u8>,
     pub(crate) conditions: Vec<u8>,
     pub(crate) dropped_waypoints: Vec<String>,
@@ -637,7 +640,10 @@ impl MapImport {
             .collect();
         let ai = built.ai(&players, first_built, *values);
         let MapPlayers {
-            players, relations, ..
+            players,
+            colors,
+            relations,
+            ..
         } = players;
         let mut starts = vec![None; usize::from(places)];
         let mut markers = Vec::new();
@@ -831,6 +837,7 @@ impl MapImport {
             road_pieces: drawn.pieces,
             dropped_roads: drawn.dropped,
             lights: map_lights.encode(),
+            colors: (!colors.is_empty()).then(|| MapColors { players: colors }.encode()),
             objects: client.encode(),
             conditions: MapConditions {
                 conditions: file.conditions.names(),

@@ -27,7 +27,7 @@ use bevy::winit::WinitPlugin;
 use bevy::world_serialization::WorldAsset;
 use campfire_actions::{ActionBook, SlotKindBook};
 use campfire_app_threads::OneThreadPlugins;
-use campfire_client_files::{ColorsFile, HudFile, PickingFile, SelectingFile};
+use campfire_client_files::{HudFile, PickingFile, SelectingFile};
 use campfire_common::Tick;
 use campfire_geometry::Metric;
 use campfire_host::{JoinState, ReceivedTick, ShownTick, TickRun};
@@ -40,7 +40,7 @@ use crate::selection::Selection;
 use crate::view::ViewPlugin;
 use crate::view::client_data::ClientLoad;
 use crate::view::map_metric::MapMetric;
-use crate::view::match_colors::MatchColors;
+use crate::view::match_colors::{ColorSources, MatchColors};
 use crate::view::match_hud::MatchHud;
 use crate::view::match_picking::MatchPicking;
 use crate::view::match_selecting::MatchSelecting;
@@ -137,7 +137,10 @@ pub(crate) fn add_match(app: &mut App) {
     Unpredicted::register(app.world_mut());
     app.init_resource::<ClientLoad>();
     app.insert_resource(MapMetric(Metric::Planar));
-    app.insert_resource(MatchColors::new(ColorsFile::default(), 4, []));
+    app.insert_resource(MatchColors::new(ColorSources {
+        player_slots: 4,
+        ..ColorSources::default()
+    }));
     app.insert_resource(MatchHud(HudFile::default()));
     app.insert_resource(MatchPicking(PickingFile::default()));
     app.insert_resource(MatchSelecting(SelectingFile::default()));

@@ -14,15 +14,17 @@ fn a_sides_list_reads_each_side_s_human_flag_and_relations_and_each_team_s_owner
         [&count[..], &entries.concat()].concat()
     };
     let count = |count: i32| count.to_le_bytes().to_vec();
-    // The neutral side; The_Player, whom a person plays, its enemies between spaces and a tab,
-    // and its allies' list of no name; and GLA, whose human flag is an integer, which the game's
-    // `Dict` reads as false, as it reads a list of another type as empty, and whose build list
+    // The neutral side; The_Player, whom a person plays, in blue, `0x004368fe`, its enemies
+    // between spaces and a tab, and its allies' list of no name; and GLA, whose human flag is an
+    // integer, which the game's `Dict` reads as false, as it reads a list or a color of another
+    // type as empty, and whose build list
     // holds a barracks standing at the start, named, at half its health and unsellable, and a
     // power plant of unlimited rebuilds, its script `<none>`.
     let neutral = [text(&mut writer, "playerName", b"")];
     let player = [
         text(&mut writer, "playerName", b"The_Player"),
         text(&mut writer, "playerFaction", b"FactionAmerica"),
+        writer.entry("playerColor", 1, &0x0043_68fe_i32.to_le_bytes()),
         writer.entry("playerIsHuman", 0, &[1]),
         text(&mut writer, "playerEnemies", b" GLA  Capturables\t"),
         text(&mut writer, "playerAllies", b""),
@@ -30,6 +32,7 @@ fn a_sides_list_reads_each_side_s_human_flag_and_relations_and_each_team_s_owner
     let gla = [
         text(&mut writer, "playerName", b"GLA"),
         writer.entry("playerIsHuman", 1, &1_i32.to_le_bytes()),
+        text(&mut writer, "playerColor", b"red"),
         text(&mut writer, "playerAllies", b"China"),
         writer.entry("playerEnemies", 1, &2_i32.to_le_bytes()),
     ];
@@ -92,6 +95,7 @@ fn a_sides_list_reads_each_side_s_human_flag_and_relations_and_each_team_s_owner
             MapSide {
                 name: "The_Player".to_owned(),
                 faction: "FactionAmerica".to_owned(),
+                color: Some([0x43, 0x68, 0xfe]),
                 is_human: true,
                 enemies: names(&["GLA", "Capturables"]),
                 ..MapSide::default()

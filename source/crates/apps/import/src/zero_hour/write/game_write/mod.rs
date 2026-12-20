@@ -8,9 +8,9 @@ use campfire_client_files::{
     ActionLook, AttackMark, BeaconPulse, ButtonLook, ButtonProgress, CameraFile, ClientFile,
     ClientModel, ClientObjects, ClientUnit, ClientUnits, ClientUnitsFields, ColorsFile,
     EffectsFields, EffectsFile, EndFile, FogFile, FogLevel, HitMark, HudFile, IdleWorkers, Key,
-    KeysFile, LayoutFile, MapConditions, MapLights, MapPreview, MapSky, MapWeather, MarkTint,
-    Minimap, ModelScale, ModelTop, ObjectLook, PanelGrid, PanelIcon, PanelPlaces, PerkPage,
-    PerkPlace, PerksFile, PickingFile, PixelRadius, PlaceOrder, PowerBar, PowerFills,
+    KeysFile, LayoutFile, MapColors, MapConditions, MapLights, MapPreview, MapSky, MapWeather,
+    MarkTint, Minimap, ModelScale, ModelTop, ObjectLook, PanelGrid, PanelIcon, PanelPlaces,
+    PerkPage, PerkPlace, PerksFile, PickingFile, PixelRadius, PlaceOrder, PowerBar, PowerFills,
     PromotionMark, RadarMark, RadarShown, RadarSpin, SelectingFile, SelectionFlash, ShellFile,
     ShownBars, SizedDecal, SoundFile, SoundWhen, SpeedScale, TagIcon, TagMark, TerrainFile,
     TrackMarks, TreadDust, WreckGround,
@@ -629,6 +629,9 @@ impl<'r> GameWrite<'r> {
                 .write(MapConditions::path(&name), &imported.conditions)?;
             self.writer
                 .write(MapLights::path(&name), &imported.lights)?;
+            if let Some(colors) = &imported.colors {
+                self.writer.write(MapColors::path(&name), colors)?;
+            }
             if weather.snows {
                 self.write_weather(&name, &weather, &mut written, losses)?;
             }

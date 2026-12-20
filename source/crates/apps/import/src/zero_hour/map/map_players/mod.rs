@@ -14,12 +14,14 @@ use crate::zero_hour::types::import_team::{ImportTeam, SIDES};
 /// The players of a map no skirmish plays, as `PlayerList::newGame` makes a player of each of its
 /// named sides, each of a team of its own, in their order: the first human side's played by a
 /// person, or the first side's when none is human, and every other's by no one; each side's
-/// faction its pick when a player may play its template; how each pair of their teams regard each
-/// other; and the owner of each of the map's teams, by its name (campaign.md, A side is a player of
-/// its own team).
+/// faction its pick when a player may play its template, and the color each wears; how each pair
+/// of their teams regard each other; and the owner of each of the map's teams, by its name
+/// (campaign.md, A side is a player of its own team; campaign.md, A map's player wears its side's
+/// color).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct MapPlayers {
     pub(crate) players: Vec<MapPlayerData>,
+    pub(crate) colors: Vec<[u8; 3]>,
     pub(crate) relations: Vec<RelationData>,
     owners: BTreeMap<String, SideOwner>,
 }
@@ -50,7 +52,15 @@ impl MapPlayers {
             ImportTeam::Player(slot).name()
         };
         let mut players = Vec::with_capacity(named.len());
+        let mut colors = Vec::with_capacity(named.len());
         for (at, side) in named.iter().enumerate() {
+            // `Player::init` gives the template's `PreferredColor`, black when it gives none, and
+            // the neutral player's white for a faction of no template; `initFromDict` then the
+            // side's own.
+            let template = templates.named(&side.faction);
+            let preferred =
+                template.map_or([u8::MAX; 3], |template| template.color.unwrap_or([0; 3]));
+            colors.push(side.color.unwrap_or(preferred));
             let playable = templates.playable().any(|(name, _)| name == side.faction);
             let faction = playable.then(|| FactionStart::name_of(&side.faction));
             let faction = faction.transpose()?;
@@ -93,6 +103,7 @@ impl MapPlayers {
             .collect();
         Ok(Self {
             players,
+            colors,
             relations,
             owners,
         })
