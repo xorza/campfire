@@ -262,7 +262,7 @@ fn a_name_stays_on_the_last_object_of_it_the_game_makes() {
 }
 
 #[test]
-fn a_placed_unit_holds_its_flags_its_life_and_its_levels_as_params() {
+fn a_placed_unit_holds_its_flags_its_life_and_its_levels_as_params_and_one_of_none_stands_dead() {
     // A unit the player may pick that gains levels, one of neither, and the wall, of no life.
     let mut fixture = MapFixture::new();
     let body = "Body = ActiveBody ModuleTag_01\n MaxHealth = 400.0\n InitialHealth = 400.0\n End\n";
@@ -290,11 +290,9 @@ fn a_placed_unit_holds_its_flags_its_life_and_its_levels_as_params() {
             .import(&file, &mut ImportNames::default(), 3)
             .unwrap();
         let units = read_map(&imported.map).units.into_iter();
-        let unit = units.filter(|unit| unit.unit_type.as_str() == object.to_lowercase());
-        (
-            unit.map(|unit| unit.params).next().unwrap(),
-            imported.lost_properties,
-        )
+        let mut unit = units.filter(|unit| unit.unit_type.as_str() == object.to_lowercase());
+        let unit = unit.next().unwrap();
+        (unit.params, imported.lost_properties, unit.dead)
     };
     let named = |name: &str| DeclaredName::new(name).unwrap();
     let holds = |names: &[&str]| {
@@ -317,7 +315,8 @@ fn a_placed_unit_holds_its_flags_its_life_and_its_levels_as_params() {
         others: [ObjectProperty::Mood].into(),
     };
     let quarter = life(Num::ONE / Num::int(4));
-    let (veteran, lost) = params("Veteran", "Veteran", &state);
+    let (veteran, lost, dead) = params("Veteran", "Veteran", &state);
+    assert!(!dead);
     assert_eq!(
         veteran,
         BTreeMap::from([
@@ -340,17 +339,26 @@ fn a_placed_unit_holds_its_flags_its_life_and_its_levels_as_params() {
         params("Plain", "FortressWall", &state).0,
         BTreeMap::from([held])
     );
-    // A life of none is kept, and one of the whole, or past it, which the game keeps to its most,
-    // is as its type makes it; as is a flag of the editor's own value.
+    // A life of none stands dead, as `setInitialHealth` leaves it, with no life to give; one of the
+    // whole, or past it, which the game keeps to its most, is as its type makes it; as is a flag
+    // of the editor's own value. The wall, of no life, stands alive whatever its health.
     let healthy = |percent| ObjectState {
         flags: BTreeMap::from([(PanelFlag::Selectable, true)]),
         health_percent: Some(percent),
         ..ObjectState::default()
     };
-    let of_life = |percent| params("Veteran", "Veteran", &healthy(percent)).0;
-    assert_eq!(of_life(0), BTreeMap::from([life(Num::ZERO)]));
-    assert_eq!(of_life(100), BTreeMap::new());
-    assert_eq!(of_life(600), BTreeMap::new());
+    let of_life = |percent| {
+        let (params, _, dead) = params("Veteran", "Veteran", &healthy(percent));
+        (params, dead)
+    };
+    assert_eq!(of_life(0), (BTreeMap::new(), true));
+    assert_eq!(
+        of_life(1),
+        (BTreeMap::from([life(Num::ONE / Num::int(100))]), false)
+    );
+    assert_eq!(of_life(100), (BTreeMap::new(), false));
+    assert_eq!(of_life(600), (BTreeMap::new(), false));
+    assert!(!params("Plain", "FortressWall", &healthy(0)).2);
 }
 
 #[test]
@@ -520,6 +528,7 @@ fn a_map_imports_to_its_heights_units_and_markers_computed_by_hand() {
         from: None,
         rail: None,
         variation: None,
+        dead: false,
         name: None,
         owner: None,
         params: BTreeMap::new(),

@@ -136,6 +136,7 @@ impl MapBuilds {
                         from: None,
                         rail: None,
                         variation: variation.map(|placed| placed.place),
+                        dead: MapImport::placed_dead(&state, body),
                         name,
                         owner: None,
                         params: MapImport::unit_params(

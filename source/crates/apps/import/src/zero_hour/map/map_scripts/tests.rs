@@ -98,6 +98,7 @@ fn unit(name: Option<&str>) -> PlacedUnitData {
         from: None,
         rail: None,
         variation: None,
+        dead: false,
         name: name.map(str::to_owned),
         owner: None,
         params: BTreeMap::new(),

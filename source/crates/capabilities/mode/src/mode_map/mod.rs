@@ -234,6 +234,7 @@ impl ModeMap {
                 position: map.placed_at(&unit.position, unit.height)?,
                 angle: unit.angle,
                 variation,
+                dead: unit.dead,
                 name: unit.name.as_deref().map(Box::from),
                 params: unit.params.clone(),
             });

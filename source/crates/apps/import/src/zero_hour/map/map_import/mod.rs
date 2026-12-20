@@ -471,6 +471,7 @@ impl MapImport {
                     from: None,
                     rail: None,
                     variation: variation.map(|placed| placed.place),
+                    dead: Self::placed_dead(&object.state, body),
                     name: (object.name.clone())
                         .filter(|name| holders.get(name.as_str()) == Some(&at)),
                     owner: None,
@@ -562,6 +563,7 @@ impl MapImport {
                 from: None,
                 rail: None,
                 variation: None,
+                dead: false,
                 name: None,
                 owner: None,
                 params,
@@ -859,11 +861,19 @@ impl MapImport {
         })
     }
 
+    /// Whether the unit of `state` and the type `body` stands dead from the start: of a life its
+    /// map places at none, as `ActiveBody::setInitialHealth` leaves an object of no health
+    /// effectively dead as its rubble, with no death (04-capabilities/00-overview.md, A placement
+    /// may stand dead).
+    pub(crate) fn placed_dead(state: &ObjectState, body: &ImportedType) -> bool {
+        state.health_percent == Some(0) && body.life().is_some()
+    }
+
     /// What the mode's script gives the unit of `state`, of `template` and the type `body`, as it
     /// spawns (campaign.md, A placed unit's state is its params): the `modifiers` of its flags, of
     /// one out of the selection only where its template is in it; its `life`, a share of its most,
-    /// of one that lives, where it is less; and the `levels` past the first it has on the `track`
-    /// of the veterancy, of one that gains any.
+    /// of one that lives, where it is less but some, as one of none stands dead; and the `levels`
+    /// past the first it has on the `track` of the veterancy, of one that gains any.
     fn unit_params(
         state: &ObjectState,
         template: &IniObject,
@@ -876,7 +886,7 @@ impl MapImport {
             flags.filter(|&(flag, _)| flag != PanelFlag::Selectable || selectable),
         );
         let wounded = (state.health_percent)
-            .filter(|percent| (0..100).contains(percent) && body.life().is_some())
+            .filter(|percent| (1..100).contains(percent) && body.life().is_some())
             .map(|percent| Num::int(i64::from(percent)) / Num::int(100));
         let levels = (state.veterancy > 0 && VeterancyImport::trains(template, body))
             .then(|| Scalar::Int(i64::from(state.veterancy)));

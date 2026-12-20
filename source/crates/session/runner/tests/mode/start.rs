@@ -7,6 +7,7 @@ use campfire_runner::{HostChoices, SessionRules, TermsError};
 use campfire_script::CapabilityRefusal;
 use campfire_sim::Position;
 use campfire_sim::internals::SimWorldInternals;
+use campfire_units::Deaths;
 use campfire_values::Named;
 
 use super::*;
@@ -153,6 +154,27 @@ fn a_script_reads_the_units_the_map_places() {
     let first = StableId::from(StableNumber::new(0));
     let tower = Units::type_named(&game, "tower").unwrap();
     assert_eq!(game.try_part::<UnitType>(first), Some(&tower));
+    // A map that places the tower dead stands it dead from the start, its health none, with no
+    // death recorded, which its scripts read so, and it stays for good, as no death took it
+    // (04-capabilities/00-overview.md, A placement may stand dead).
+    let alive = "fn on_match_start(ctx) { ctx.state.phase = `${ctx.map.unit(0).unit.is_alive}`; }";
+    let mut tree = mode_packages(alive);
+    tree.edit(
+        MAP,
+        Edit::Replace("position = [-8, 0]\n", "position = [-8, 0]\ndead = true\n"),
+    );
+    let mut game = started(&tree, ScriptLimits::ROOMY).unwrap();
+    assert_eq!(
+        Mode::field(&game, "phase"),
+        StateValue::Text("false".into())
+    );
+    for _ in 0..3 {
+        assert!(game.try_part::<Dead>(first).is_some());
+        assert_eq!(game.part::<Life>(first).current(), Num::ZERO);
+        assert!(game.resource::<Deaths>().iter().next().is_none());
+        Mode::tick_inputs(&mut game, &[]);
+    }
+    assert!(Mode::failures(&mut game).is_empty());
 }
 
 #[test]
