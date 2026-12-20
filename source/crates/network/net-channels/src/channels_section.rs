@@ -57,11 +57,12 @@ pub struct ChannelSent {
 }
 
 /// What a receiving channel read from its link's packets in a window: its messages and
-/// fragments, and their bytes.
+/// fragments, their bytes, and the unreliable messages it dropped as its ready list was full.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChannelReceived {
     /// The channel's type name.
     pub name: Cow<'static, str>,
     pub messages: u64,
     pub bytes: u64,
+    pub dropped: u64,
 }

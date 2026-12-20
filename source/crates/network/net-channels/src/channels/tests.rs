@@ -628,6 +628,7 @@ fn a_packet_over_the_receive_budget_is_not_accepted() {
         name: name.into(),
         messages,
         bytes,
+        dropped: 0,
     };
     let vitals = linked.receiver.second();
     assert_eq!(

@@ -230,7 +230,7 @@ Each part's own decisions, with their sources, are in its section of Part 3. The
 
 The batches are those of Part 3, named `P<part>-B<n>`, in the order below. A batch keeps its part's files and items. Each batch ends as AGENTS.md's Workflow says: `cargo xtask check`, the tests of its packages, then `cargo xtask gate` before its commit. Waves go most impactful first. Within a wave, batches are independent unless an arrow says otherwise.
 
-1. **What a peer, a package or a save can trigger:** P11-B1, then the receivers' cross-part item below; P03-B1, P03-B2, P05-B1, P02-B1, P04-B2, P03-B5.
+1. **What a peer, a package or a save can trigger:** P03-B1, P03-B2, P05-B1, P02-B1, P04-B2, P03-B5.
 2. **Wrong results in play:** P10-B1, then P10-B1b only if its probe fails; P07-B1, P06-B1, P06-B2, P04-B1, P14-B1, P14-B2, P12-B1, P13-B1, P13-B2.
 3. **Threads that must not wait:** P01-B1 → P08-B1, P08-B2; P10-B3 → P08-B3; P11-B3.
 4. **Checks that prove they ran:** P15-B1, P15-B2, P15-B3, P07-B2.
@@ -243,7 +243,6 @@ The batches are those of Part 3, named `P<part>-B<n>`, in the order below. A bat
 
 Each item was seen by one reviewer in another part's scope, and the owning part's plan does not hold it.
 
-- [ ] **Net, `net-messages/src/message_plugin/mod.rs:271-299`, with wave 1 after P11-B1.** The per-type message receivers fed here have the same missing bound as the channel ready lists, although they are cleared each frame. Bound them by the channel's count, as P11-B1 does.
 - [ ] **Script, `Ctx` is cloned per damage and per cast only to get around a borrow** (seen by 06, in `combat` and `script`). Lend it instead.
 - [ ] **Tests, the archetype shuffle runs only the goldens** (06). Run it on every scripted match, so order paths that only Zero Hour reaches are guarded. This goes with P06-B1.
 - [ ] **Docs, `docs/design/11-net-stack/time.md:368-369` holds a paragraph in the wrong place, and the `LocalTimelineShift` contract's wording is wrong** (10).
@@ -265,6 +264,16 @@ The user took these, each folded into its part with its options refused:
 ### Waits for a request
 
 - **Change-scan measurements (P02-B8).** Measuring the passes `change-scans.md` lacks takes a profiling run, which runs only when the user asks for benches (AGENTS.md, Code). Until then the gap is an issue-log entry.
+
+## Changed
+
+## Declined
+
+- **Net, `net-messages/src/message_plugin/mod.rs:271-299`, the per-type message receivers' bound.** P11-B1 bounds each link's channel at its count, and this system drains each once a frame, so a type's receiver holds at most the links times their counts in a frame; a second bound would only repeat the first.
+
+## Decisions
+
+- **A full reliable channel refuses everything, whole or in part, until its reader reads.** A fragment that completed into a full list could neither be stored past the count nor refused, as its other fragments were acknowledged and are never resent; refusing at the door, before the fragment receiver, keeps both true. An ordered channel's gap fill stops at the count, and the next frame's `update` moves what waits, still charged. Refused: letting completed fragments pass the count, bounded only by the budget's partials, which a peer refills each frame. Source: renet's unreliable channel drops past its memory bound ([unreliable.rs](https://github.com/lucaspoffo/renet/blob/master/renet/src/channel/unreliable.rs)); yojimbo's `messageReceiveQueueSize` ([yojimbo](https://github.com/mas-bandwidth/yojimbo)).
 
 ## Part 3 — Detail by part
 
@@ -4229,12 +4238,6 @@ EndpointCore::pass(now, mtu, out) -> HoldRest
   - Refused: a retry with backoff. polling already retries `EINTR`, and every other error persists.
 
 #### 5. Plan
-
-##### Batch 1 — Bound the receiver's ready lists (R1)
-Files: `net-channels/src/channel_receiver/{mod.rs,tests.rs}`, `net-channels/src/channels_section.rs`, `net-channels/src/channels/tests.rs`.
-- [ ] `channel_receiver/mod.rs:424,462,487,490` — `ready` grows past `max_messages` and is uncharged → `push_completed` takes `slots`. On a reliable channel a message past it is `OverBudget`; on an unordered unreliable one it is dropped and counted.
-- [ ] `ReliableOrdered` gap fill (`:489-492`) — the drain of `waiting` can pass the count → stop at `slots`. The rest stays in `waiting`, still charged, and `pending` stops there.
-- [ ] Tests, exact values: a channel of count 4 sends 6 unreliable messages in one packet → 4 read, `dropped == 2`; a reliable channel of count 4 receives, in one frame with no read between, a packet of ids 0..=3 and then one of ids 4..=7 (each within the window of its own arrival, as `pending` moved to 4) → the first is admitted, the second is `OverBudget` and unacknowledged; after a read the second's resend is admitted and all 8 arrive in order; `ready.capacity()` is unchanged from its reserve. (Ids 0..=5 in one packet would be refused by the window check, distance < count from `pending`, before any list fills.)
 
 ##### Batch 2 — Type the seams (R2)
 Files: `net-packets/src/{established_route.rs (new),establish.rs,endpoint_core/mod.rs,endpoint_core/host.rs,packet_session/mod.rs,plain_establishment.rs,lib.rs,fixtures/*}`, `net-udp/src/secure_establishment/{client_side.rs,pending_handshake.rs,server_side.rs}`, `net-payload/src/{packet_session_queues.rs,frame_queues.rs,session_queues.rs,lib.rs}`, `net-channels/src/channels/{mod.rs,receive_side.rs,send_side.rs}`, `net-transport/src/transport/mod.rs`, `net-endpoint/src/endpoint/mod.rs`.

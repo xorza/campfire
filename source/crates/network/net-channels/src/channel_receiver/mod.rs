@@ -47,6 +47,8 @@ pub struct ChannelReceiver {
     received_messages: Counter,
     /// Their bytes.
     pub(crate) received_bytes: Counter,
+    /// The unreliable messages dropped as its ready list held its count.
+    dropped: Counter,
 }
 
 #[derive(Debug)]
@@ -84,10 +86,20 @@ enum ReceiveState {
 /// Whether a received message was stored.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum BufferOutcome {
-    /// Stored, or refused as a copy or as older than the channel delivers: either way the packet
-    /// may be accepted.
+    /// Stored, or refused as a copy or as older than the channel delivers, or an unreliable one
+    /// dropped as its channel held its count: either way the packet may be accepted.
     Stored,
-    /// The receive budget had no room for it; its packet is not accepted, so it gets no ACK.
+    /// The receive budget, or a reliable channel's list of messages ready to be read, had no
+    /// room for it; its packet is not accepted, so it gets no ACK, and its sender sends it again.
+    OverBudget,
+}
+
+/// What became of a completed message the channel admitted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Completed {
+    Stored,
+    /// An unreliable message its channel's full ready list had no room for.
+    Dropped,
     OverBudget,
 }
 
@@ -174,6 +186,7 @@ impl ChannelReceiver {
             state,
             received_messages: Counter::default(),
             received_bytes: Counter::default(),
+            dropped: Counter::default(),
         }
     }
 
@@ -184,6 +197,7 @@ impl ChannelReceiver {
         let old = core::mem::replace(self, fresh);
         self.received_messages = old.received_messages;
         self.received_bytes = old.received_bytes;
+        self.dropped = old.dropped;
     }
 
     /// Counts a message or fragment of `len` bytes that a packet carried.
@@ -199,6 +213,7 @@ impl ChannelReceiver {
             name: self.name.into(),
             messages: self.received_messages.take(window),
             bytes: self.received_bytes.take(window),
+            dropped: self.dropped.take(window),
         }
     }
 
@@ -218,11 +233,24 @@ impl ChannelReceiver {
     }
 
     /// Starts a frame at `now`, at which a partial that expires and got no fragment for too
-    /// long goes.
+    /// long goes, and an ordered channel delivers what waited for room in its ready list.
     pub(crate) fn update(&mut self, now: Instant, budget: &mut ReceiveBudget) {
         self.current_time = now;
         if self.state.expires_fragments() {
             self.fragments.cleanup(now, budget);
+        }
+        self.state.fill(self.setup.max_messages_len(), budget);
+    }
+
+    /// What a completed message's push gives a packet's read, counting a drop.
+    const fn settle(&mut self, completed: Completed) -> BufferOutcome {
+        match completed {
+            Completed::Stored => BufferOutcome::Stored,
+            Completed::Dropped => {
+                self.dropped.add(1);
+                BufferOutcome::Stored
+            }
+            Completed::OverBudget => BufferOutcome::OverBudget,
         }
     }
 
@@ -261,12 +289,19 @@ impl ChannelReceiver {
                 self.fragments.discard_older_than(newest, budget);
             }
         }
+        let slots = self.setup.max_messages_len();
+        if self.state.is_full(slots) {
+            return Ok(BufferOutcome::OverBudget);
+        }
         let message = ChannelMessage {
             tick,
             bytes: single.bytes,
             message_id,
         };
-        let outcome = self.state.push_completed(message, Origin::Packet, budget);
+        let completed = self
+            .state
+            .push_completed(message, Origin::Packet, slots, budget);
+        let outcome = self.settle(completed);
         // A partial of its id would never complete: its fragments are copies from now on.
         if outcome == BufferOutcome::Stored
             && let Some(id) = message_id
@@ -292,6 +327,10 @@ impl ChannelReceiver {
             MessageAdmission::AdmitNewest(newest) => {
                 self.fragments.discard_older_than(newest, budget);
             }
+        }
+        let slots = self.setup.max_messages_len();
+        if self.state.is_full(slots) {
+            return Ok(BufferOutcome::OverBudget);
         }
         let cx = FragmentCx {
             expiry: if self.state.expires_fragments() {
@@ -323,9 +362,10 @@ impl ChannelReceiver {
                     bytes,
                     message_id,
                 };
-                Ok(self
-                    .state
-                    .push_completed(message, Origin::Partial(charge), budget))
+                let completed =
+                    self.state
+                        .push_completed(message, Origin::Partial(charge), slots, budget);
+                Ok(self.settle(completed))
             }
         }
     }
@@ -342,6 +382,36 @@ impl ReceiveState {
     /// message; a sequenced channel drops a partial once a newer message supersedes it.
     const fn expires_fragments(&self) -> bool {
         matches!(self, Self::UnreliableUnordered { .. })
+    }
+
+    /// Whether a reliable channel's list of messages ready to be read holds its `slots`, so it
+    /// takes no message, whole or in part, until its reader reads one: a message it took would
+    /// either pass the count or, a fragment's, be lost with its acknowledged fragments.
+    fn is_full(&self, slots: usize) -> bool {
+        match self {
+            Self::ReliableUnordered { ready, .. } | Self::ReliableOrdered { ready, .. } => {
+                ready.len() >= slots
+            }
+            Self::UnreliableUnordered { .. } | Self::Sequenced { .. } => false,
+        }
+    }
+
+    /// Moves to an ordered channel's ready list, up to its `slots`, the messages that waited
+    /// past a full one.
+    fn fill(&mut self, slots: usize, budget: &mut ReceiveBudget) {
+        if let Self::ReliableOrdered {
+            pending,
+            ready,
+            waiting,
+        } = self
+        {
+            while ready.len() < slots
+                && let Some(next) = waiting.pop(*pending, budget)
+            {
+                ready.push_back(next);
+                *pending += 1;
+            }
+        }
     }
 
     /// Whether `message_id` is the message an ordered channel delivers next.
@@ -409,18 +479,24 @@ impl ReceiveState {
         }
     }
 
-    /// Stores a completed `message` that its admission let in. A message past a gap holds a
-    /// charge, its partial's or a limited one, and is not stored when the budget refuses that
-    /// one; a delivered message holds none.
+    /// Stores a completed `message` that its admission let in, into a reliable channel's ready
+    /// list that is not full. A message past a gap holds a charge, its partial's or a limited
+    /// one, and is not stored when the budget refuses that one; a delivered message holds none.
+    /// An unreliable message past the `slots` of its ready list is dropped.
     fn push_completed(
         &mut self,
         message: ChannelMessage,
         origin: Origin,
+        slots: usize,
         budget: &mut ReceiveBudget,
-    ) -> BufferOutcome {
+    ) -> Completed {
+        debug_assert!(!self.is_full(slots), "a full channel takes no message");
         match self {
             Self::UnreliableUnordered { ready } => {
                 origin.release(budget);
+                if ready.len() >= slots {
+                    return Completed::Dropped;
+                }
                 ready.push_back(ChannelMessage {
                     message_id: None,
                     ..message
@@ -436,7 +512,7 @@ impl ReceiveState {
                 if *newest_completed == Some(message_id)
                     || newest_seen.is_some_and(|newest| message_id - newest < 0)
                 {
-                    return BufferOutcome::Stored;
+                    return Completed::Stored;
                 }
                 *newest_completed = Some(message_id);
                 *ready = Some(message);
@@ -455,7 +531,7 @@ impl ReceiveState {
                     }
                 } else {
                     let Some(charge) = origin.charge(GapStore::cost(&message_id), budget) else {
-                        return BufferOutcome::OverBudget;
+                        return Completed::OverBudget;
                     };
                     received.insert(message_id, charge);
                 }
@@ -470,7 +546,7 @@ impl ReceiveState {
                 if message_id != *pending {
                     let pins_packet = matches!(origin, Origin::Packet);
                     let Some(charge) = origin.charge(GapStore::cost(&message), budget) else {
-                        return BufferOutcome::OverBudget;
+                        return Completed::OverBudget;
                     };
                     let held = if pins_packet {
                         ChannelMessage {
@@ -481,18 +557,15 @@ impl ReceiveState {
                         message
                     };
                     waiting.insert(held, charge);
-                    return BufferOutcome::Stored;
+                    return Completed::Stored;
                 }
                 origin.release(budget);
                 ready.push_back(message);
                 *pending += 1;
-                while let Some(next) = waiting.pop(*pending, budget) {
-                    ready.push_back(next);
-                    *pending += 1;
-                }
+                self.fill(slots, budget);
             }
         }
-        BufferOutcome::Stored
+        Completed::Stored
     }
 
     fn read_message(&mut self) -> Option<ChannelMessage> {
