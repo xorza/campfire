@@ -6,13 +6,16 @@ use campfire_math::Distance;
 use campfire_players::Player;
 use campfire_script::{Effect, EffectKind, Frame};
 use campfire_sim::{EntityIndex, StableId};
+use campfire_stats::{StatBook, UnitStats};
 use campfire_units::{Dead, Disguise, Owner, PlayArea};
 use campfire_values::{Team, UnitType};
 
 use crate::error::TooManyReveals;
 use crate::explored_cells::ExploredCells;
+use crate::own_sight::OwnSight;
 use crate::refused_reveals::RefusedReveals;
 use crate::reveals::{Reveal, RevealArea, RevealLasts, Reveals};
+use crate::sight::Sight;
 use crate::vision_book::VisionBook;
 
 /// A change to what the teams see that a call queued.
@@ -40,6 +43,9 @@ pub(crate) enum VisionEffect {
         of: StableId,
         reveal_range: Option<Distance>,
     },
+    /// `unit` seeing `sight` in place of its type's sight (04-capabilities/vision.md, A call may
+    /// give a unit its own sight).
+    OwnSight { unit: StableId, sight: Sight },
 }
 
 impl Effect for VisionEffect {
@@ -60,6 +66,7 @@ impl Effect for VisionEffect {
                 of,
                 reveal_range,
             } => Self::disguise(world, [unit, of], reveal_range),
+            Self::OwnSight { unit, sight } => Self::own_sight(world, unit, sight),
         }
     }
 }
@@ -102,6 +109,23 @@ impl VisionEffect {
                 explored.set_changed();
             }
         }
+    }
+
+    // A unit gone takes none; one of no sight takes one. Its stats scale it at once, in a mode
+    // that scales sight, as they scale it again whenever they change.
+    fn own_sight(world: &mut World, unit: StableId, sight: Sight) {
+        let Some(unit) = world.resource::<EntityIndex>().get(unit) else {
+            return;
+        };
+        let book = world.get_resource::<StatBook>();
+        let stats = world.get::<UnitStats>(unit);
+        let scaled = book
+            .zip(stats)
+            .and_then(|(book, stats)| book.sight(stats.values(), sight.range()));
+        let seen = scaled.map_or(sight, |range| {
+            Sight::new(range).expect("a scaled sight is at least 0")
+        });
+        world.entity_mut(unit).insert((OwnSight(sight), seen));
     }
 
     // A unit that died since its call takes no disguise; one of a unit gone, none either. A

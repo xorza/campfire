@@ -22,6 +22,9 @@ pub(crate) struct ObjectState {
     /// `NIGHT` or `SNOW` and one of 1 clears it; none for the map's, as another value leaves it.
     pub(crate) night: Option<bool>,
     pub(crate) snow: Option<bool>,
+    /// How far it clears the shroud in place of its type's, `objectShroudClearingDistance`, at
+    /// least 0, as `updateObjValuesFromMapProperties` takes one below for 0.
+    pub(crate) sight: Option<i32>,
     pub(crate) veterancy: i32,
     pub(crate) grants: BTreeMap<u32, String>,
     pub(crate) others: BTreeSet<ObjectProperty>,
@@ -45,7 +48,7 @@ pub(crate) enum PanelFlag {
 pub enum ObjectProperty {
     MostHealth,
     Mood,
-    Sight,
+    VisionRange,
     Upgrade,
     Script,
 }
@@ -99,7 +102,7 @@ impl Display for ObjectProperty {
         f.write_str(match self {
             Self::MostHealth => "their most health beside a wound, or of none",
             Self::Mood => "their mood",
-            Self::Sight => "their sight",
+            Self::VisionRange => "their vision range, which their guard reads",
             Self::Upgrade => "their upgrades of a name past what a name holds",
             Self::Script => "their script",
         })
@@ -159,6 +162,13 @@ impl ObjectState {
             b"objectWeather" => return self.snow = own(value),
             _ => {}
         }
+        if key == b"objectShroudClearingDistance" {
+            self.sight = match value {
+                DictValue::Int(range) => Some(range.max(0)),
+                _ => None,
+            };
+            return;
+        }
         if key == b"objectMaxHPs" {
             self.most_health = match value {
                 DictValue::Int(most) if most >= 0 => Some(most),
@@ -177,9 +187,7 @@ impl ObjectState {
                 return;
             }
             (b"objectAggressiveness", DictValue::Int(mood)) => (ObjectProperty::Mood, mood != 0),
-            (b"objectVisualRange" | b"objectShroudClearingDistance", DictValue::Int(_)) => {
-                (ObjectProperty::Sight, true)
-            }
+            (b"objectVisualRange", DictValue::Int(_)) => (ObjectProperty::VisionRange, true),
             _ => return,
         };
         if changes {

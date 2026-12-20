@@ -968,9 +968,10 @@ impl MapImport {
     /// What the mode's script gives the unit of `placed` as it spawns (campaign.md, A placed
     /// unit's state is its params): the `modifiers` of its flags, of one out of the selection only
     /// where its template is in it, of its upgrades and of its own look where it departs from the
-    /// map's; the `life_gain` of its own most health; its `life`, a share of its most,
-    /// of one that lives, where it is less but some, as one of none stands dead; and the `levels`
-    /// past the first it has on the `track` of the veterancy, of one that gains any.
+    /// map's; the `life_gain` of its own most health; the `sight` it clears the shroud by in place
+    /// of its type's (campaign.md, A map's object sees by its own range); its `life`, a share of
+    /// its most, of one that lives, where it is less but some, as one of none stands dead; and the
+    /// `levels` past the first it has on the `track` of the veterancy, of one that gains any.
     fn unit_params(
         placed: PlacedObject<'_>,
         rules: &ZeroHourRules,
@@ -994,12 +995,16 @@ impl MapImport {
             .filter(|percent| (1..100).contains(percent) && body.life().is_some())
             .map(|percent| Num::int(i64::from(percent)) / Num::int(100));
         let gain = Self::life_gain(state, body).ok().flatten();
+        let sight = state
+            .sight
+            .map(|range| Scalar::Decimal(Num::int(i64::from(range))));
         let levels = (state.veterancy > 0 && VeterancyImport::trains(template, body))
             .then(|| Scalar::Int(i64::from(state.veterancy)));
         let track = levels.is_some().then(|| rules.names.veterancy.clone());
         let params = [
             (!held.is_empty()).then_some(("modifiers", ModeParam::List(held))),
             gain.map(|gain| (Self::LIFE_GAIN, ModeParam::Value(Scalar::Decimal(gain)))),
+            sight.map(|sight| ("sight", ModeParam::Value(sight))),
             wounded.map(|share| ("life", ModeParam::Value(Scalar::Decimal(share)))),
             track.map(|track| ("track", ModeParam::Name(track))),
             levels.map(|levels| ("levels", ModeParam::Value(levels))),

@@ -174,6 +174,14 @@ fn an_object_keeps_the_properties_that_make_it_other_than_its_template() {
         entry("objectMaxHPs", 2, 1.0_f32.to_le_bytes().to_vec()),
         entry("objectMaxHPs", 1, int(0)),
     ];
+    let sights = [
+        entry("objectShroudClearingDistance", 1, int(-5)),
+        entry(
+            "objectShroudClearingDistance",
+            2,
+            1.0_f32.to_le_bytes().to_vec(),
+        ),
+    ];
     let owns = [
         entry("objectTime", 1, int(2)),
         entry("objectWeather", 1, int(1)),
@@ -218,13 +226,18 @@ fn an_object_keeps_the_properties_that_make_it_other_than_its_template() {
     let held = state(&given);
     assert_eq!((held.health_percent, held.veterancy), (Some(25), 2));
     assert_eq!(held.most_health, Some(500));
+    // Its own sight of 300; one below 0 is 0, and of another type none.
+    assert_eq!(held.sight, Some(300));
+    assert_eq!(empty.sight, None);
+    assert_eq!(state(std::slice::from_ref(&sights[0])).sight, Some(0));
+    assert_eq!(state(&[given[5].clone(), sights[1].clone()]).sight, None);
     let most = |value: &Vec<u8>| state(&[given[2].clone(), value.clone()]).most_health;
     assert_eq!(most(&mosts[0]), None);
     assert_eq!(most(&defaults[0]), None);
     assert_eq!(most(&mosts[1]), Some(0));
     assert_eq!(
         held.others,
-        [ObjectProperty::Mood, ObjectProperty::Sight].into()
+        [ObjectProperty::Mood, ObjectProperty::VisionRange].into()
     );
     // Its own snow of a weather of 2 and its own day of a time of 1; the editor's 0, of
     // neither, and a value past 2 or of another type, of neither too.

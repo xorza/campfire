@@ -89,8 +89,9 @@ fn on_match_start(ctx) {
 }
 
 // Gives each unit the map places what its params say: the modifiers of its flags, the life its own
-// most health adds (campaign.md, A map's object holds its own most health), its life, a share of
-// its most, and the levels it gains on a track (campaign.md, A placed unit's state is its params).
+// most health adds (campaign.md, A map's object holds its own most health), its own sight
+// (campaign.md, A map's object sees by its own range), its life, a share of its most, and the
+// levels it gains on a track (campaign.md, A placed unit's state is its params).
 fn start_map_units(ctx) {
     for placed in ctx.map.units {
         let params = placed.params;
@@ -104,6 +105,10 @@ fn start_map_units(ctx) {
         let gain = params.get("life_gain");
         if gain != () {
             ctx.add_modifier(unit, "placed_life", #{ life_gain: gain });
+        }
+        let sight = params.get("sight");
+        if sight != () {
+            ctx.set_sight(unit, sight);
         }
         let life = params.get("life");
         if life != () {

@@ -206,6 +206,66 @@ fn a_sight_scale_widens_a_units_sight_by_its_stats() {
 }
 
 #[test]
+fn a_call_gives_a_unit_its_own_sight_which_its_stats_scale() {
+    // The scaled seer of 1 m, of `sight_scale` 2, given 2 m sees 2 × 3 = 6 m; the seer of 2 m,
+    // of no scale, given 1 m sees 1 m; a unit of no sight at (−9, 9) given 3 m sees 3 m, and
+    // team 1's unit at (−5, 9), whose cell's center lies √(4.5² + 0.5²) ≈ 4.53 m off it and
+    // √(4.5² + 9.5²) ≈ 10.5 m off the wide seer, is seen by none but its own team until the
+    // unit of no sight is given 5 m. Its type's sight stays its own.
+    let mut game = vision_match();
+    let scale = Stat::Engine(EngineStat::SightScale);
+    let rules = BTreeMap::from([(scale, StatRule::default())]);
+    Stats::load_book(&mut game, StatBook::new(&rules, Num::MAX));
+    let scaled = Units::type_named(&game, &Vision::seer(Some(1))).unwrap();
+    Stats::give_type_stats(&mut game, scaled, &[Num::int(2)]);
+    let wide = Vision::spawn_seer(&mut game, 0, 0, Team::new(0), Some(1));
+    let narrow = Vision::spawn_seer(&mut game, 9, 9, Team::new(2), Some(2));
+    let blind = Vision::spawn_seer(&mut game, -9, 9, Team::new(2), None);
+    let seen = Vision::spawn_seer(&mut game, -5, 9, Team::new(1), None);
+    game.step();
+    assert_eq!(game.try_part::<Sight>(blind), None);
+    let give = |game: &mut Match, at, range: &str| {
+        let body = format!("ctx.set_sight(at, {range});");
+        assert_eq!(Vision::run(game, None, at, &body), Ok(()));
+    };
+    give(&mut game, wide, "2");
+    give(&mut game, narrow, "1");
+    give(&mut game, blind, "3");
+    game.step();
+    let range = |game: &Match, id| game.part::<Sight>(id).range();
+    assert_eq!(range(&game, wide), Num::int(6));
+    assert_eq!(range(&game, narrow), Num::ONE);
+    assert_eq!(range(&game, blind), Num::int(3));
+    assert_eq!(
+        *game.part::<OwnSight>(blind),
+        OwnSight(Sight::new(Num::int(3)).unwrap())
+    );
+    let team = |index| TeamSet::of(Team::new(index));
+    assert_eq!(Vision::seen_by(&game, seen), team(1));
+    give(&mut game, blind, "5");
+    game.step();
+    assert_eq!(Vision::seen_by(&game, seen), team(1).with(Team::new(2)));
+    // A restored match keeps each own sight.
+    let mut restored = vision_match();
+    Stats::load_book(&mut restored, StatBook::new(&rules, Num::MAX));
+    Release::restore_into(&game, &mut restored);
+    assert_eq!(range(&restored, wide), Num::int(6));
+    assert_eq!(range(&restored, blind), Num::int(5));
+    assert_eq!(
+        *restored.part::<OwnSight>(wide),
+        OwnSight(Sight::new(Num::int(2)).unwrap())
+    );
+    let sights = game.resource::<ById<UnitType, Sight>>();
+    assert_eq!(
+        sights.get(scaled).map(|sight| sight.range()),
+        Some(Num::ONE)
+    );
+    // A range below 0 is refused.
+    let refused = Vision::run(&mut game, None, wide, "ctx.set_sight(at, -1);");
+    assert!(refused.is_err(), "{refused:?}");
+}
+
+#[test]
 fn friendly_teams_share_vision_as_one_group_unless_their_vision_is_off() {
     // A match of 64 one-unit teams, the most a map with vision holds. Team 0 at the origin sees
     // 3 m; team 40 at (6, 0) sees 2 m, so neither sees the other's cell; team 63 at (−2, 0), in

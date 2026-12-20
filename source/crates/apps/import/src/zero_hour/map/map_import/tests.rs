@@ -321,6 +321,7 @@ fn a_placed_unit_holds_its_flags_its_life_and_its_levels_as_params_and_one_of_no
         most_health: None,
         night: None,
         snow: None,
+        sight: None,
         veterancy: 2,
         grants: BTreeMap::from([(0, "Upgrade_A"), (1, "Upgrade_None"), (2, "Upgrade_B")])
             .into_iter()
@@ -435,6 +436,19 @@ fn a_placed_unit_holds_its_flags_its_life_and_its_levels_as_params_and_one_of_no
     };
     let (held, ..) = params("Plain", "Plain", &own_night);
     assert_eq!(held, BTreeMap::from([holds(&["own_night"])]));
+    // Its own sight of 150, the wall's too, of no life.
+    let seeing = ObjectState {
+        sight: Some(150),
+        ..ObjectState::default()
+    };
+    let sight = (
+        named("sight"),
+        ModeParam::Value(Scalar::Decimal(Num::int(150))),
+    );
+    for object in ["Plain", "FortressWall"] {
+        let (held, ..) = params("Plain", object, &seeing);
+        assert_eq!(held, BTreeMap::from([sight.clone()]));
+    }
 }
 
 #[test]
