@@ -769,7 +769,7 @@ fn a_mode_asks_who_came_into_who_left_and_who_stands_in_a_region_its_map_watches
 fn take_input(ctx, player, name, value) {
     let marker = ctx.map.markers(if value == "yard" { "yard" } else { "pad" })[0];
     let id = if value == "none" { 999 } else { 0 };
-    ctx.state.phase = `${marker.has_entered(id)} ${marker.has_left(id)} ${marker.inside}`;
+    ctx.state.phase = `${marker.has_entered(id)} ${marker.has_left(id)} ${marker.has_unit(id)}`;
 }
 "#;
     let mut set = mode_packages(&format!("{script}{PICKING}"));
@@ -795,12 +795,12 @@ fn take_input(ctx, player, name, value) {
         (phase, Mode::failures(&mut game))
     };
     let said = |text: &str| (text.to_owned(), Vec::new());
-    assert_eq!(asked(None, "tower"), said("false false []"));
-    assert_eq!(asked(Some((5, 0, 2)), "tower"), said("false false []"));
-    assert_eq!(asked(None, "tower"), said("true false [0]"));
-    assert_eq!(asked(Some((9, 0, 2)), "tower"), said("false false [0]"));
-    assert_eq!(asked(None, "tower"), said("false true []"));
-    assert_eq!(asked(Some((5, 0, 2)), "none"), said("false false []"));
+    assert_eq!(asked(None, "tower"), said("false false false"));
+    assert_eq!(asked(Some((5, 0, 2)), "tower"), said("false false false"));
+    assert_eq!(asked(None, "tower"), said("true false true"));
+    assert_eq!(asked(Some((9, 0, 2)), "tower"), said("false false true"));
+    assert_eq!(asked(None, "tower"), said("false true false"));
+    assert_eq!(asked(Some((5, 0, 2)), "none"), said("false false false"));
     let refused = vec![FailureKind::Api(ModeRefusal::Unwatched.refused())];
     assert_eq!(asked(None, "yard").1, refused);
 }

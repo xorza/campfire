@@ -238,7 +238,7 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | `has_entered` | `(id: int)` | core | since 1.0 | whether the living unit of the stable id `id`, one inside a container where that stands, came into its region since the tick before, of a marker the map says is `watched`, in a call of the mode's scripts |
 | `has_left` | `(id: int)` | core | since 1.0 | whether the living unit of the stable id `id`, one inside a container where that stands, left its region since the tick before, of a marker the map says is `watched`, in a call of the mode's scripts |
 | `has_point` | `(position: Vector)` | core | since 1.0 | whether `position` lies in its region, inside or on its edge, on the ground plane; false for a point |
-| `inside` | read | core | since 1.0 | the stable ids of the living units that stand in its region, a rider where its container stands, as the tick's hooks found them, in order, of a marker the map says is `watched`, in a call of the mode's scripts |
+| `has_unit` | `(id: int)` | core | since 1.0 | whether the living unit of the stable id `id`, one inside a container where that stands, stands in its region, as the tick's hooks found it, of a marker the map says is `watched`, in a call of the mode's scripts |
 | `max` | read | core | since 1.0 | the corner of its region's bounds of the most `x` and `z`, on the ground, `()` for a point |
 | `min` | read | core | since 1.0 | the corner of its region's bounds of the least `x` and `z`, on the ground, `()` for a point |
 | `name` | read | core | since 1.0 | its name |

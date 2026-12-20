@@ -15,8 +15,7 @@ use campfire_script::{
 use campfire_sim::{Capability, StableId};
 use campfire_units::{Body, MapRegion, SpawnAt, Units};
 use campfire_values::{
-    ActionId, Allegiance, NameId, Named, PathId, RegionId, Relation, ResourceId, Share, Tag, Team,
-    UnitType,
+    ActionId, Allegiance, NameId, Named, PathId, Relation, ResourceId, Share, Tag, Team, UnitType,
 };
 use campfire_visibility::DataKind;
 use serde::Deserialize;
@@ -1166,18 +1165,17 @@ impl ModeApi {
                     }))
                 },
             )
-            .bind(
-                field(
-                    "inside",
-                    "the stable ids of the living units that stand in its region, a rider where \
-                     its container stands, as the tick's hooks found them, in order, of a marker \
+            .method(
+                MemberDecl::method(
+                    ApiHolder::of::<Marker>(),
+                    "has_unit",
+                    &[&["id"]],
+                    "whether the living unit of the stable id `id`, one inside a container where \
+                     that stands, stands in its region, as the tick's hooks found it, of a marker \
                      the map says is `watched`, in a call of the mode's scripts",
                 ),
-                |ctx: &Ctx, marker: &mut Marker| -> Checked<ScriptList> {
-                    let id = |unit: StableId| ScriptValue::of(u64::from(unit).cast_signed());
-                    Self::visits(ctx, marker, |visits, region| {
-                        visits.inside(region).map(id).collect()
-                    })
+                |ctx: &Ctx, marker: Marker, id: i64| {
+                    Self::visit(ctx, &marker, id, RegionVisits::holds)
                 },
             )
             .bind(
@@ -1207,24 +1205,13 @@ impl ModeApi {
         id: i64,
         test: impl Fn(&RegionVisits, Visit) -> bool,
     ) -> Checked<bool> {
-        Self::visits(ctx, marker, |visits, region| {
-            StableId::from_int(id).is_some_and(|unit| test(visits, Visit { region, unit }))
-        })
-    }
-
-    /// What `read` reads of the visits of `marker`'s region, of a watched marker in a call of the
-    /// mode's scripts.
-    fn visits<R>(
-        ctx: &Ctx,
-        marker: &Marker,
-        read: impl FnOnce(&RegionVisits, RegionId) -> R,
-    ) -> Checked<R> {
         let region = (marker.region()).filter(|region| region.area.is_watched());
         let frame = ctx.frame();
         let Some((visits, region)) = ModeCall::of(&frame).visits().zip(region) else {
             return Err(ModeRefusal::Unwatched.fail().into());
         };
-        Ok(read(visits, region.id))
+        let region = region.id;
+        Ok(StableId::from_int(id).is_some_and(|unit| test(visits, Visit { region, unit })))
     }
 
     /// The place in the mode's list of the script the running call is of, which a mode call

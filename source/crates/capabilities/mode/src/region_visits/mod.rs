@@ -59,11 +59,9 @@ impl RegionVisits {
         visits.inside.clone_from(&inside);
     }
 
-    /// The units that stand in `region`, in order of stable id.
-    pub(crate) fn inside(&self, region: RegionId) -> impl Iterator<Item = StableId> + '_ {
-        let from = self.inside.partition_point(|visit| visit.region < region);
-        let to = self.inside.partition_point(|visit| visit.region <= region);
-        self.inside[from..to].iter().map(|visit| visit.unit)
+    /// Whether `visit`'s unit stands in its region.
+    pub(crate) fn holds(&self, visit: Visit) -> bool {
+        self.inside.binary_search(&visit).is_ok()
     }
 
     /// Whether `visit`'s unit came into its region since the tick before.

@@ -10,6 +10,7 @@ use rhai::packages::{
 };
 use rhai::{AST, CallFnOptions, Dynamic, Engine, FuncArgs, Scope};
 
+use crate::script_host::array_search::ArraySearch;
 use crate::script_host::budget::Budget;
 use crate::script_host::call_meter::CallMeter;
 use crate::script_host::error::{CompileError, ScriptError};
@@ -17,6 +18,7 @@ use crate::script_host::num_api::NumApi;
 use crate::script_host::property_forwards::PropertyForwards;
 use crate::script_host::script_prints::{PrintKind, ScriptPrints};
 
+mod array_search;
 #[cfg(feature = "internals")]
 pub(crate) mod bench;
 pub(crate) mod budget;
@@ -180,6 +182,7 @@ impl ScriptHost {
             scope: Scope::new(),
         };
         NumApi::register(&mut host.engine);
+        ArraySearch::register(&mut host.engine, &host.meter);
         host
     }
 

@@ -467,7 +467,7 @@ fn run_map_scripts(ctx) {
         overridden: false,
         ids: (),
         own: (),
-        others: [],
+        others: #{},
         starts: (),
         slots: (),
         states: (),
@@ -1889,7 +1889,7 @@ fn map_take(ctx, team, instance, id) {
     this.map_shift_starts(instance, 1);
     this.map_prioritize(ctx, team, [id]);
     this.map_moods(ctx, team, [id]);
-    this.others.push(id);
+    this.others[`${id}`] = true;
     this.kept_changed = true;
     this.map_overrides(ctx);
     if !this.apart.is_empty() {
@@ -3696,8 +3696,8 @@ fn map_mover(ctx, id, surfaces) {
 }
 
 // Whether a unit of the team `params` names stands in the area it names, of the frame's run
-// `this`, as `map_team_stands` finds one inside: of those the area holds, so a frame reads only
-// them (09-zero-hour.md, An area's units are the engine's to find).
+// `this`, as `map_team_stands` finds one inside: each asked of the area, as the engine found them
+// (09-zero-hour.md, An area's units are the engine's to find).
 fn map_team_inside(ctx, params) {
     let area = this.map_area(ctx, params.at(1));
     if area == () {
@@ -3707,11 +3707,9 @@ fn map_team_inside(ctx, params) {
     if instance == () {
         return false;
     }
-    let from = this.starts[instance];
-    let to = this.starts[instance + 1];
-    for id in area.inside {
-        let at = this.ids.index_of(id);
-        if at >= from && at < to && map_mover(ctx, id, params.at(2)) {
+    for at in this.starts[instance]..this.starts[instance + 1] {
+        let id = this.ids[at];
+        if area.has_unit(id) && map_mover(ctx, id, params.at(2)) {
             return true;
         }
     }
@@ -3992,10 +3990,12 @@ fn map_sleep(at, conditions) {
             }
         }
     }
-    this.next[at] = wake;
-    if !this.sleeping.contains(at) {
+    // A script is listed exactly while its next frame is past 0, as a wake is: one its timer's
+    // frame woke stays listed until a write wakes them all.
+    if this.next[at] == 0 {
         this.sleeping.push(at);
     }
+    this.next[at] = wake;
 }
 
 // Wakes each script asleep, of the frame's run `this`, as a script writes a flag, a counter or a
@@ -4326,8 +4326,9 @@ fn map_others(ctx) {
     }
     for team in 0..teams.len() {
         if teams.at(team).get("kept") != true {
-            let from = this.starts[this.slots[team]];
-            this.others += this.ids.extract(from, this.starts[this.slots[team + 1]] - from);
+            for at in this.starts[this.slots[team]]..this.starts[this.slots[team + 1]] {
+                this.others[`${this.ids[at]}`] = true;
+            }
         }
     }
 }
@@ -4342,11 +4343,11 @@ fn map_own(ctx, team) {
         if unit.has_tag("projectile") {
             continue;
         }
-        if !this.others.contains(unit.id) {
+        if !(`${unit.id}` in this.others) {
             units.push(unit.id);
         }
         for rider in unit.passengers {
-            if !this.others.contains(rider) {
+            if !(`${rider}` in this.others) {
                 units.push(rider);
             }
         }
@@ -4357,9 +4358,13 @@ fn map_own(ctx, team) {
     let had = this.ids.extract(start, len);
     if had != units {
         this.map_prioritize(ctx, team, units);
+        let held = #{};
+        for id in had {
+            held[`${id}`] = true;
+        }
         let joined = [];
         for id in units {
-            if !had.contains(id) {
+            if !(`${id}` in held) {
                 joined.push(id);
             }
         }

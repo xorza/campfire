@@ -1,12 +1,13 @@
 use std::num::NonZeroU32;
 use std::panic::{self, AssertUnwindSafe};
+use std::time::Instant;
 
 use campfire_common::{ErrorReport, MapName};
 use campfire_package::{ModePackages, ModeRead};
 use campfire_package_disk::PackageDir;
 use campfire_threads::{Job, Parallel};
 use clap::ValueEnum;
-use tracing::info_span;
+use tracing::{info, info_span};
 
 use crate::aircraft_play::AircraftPlay;
 use crate::alliance_play::AlliancePlay;
@@ -196,7 +197,10 @@ impl PlayRunner<'_> {
         Parallel::map_job(Job::CheckPlay, plays.len(), |index| {
             let play = plays[index];
             let _span = info_span!("play", %play).entered();
-            self.run(play)
+            let started = Instant::now();
+            let run = self.run(play);
+            info!(seconds = started.elapsed().as_secs(), "the play ended");
+            run
         })
     }
 

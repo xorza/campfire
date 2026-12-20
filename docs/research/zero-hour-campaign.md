@@ -152,6 +152,14 @@ Measured on 2026-12-20 by the Zero Hour check's usa01 play, which counts the ope
 - **What each step saved.** Those scripts asleep until a write of the state: 1,319,142,523 operations; asleep until a write of a flag or a counter they read, by a list of each one's readers: 1,318,945,395. Then the team's units in an area read from the units the area holds: 1,117,666,501. Then a player's units in an area found by the engine, and the other teams' units kept as a list of ids: 986,663,906. Then a sleeping script's wake kept as its frame of next evaluation, which a write sets to the frame itself, in place of a count of writes to compare: 972,252,118, a third less than at first, while a play of a map of few scripts, as Tournament Desert's, runs 5% more, of 3 operations a frame for the list of those asleep; the engine's walk of the units counts a step a unit toward these, as the Rhai loop did. No step time of the play moved.
 - **What is left.** `MD_USA01`'s 151 other scripts are evaluated each frame they are active, and the frame that sets the mission up runs 286,495 operations, the play's peak.
 
+## The cost of a search
+
+Measured on 2026-12-20 by the Zero Hour check's usa01 play alone, timed by its wall clock and sampled by `perf` with the branch record's call stacks; read from Rhai 1.27's `array_basic.rs` and `NativeCallContext::_call_fn_raw`.
+
+- **Rhai's array search calls `==` the slow way.** `contains`, which `in` calls, and `index_of` call `==` for each element through `NativeCallContext::call_native_fn_raw`, which clones the call's `GlobalRuntimeState`, the `ctx` its tag holds among it, starts an empty cache of resolved functions and resolves the operator again through every module: some microseconds an element, which no operation counts, as the clone's count is dropped with it.
+- **It held most of the play.** The play took 650 s past the import, 79 % of its samples under `index_of`: `team_inside_area_partially` searched the ids of the area's units among the person's whole team, three scripts every frame; the same calls were the most allocations of a local client's `MD_USA01` match.
+- **A native search.** With `contains` and `index_of` of an integer and a text compared natively, and the team's units each asked of the area by `has_unit`, the play took 98 s, the match's routes and broadphase pairs unchanged, and the mode's operations 988,205,573, the steps of the searches charged among them.
+
 ## The trains
 
 Read on 2026-12-19 from each map of `MapsZH.big`, from `INIZH.big` and from `RailroadGuideAIUpdate.cpp` and its header of GeneralsX.
