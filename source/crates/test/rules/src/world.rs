@@ -6,6 +6,7 @@ use syn::{
     Attribute, FnArg, ImplItem, ItemFn, ItemImpl, ItemMod, ItemTrait, Signature, Type, Visibility,
 };
 
+use crate::examined::Examined;
 use crate::parsed_code::ParsedCode;
 use crate::source_file::{Gate, SourceFile};
 use crate::workspace::{Crate, Workspace};
@@ -154,7 +155,9 @@ fn unvalued(sources: &[WorldSource<'_>]) -> Vec<String> {
     found
 }
 
-pub(crate) fn a_free_function_that_takes_a_world_first_is_a_system(workspace: &Workspace) {
+pub(crate) fn a_free_function_that_takes_a_world_first_is_a_system(
+    workspace: &Workspace,
+) -> Examined {
     // The world rule (02-engine-core.md, Structural rules): what acts on the match's content is a
     // function of its module's type, and a value made from the world a constructor of its own. A
     // free function past its module that takes the world first is a system or a function a table
@@ -172,6 +175,7 @@ pub(crate) fn a_free_function_that_takes_a_world_first_is_a_system(workspace: &W
         })
         .collect();
     assert_eq!(unvalued(&sources), Vec::<String>::new());
+    Examined(sources.len())
 }
 
 /// A trait's name at a line of a source: one it declares, or one it names.
@@ -254,7 +258,7 @@ fn refused_traits(traits: &[TraitName]) -> impl Iterator<Item = &TraitName> {
 
 pub(crate) fn no_trait_is_a_test_trait_on_the_world_or_a_modules_trait_on_a_match(
     workspace: &Workspace,
-) {
+) -> Examined {
     // The world rule (02-engine-core.md, Structural rules): a world trait holds the whole match and
     // the fast access to a module's systems, for other crates, its own crate, or the tests and
     // benches of any crate; a test's verbs belong to its fixture or its capability's type, and a
@@ -266,6 +270,7 @@ pub(crate) fn no_trait_is_a_test_trait_on_the_world_or_a_modules_trait_on_a_matc
         }
     }
     assert_eq!(found, Vec::<String>::new());
+    Examined(workspace.sources().len())
 }
 
 #[test]
@@ -335,7 +340,7 @@ fn foreign_crate_traits(sources: &[CrateTraitSource<'_>]) -> Vec<String> {
     found
 }
 
-pub(crate) fn no_crate_names_another_crates_own_world_trait(workspace: &Workspace) {
+pub(crate) fn no_crate_names_another_crates_own_world_trait(workspace: &Workspace) -> Examined {
     let sources: Vec<CrateTraitSource<'_>> = workspace
         .sources()
         .iter()
@@ -350,6 +355,7 @@ pub(crate) fn no_crate_names_another_crates_own_world_trait(workspace: &Workspac
         })
         .collect();
     assert_eq!(foreign_crate_traits(&sources), Vec::<String>::new());
+    Examined(sources.len())
 }
 
 #[test]

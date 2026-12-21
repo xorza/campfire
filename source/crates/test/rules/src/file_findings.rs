@@ -8,7 +8,7 @@ use crate::capabilities::part_names::declared_parts;
 use crate::capabilities::roles::{RoleHolder, RoleHolders};
 use crate::capabilities::sets::SetNames;
 use crate::cfg_condition::CfgCondition;
-use crate::cycles::starts_at_super;
+use crate::cycles::{crate_paths, starts_at_super};
 use crate::errors::{ErrorFindings, error_findings};
 use crate::manifests::{internals_conditions, internals_roots};
 use crate::named_crates::NamedCrates;
@@ -60,6 +60,7 @@ pub(crate) struct FileFindings {
     pub(crate) test_gated_internals: Vec<usize>,
     pub(crate) trait_defaults: Vec<TraitDefaults>,
     pub(crate) starts_at_super: bool,
+    pub(crate) crate_paths: Vec<Vec<String>>,
     pub(crate) os_names: Vec<usize>,
     pub(crate) internals_conditions: Vec<CfgCondition>,
     pub(crate) internals_roots: BTreeSet<String>,
@@ -107,6 +108,9 @@ impl FileFindings {
             test_gated_internals: test_gated_internals(text),
             trait_defaults: of_view(path, production, defaults),
             starts_at_super: production.is_some_and(starts_at_super),
+            crate_paths: file
+                .production_with_comments()
+                .map_or_else(Vec::new, |code| crate_paths(&ParsedCode::new(path, &code))),
             os_names: os_names(text),
             internals_conditions: internals_conditions(text),
             internals_roots: internals_roots(text),

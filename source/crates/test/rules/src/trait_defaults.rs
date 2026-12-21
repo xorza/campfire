@@ -5,6 +5,7 @@ use syn::visit::{self, Visit};
 use syn::{ItemTrait, TraitItem};
 
 use crate::allowlist::Allowlist;
+use crate::examined::Examined;
 use crate::parsed_code::ParsedCode;
 use crate::workspace::Workspace;
 
@@ -85,7 +86,7 @@ fn listed_defaults(
         .collect()
 }
 
-pub(crate) fn a_declaration_trait_has_no_default_method(workspace: &Workspace) {
+pub(crate) fn a_declaration_trait_has_no_default_method(workspace: &Workspace) -> Examined {
     let listed = Allowlist::new(&NO_DEFAULTS);
     let mut found = Vec::new();
     for file in workspace.sources() {
@@ -99,6 +100,7 @@ pub(crate) fn a_declaration_trait_has_no_default_method(workspace: &Workspace) {
     assert_eq!(found, Vec::<String>::new());
     // Each listed trait is found where the list says, so a moved one fails here, not silently.
     assert_eq!(listed.unused(), Vec::<&(&str, &str)>::new());
+    Examined(workspace.sources().len())
 }
 
 #[test]

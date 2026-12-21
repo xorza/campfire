@@ -12,6 +12,7 @@ use syn::{Attribute, Expr, Item, Lit, Meta, Token};
 use campfire_codec::Toml;
 use campfire_store::InputFile;
 
+use crate::examined::Examined;
 use crate::manifest::CargoManifest;
 use crate::parsed_code::ParsedCode;
 use crate::source_file::SourceFile;
@@ -410,7 +411,7 @@ impl FilterSide {
     }
 }
 
-pub(crate) fn each_nextest_filter_names_a_test(workspace: &Workspace) {
+pub(crate) fn each_nextest_filter_names_a_test(workspace: &Workspace) -> Examined {
     let text = InputFile::read_text(&source().join(".config/nextest.toml"), FILE_LEN).unwrap();
     let config: NextestConfig = Toml::parse(&text).expect("the nextest configuration reads");
     let filters: Vec<&str> = (config.profile.values())
@@ -444,6 +445,7 @@ pub(crate) fn each_nextest_filter_names_a_test(workspace: &Workspace) {
         })
         .collect();
     assert_eq!(found, Vec::<String>::new());
+    Examined(filters.len())
 }
 
 #[cfg(test)]

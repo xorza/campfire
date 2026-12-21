@@ -9,6 +9,7 @@ use syn::{
 };
 
 use crate::allowlist::Allowlist;
+use crate::examined::Examined;
 use crate::parsed_code::ParsedCode;
 use crate::source_file::SourceFile;
 use crate::workspace::Workspace;
@@ -279,7 +280,9 @@ fn production(file: &SourceFile) -> Option<&str> {
     file.production()
 }
 
-pub(crate) fn every_error_the_workspace_writes_goes_through_its_report(workspace: &Workspace) {
+pub(crate) fn every_error_the_workspace_writes_goes_through_its_report(
+    workspace: &Workspace,
+) -> Examined {
     let alone = Allowlist::new(&ALONE);
     let mut found = Vec::new();
     let mut files = 0;
@@ -296,6 +299,7 @@ pub(crate) fn every_error_the_workspace_writes_goes_through_its_report(workspace
     assert_eq!(alone.unused(), Vec::<&&str>::new());
     // The walk reads the workspace, so a moved tree fails here, not silently.
     assert!(files > 100, "{files}");
+    Examined(files)
 }
 
 #[test]

@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+use crate::examined::Examined;
 use crate::manifest::CrateKind;
 use crate::workspace::{Crate, DevEdges, Workspace, test_build};
 
@@ -118,10 +119,11 @@ fn stale_past_entries(manifests: &[Crate]) -> Vec<String> {
         .collect()
 }
 
-pub(crate) fn a_dev_dependency_adds_only_test_support(workspace: &Workspace) {
+pub(crate) fn a_dev_dependency_adds_only_test_support(workspace: &Workspace) -> Examined {
     let manifests = workspace.crates();
     assert_eq!(dev_dependency_problems(manifests), Vec::<String>::new());
     assert_eq!(stale_past_entries(manifests), Vec::<String>::new());
+    Examined(manifests.len())
 }
 
 #[test]

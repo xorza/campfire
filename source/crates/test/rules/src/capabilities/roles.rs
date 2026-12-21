@@ -3,6 +3,7 @@ use syn::{ImplItemFn, ItemImpl, ItemStruct, Type};
 
 use crate::allowlist::Allowlist;
 use crate::capabilities::{NamedFile, capability_sources, in_capability};
+use crate::examined::Examined;
 use crate::parsed_code::ParsedCode;
 use crate::workspace::Workspace;
 
@@ -142,11 +143,13 @@ fn misnamed_roles(
     misnamed
 }
 
-pub(crate) fn each_role_of_a_module_takes_the_modules_name(workspace: &Workspace) {
+pub(crate) fn each_role_of_a_module_takes_the_modules_name(workspace: &Workspace) -> Examined {
     let exceptions = Allowlist::new(&ROLE_EXCEPTIONS);
     let mut misnamed = Vec::new();
     let mut held = [0; ROLES.len() + 1];
-    for NamedFile { path, file } in capability_sources(workspace) {
+    let sources = capability_sources(workspace);
+    let examined = Examined(sources.len());
+    for NamedFile { path, file } in sources {
         let parts: Vec<&str> = path.split('/').collect();
         let [module, .., last] = parts[..] else {
             continue;
@@ -170,6 +173,7 @@ pub(crate) fn each_role_of_a_module_takes_the_modules_name(workspace: &Workspace
     assert_eq!(exceptions.unused(), Vec::<&&str>::new());
     // The walk reads each role, so a role it no longer finds fails here, not silently.
     assert!(held.iter().all(|&count| count > 0), "{held:?}");
+    examined
 }
 
 #[test]

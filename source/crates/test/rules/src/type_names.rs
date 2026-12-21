@@ -5,6 +5,7 @@ use syn::{
     Attribute, Ident, ItemEnum, ItemMod, ItemStruct, ItemTrait, ItemType, ItemUnion, Visibility,
 };
 
+use crate::examined::Examined;
 use crate::parsed_code::ParsedCode;
 use crate::source_file::Gate;
 use crate::workspace::Workspace;
@@ -127,7 +128,7 @@ fn broken(shared: &BTreeMap<String, BTreeSet<String>>, one_meaning: &[&str]) -> 
 /// A name visible past its module that two crates declare means one thing, a shape `ONE_MEANING`
 /// lists, or the narrower use takes a qualified name (02-engine-core.md, A type name that both
 /// sides declare keeps one meaning).
-pub(crate) fn a_type_name_keeps_one_meaning(workspace: &Workspace) {
+pub(crate) fn a_type_name_keeps_one_meaning(workspace: &Workspace) -> Examined {
     let files = workspace.sources().iter().map(|file| {
         let holder = workspace
             .holder(&file.path)
@@ -135,6 +136,7 @@ pub(crate) fn a_type_name_keeps_one_meaning(workspace: &Workspace) {
         (holder.name.as_str(), &file.findings().declared)
     });
     assert_eq!(broken(&shared(files), &ONE_MEANING), Vec::<String>::new());
+    Examined(workspace.sources().len())
 }
 
 /// Each feature of a network stack crate among `crates`, each a crate's name and its features'
@@ -158,7 +160,7 @@ fn taken_features(crates: &[(&str, Vec<&str>)]) -> Vec<String> {
 
 /// No feature of the network stack's crates takes the name of a crate of Campfire's, as a word
 /// keeps Campfire's meaning (02-engine-core.md, The stack's crates are `net-<name>`).
-pub(crate) fn a_stack_feature_names_no_campfire_crate(workspace: &Workspace) {
+pub(crate) fn a_stack_feature_names_no_campfire_crate(workspace: &Workspace) -> Examined {
     let crates = workspace.crates();
     let named: Vec<(&str, Vec<&str>)> = crates
         .iter()
@@ -178,6 +180,7 @@ pub(crate) fn a_stack_feature_names_no_campfire_crate(workspace: &Workspace) {
         ("campfire-net-stack", vec!["sim", "udp"]),
     ];
     assert_eq!(taken_features(&sample), ["campfire-net-stack: sim"]);
+    Examined(crates.len())
 }
 
 #[test]

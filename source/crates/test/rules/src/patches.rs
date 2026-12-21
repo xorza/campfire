@@ -1,3 +1,4 @@
+use crate::examined::Examined;
 use crate::manifest::WorkspaceManifest;
 use crate::workspace::Workspace;
 
@@ -43,11 +44,12 @@ fn unlisted_patches(root: &WorkspaceManifest, listed: &[Patch]) -> Vec<String> {
     unlisted.chain(gone).cloned().collect()
 }
 
-pub(crate) fn the_patch_table_holds_the_listed_patches_alone(workspace: &Workspace) {
+pub(crate) fn the_patch_table_holds_the_listed_patches_alone(workspace: &Workspace) -> Examined {
     assert_eq!(
         unlisted_patches(workspace.root(), &PATCHES),
         Vec::<String>::new()
     );
+    Examined(workspace.root().patches().count())
 }
 
 #[test]

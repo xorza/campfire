@@ -9,6 +9,7 @@ use syn::parse::discouraged::Speculative;
 use syn::parse::{ParseStream, Parser};
 use syn::{Attribute, Item, Meta};
 
+use crate::examined::Examined;
 use crate::parsed_code::ParsedCode;
 use crate::source_file::{Gate, SourceFile, quote_text};
 use crate::workspace::{FILE_LEN, Workspace};
@@ -120,7 +121,9 @@ pub(crate) fn gate_breaches(text: &ParsedCode<'_>) -> Vec<usize> {
     breaches
 }
 
-pub(crate) fn a_module_is_gated_by_a_bare_cfg_of_test_or_internals(workspace: &Workspace) {
+pub(crate) fn a_module_is_gated_by_a_bare_cfg_of_test_or_internals(
+    workspace: &Workspace,
+) -> Examined {
     let found: Vec<String> = workspace
         .sources()
         .iter()
@@ -129,6 +132,7 @@ pub(crate) fn a_module_is_gated_by_a_bare_cfg_of_test_or_internals(workspace: &W
         })
         .collect();
     assert_eq!(found, Vec::<String>::new());
+    Examined(workspace.sources().len())
 }
 
 /// The group of an import by the crate it names first: the standard library's, another crate's,
@@ -174,7 +178,9 @@ pub(crate) fn imports_in_order(text: &ParsedCode<'_>) -> bool {
         .map_or(true, |groups: Vec<u8>| groups.is_sorted())
 }
 
-pub(crate) fn a_files_imports_go_std_then_other_crates_then_its_own(workspace: &Workspace) {
+pub(crate) fn a_files_imports_go_std_then_other_crates_then_its_own(
+    workspace: &Workspace,
+) -> Examined {
     let unordered: Vec<&str> = workspace
         .sources()
         .iter()
@@ -182,6 +188,7 @@ pub(crate) fn a_files_imports_go_std_then_other_crates_then_its_own(workspace: &
         .map(|file| file.path.as_str())
         .collect();
     assert_eq!(unordered, Vec::<&str>::new());
+    Examined(workspace.sources().len())
 }
 
 #[test]

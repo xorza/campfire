@@ -4,6 +4,7 @@ use syn::visit::{self, Visit};
 use syn::{Expr, ExprCall, ExprMethodCall, ExprPath, Macro, Token};
 
 use crate::capabilities::{NamedFile, Naming, capability, in_capability, named_files};
+use crate::examined::Examined;
 use crate::parsed_code::ParsedCode;
 use crate::workspace::Workspace;
 
@@ -205,12 +206,15 @@ const LOOKUPS: [(&str, &str); 171] = [
     ("values/name_table.rs", "named"),
 ];
 
-pub(crate) fn a_name_is_looked_up_only_by_a_script_call_or_the_load(workspace: &Workspace) {
+pub(crate) fn a_name_is_looked_up_only_by_a_script_call_or_the_load(
+    workspace: &Workspace,
+) -> Examined {
     // The capability crates, and the bots' crate, whose scripts name unit types.
     let sources = named_files(workspace, |krate| {
         let bots = krate.path == BOTS;
         capability(krate).or_else(|| bots.then(|| Naming::Under("bots".to_owned())))
     });
+    let examined = Examined(sources.len());
     let mut found = Vec::new();
     for NamedFile { path, file } in sources {
         found.extend((file.findings().lookups.iter()).map(|lookup| (path.clone(), lookup.clone())));
@@ -223,6 +227,7 @@ pub(crate) fn a_name_is_looked_up_only_by_a_script_call_or_the_load(workspace: &
         .collect();
     known.sort();
     assert_eq!(found, known, "lookups by name");
+    examined
 }
 
 /// The lookups `production`, the production code of the file at `path`, a capability crate's or

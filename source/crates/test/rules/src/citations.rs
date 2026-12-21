@@ -4,6 +4,7 @@ use std::path::{Component, Path, PathBuf};
 
 use campfire_store::{DirEntries, PathError, ReadError};
 
+use crate::examined::Examined;
 use crate::source_file::SourceFile;
 use crate::workspace::{Workspace, source};
 
@@ -251,7 +252,7 @@ fn document(workspace: &Workspace, document: &str) -> Option<Titles> {
     Some(titles(&workspace.text(&path)?.text))
 }
 
-pub(crate) fn a_citation_names_a_decision_its_document_holds(workspace: &Workspace) {
+pub(crate) fn a_citation_names_a_decision_its_document_holds(workspace: &Workspace) -> Examined {
     // This file's own samples break the rule on purpose.
     // Every other text file of the repository cites the design too, its documents, its notes and
     // its manifests among them; the walk reads them, so a moved tree fails.
@@ -279,6 +280,7 @@ pub(crate) fn a_citation_names_a_decision_its_document_holds(workspace: &Workspa
         }
     }
     assert_eq!(broken(&files, &documents), Vec::<String>::new());
+    Examined(files.len())
 }
 
 /// A link of a Markdown document to a file of the repository: its path from the document's
@@ -369,7 +371,7 @@ fn broken_links(documents: &[&SourceFile], mut exists: impl FnMut(&Path) -> bool
     broken
 }
 
-pub(crate) fn a_documents_link_names_a_file(workspace: &Workspace) {
+pub(crate) fn a_documents_link_names_a_file(workspace: &Workspace) -> Examined {
     // Every Markdown document of the repository, each link resolved from its document's folder,
     // its target looked up in its folder's listing, each folder listed once, and its anchor
     // among its target's headings' (AGENTS.md, Documents).
@@ -398,6 +400,7 @@ pub(crate) fn a_documents_link_names_a_file(workspace: &Workspace) {
         names.contains(name)
     };
     assert_eq!(broken_links(&documents, exists), Vec::<String>::new());
+    Examined(documents.len())
 }
 
 #[test]

@@ -3,6 +3,7 @@ use std::panic;
 
 use crate::bans::{PROXIES, foreign_names};
 use crate::cfg_condition::CfgCondition;
+use crate::examined::Examined;
 use crate::manifest::{CargoManifest, CrateKind, WorkspaceManifest};
 use crate::named_crates::NamedCrates;
 use crate::parsed_code::ParsedCode;
@@ -11,7 +12,9 @@ use crate::workspace::{
     Crate, DevEdges, Workspace, holder, required_closure, sim_closure, test_build,
 };
 
-pub(crate) fn common_and_each_proxy_depend_on_their_listed_crates_alone(workspace: &Workspace) {
+pub(crate) fn common_and_each_proxy_depend_on_their_listed_crates_alone(
+    workspace: &Workspace,
+) -> Examined {
     // `common` holds plain values, so it needs serde and its derives, its own derives' crate,
     // the two hashes that make its 32-byte values, SHA-256 and BLAKE3, `zeroize`, which erases
     // a secret as it drops, and `subtle`, which compares two; a proxy reaches only its own group's crates, so its exemption
@@ -36,6 +39,7 @@ pub(crate) fn common_and_each_proxy_depend_on_their_listed_crates_alone(workspac
             proxy.dir
         );
     }
+    Examined(1 + PROXIES.len())
 }
 
 /// The crates a proxy reaches for the others, by the proxy's directory: the formats through
@@ -45,7 +49,7 @@ const PROXIED: [(&str, &[&str]); 2] = [
     ("base/app-threads", &["bevy_tasks"]),
 ];
 
-pub(crate) fn only_a_proxy_depends_on_the_crates_it_proxies(workspace: &Workspace) {
+pub(crate) fn only_a_proxy_depends_on_the_crates_it_proxies(workspace: &Workspace) -> Examined {
     // A crate that depends on a proxied crate reaches past its proxy each call the bans' lists do
     // not name, so no crate but its proxy names one, in its dependencies or its tests'.
     let mut reaching = Vec::new();
@@ -63,13 +67,14 @@ pub(crate) fn only_a_proxy_depends_on_the_crates_it_proxies(workspace: &Workspac
         }
     }
     assert_eq!(reaching, Vec::<String>::new());
+    Examined(workspace.crates().len())
 }
 
 /// The crate of `common`'s derives, which `common` alone names and re-exports, so a caller takes
 /// a trait and its derive from one path, as serde re-exports `serde_derive`.
 pub(crate) const COMMON_DERIVE: &str = "campfire-common-derive";
 
-pub(crate) fn only_common_names_the_crate_of_its_derives(workspace: &Workspace) {
+pub(crate) fn only_common_names_the_crate_of_its_derives(workspace: &Workspace) -> Examined {
     let dependents: Vec<&str> = workspace
         .crates()
         .iter()
@@ -94,11 +99,12 @@ pub(crate) fn only_common_names_the_crate_of_its_derives(workspace: &Workspace) 
         .map(|file| file.path.clone())
         .collect();
     assert_eq!(naming, Vec::<String>::new());
+    Examined(workspace.sources().len())
 }
 
 pub(crate) fn the_design_marks_built_exactly_the_crates_of_the_workspace_with_their_kinds(
     workspace: &Workspace,
-) {
+) -> Examined {
     // The module table (02-engine-core.md, Modules) names each module in its first column, its
     // status in the second and its crate's kind in the third, a dash for a planned one; a built
     // module's crate is `campfire-<module>`, in a directory of `crates/` or `checks/`.
@@ -133,6 +139,7 @@ pub(crate) fn the_design_marks_built_exactly_the_crates_of_the_workspace_with_th
         })
         .collect();
     assert_eq!(built, crates);
+    Examined(workspace.crates().len())
 }
 
 /// Whether `name` is a crate of Bevy's engine: each but `bevy_platform`, its platform layer, and
@@ -196,7 +203,7 @@ fn kind_problems(manifests: &[Crate]) -> Vec<String> {
     problems
 }
 
-pub(crate) fn each_crate_keeps_the_rule_of_its_kind(workspace: &Workspace) {
+pub(crate) fn each_crate_keeps_the_rule_of_its_kind(workspace: &Workspace) -> Examined {
     let crates = workspace.crates();
     assert_eq!(kind_problems(crates), Vec::<String>::new());
     // A proxy crate is exactly a proxy of the bans, whose dependencies those pin.
@@ -209,6 +216,7 @@ pub(crate) fn each_crate_keeps_the_rule_of_its_kind(workspace: &Workspace) {
     let mut listed: Vec<&str> = PROXIES.iter().map(|proxy| proxy.dir).collect();
     listed.sort_unstable();
     assert_eq!(proxies, listed);
+    Examined(workspace.crates().len())
 }
 
 #[test]
@@ -286,7 +294,7 @@ const NO_SIM_DEPENDENCY: [&str; 7] = [
 
 pub(crate) fn the_sim_reads_no_file_and_logs_nothing_and_the_protocol_reads_no_file(
     workspace: &Workspace,
-) {
+) -> Examined {
     // Each crate of the workspace the release's required dependencies reach, the release among
     // them, requires none of the crates that read files or log, so a match runs the same on a
     // server, a client and a verifier, and its tick waits for no disk. An optional dependency is
@@ -311,9 +319,10 @@ pub(crate) fn the_sim_reads_no_file_and_logs_nothing_and_the_protocol_reads_no_f
     // The protocol writes a log into a sink, which `session` gives over `store`.
     let protocol = workspace.crate_at("session/protocol").dependencies();
     assert!(!protocol.contains(&"campfire-store".to_owned()));
+    Examined(reached.len())
 }
 
-pub(crate) fn each_crate_takes_the_workspaces_lints(workspace: &Workspace) {
+pub(crate) fn each_crate_takes_the_workspaces_lints(workspace: &Workspace) -> Examined {
     let own: Vec<String> = workspace
         .crates()
         .iter()
@@ -321,13 +330,16 @@ pub(crate) fn each_crate_takes_the_workspaces_lints(workspace: &Workspace) {
         .map(|krate| krate.name.clone())
         .collect();
     assert_eq!(own, Vec::<String>::new());
+    Examined(workspace.crates().len())
 }
 
 /// Each dependency's version is the workspace table's, and its features its user's: a member names
 /// each dependency by `workspace = true` alone, with the features it needs, and the table gives an
 /// external dependency its version, no default feature and no feature of its own
 /// (02-engine-core.md, One version of each dependency, and features where they are used).
-pub(crate) fn a_version_is_the_workspaces_and_a_feature_its_users(workspace: &Workspace) {
+pub(crate) fn a_version_is_the_workspaces_and_a_feature_its_users(
+    workspace: &Workspace,
+) -> Examined {
     let own: Vec<String> = workspace
         .crates()
         .iter()
@@ -343,6 +355,7 @@ pub(crate) fn a_version_is_the_workspaces_and_a_feature_its_users(workspace: &Wo
         .collect();
     assert_eq!(own, Vec::<String>::new());
     assert_eq!(workspace.root().shared_features(), Vec::<&str>::new());
+    Examined(workspace.crates().len())
 }
 
 #[test]
@@ -385,8 +398,9 @@ const REFUSED_FEATURES: [(&str, &str, &str); 1] =
 /// No manifest turns on a feature the workspace refuses, as serde's `rc`, which writes what a
 /// shared pointer holds once for each holder and reads each holder its own (02-engine-core.md,
 /// Script state owns its texts and lists).
-pub(crate) fn no_manifest_turns_on_a_refused_feature(workspace: &Workspace) {
+pub(crate) fn no_manifest_turns_on_a_refused_feature(workspace: &Workspace) -> Examined {
     assert_eq!(refused_features(workspace.crates()), Vec::<String>::new());
+    Examined(workspace.crates().len())
 }
 
 /// Each refused feature a crate of `crates` turns on, of a dependency or a dev-dependency, as
@@ -422,7 +436,9 @@ fn a_manifest_that_turns_on_a_refused_feature_is_found() {
     assert_eq!(sample("\"derive\"", "dependencies"), Vec::<String>::new());
 }
 
-pub(crate) fn each_crates_dir_is_its_package_name_without_the_prefix(workspace: &Workspace) {
+pub(crate) fn each_crates_dir_is_its_package_name_without_the_prefix(
+    workspace: &Workspace,
+) -> Examined {
     let crates = workspace.crates();
     let misnamed: Vec<String> = crates
         .iter()
@@ -441,6 +457,7 @@ pub(crate) fn each_crates_dir_is_its_package_name_without_the_prefix(workspace: 
     };
     let sample = [krate("crates/a"), krate("crates/a/b"), krate("crates/ab")];
     assert_eq!(nested_crates(&sample), ["crates/a holds crates/a/b"]);
+    Examined(workspace.crates().len())
 }
 
 /// Each crate of `crates` whose directory holds another's, with the one it holds.
@@ -603,7 +620,9 @@ fn test_or_internals(conditions: &[CfgCondition]) -> Vec<usize> {
         .collect()
 }
 
-pub(crate) fn a_test_build_turns_internals_on_and_code_has_one_gate_for_it(workspace: &Workspace) {
+pub(crate) fn a_test_build_turns_internals_on_and_code_has_one_gate_for_it(
+    workspace: &Workspace,
+) -> Examined {
     let manifests = workspace.crates();
     assert_eq!(internals_problems(manifests), Vec::<String>::new());
     let mut on_by_crate = BTreeMap::new();
@@ -636,6 +655,7 @@ pub(crate) fn a_test_build_turns_internals_on_and_code_has_one_gate_for_it(works
         })
         .collect();
     assert_eq!(gated, Vec::<String>::new());
+    Examined(workspace.sources().len())
 }
 
 #[test]
@@ -756,7 +776,7 @@ fn unnamed_dev_dependencies<'a>(
         .collect()
 }
 
-pub(crate) fn a_dev_dependency_is_named_by_its_crates_code(workspace: &Workspace) {
+pub(crate) fn a_dev_dependency_is_named_by_its_crates_code(workspace: &Workspace) -> Examined {
     let named = workspace.named_by_crate();
     let found: Vec<String> = (workspace.crates().iter().zip(&named))
         .flat_map(|(krate, named)| {
@@ -766,6 +786,7 @@ pub(crate) fn a_dev_dependency_is_named_by_its_crates_code(workspace: &Workspace
         })
         .collect();
     assert_eq!(found, Vec::<String>::new());
+    Examined(workspace.crates().len())
 }
 
 #[test]
@@ -786,7 +807,7 @@ fn an_unnamed_dev_dependency_is_found() {
     assert_eq!(unnamed_dev_dependencies(&manifest, &named.code), ["c-d"]);
 }
 
-pub(crate) fn a_required_dependency_is_named_by_production_code(workspace: &Workspace) {
+pub(crate) fn a_required_dependency_is_named_by_production_code(workspace: &Workspace) -> Examined {
     let crates = workspace.crates();
     let mut found = Vec::new();
     // A test crate's library is all test code, its `bench.rs` files among it, so its library is
@@ -802,6 +823,7 @@ pub(crate) fn a_required_dependency_is_named_by_production_code(workspace: &Work
         }
     }
     assert_eq!(found, Vec::<String>::new());
+    Examined(workspace.crates().len())
 }
 
 #[test]
@@ -905,7 +927,9 @@ fn needless_internals<'a>(
         .collect()
 }
 
-pub(crate) fn a_dev_dependency_turns_on_internals_that_gate_code(workspace: &Workspace) {
+pub(crate) fn a_dev_dependency_turns_on_internals_that_gate_code(
+    workspace: &Workspace,
+) -> Examined {
     let crates = workspace.crates();
     let gating = gating_internals(crates, workspace.sources());
     let found: Vec<String> = crates
@@ -917,9 +941,10 @@ pub(crate) fn a_dev_dependency_turns_on_internals_that_gate_code(workspace: &Wor
         })
         .collect();
     assert_eq!(found, Vec::<String>::new());
+    Examined(workspace.crates().len())
 }
 
-pub(crate) fn the_default_members_are_the_build_that_ships(workspace: &Workspace) {
+pub(crate) fn the_default_members_are_the_build_that_ships(workspace: &Workspace) -> Examined {
     // Each member but those that unify `internals`, by its directory under `source/`, sorted, so a
     // cargo command at the root with no `--workspace` builds what ships.
     let crates = workspace.crates();
@@ -932,11 +957,12 @@ pub(crate) fn the_default_members_are_the_build_that_ships(workspace: &Workspace
     expected.sort_unstable();
     assert_eq!(workspace.root().default_members(), expected);
     assert!(unifying.contains("campfire-harness"));
+    Examined(workspace.crates().len())
 }
 
 pub(crate) fn each_optional_dependency_is_named_by_dep_and_has_no_implicit_feature(
     workspace: &Workspace,
-) {
+) -> Examined {
     let found: Vec<String> = workspace
         .crates()
         .iter()
@@ -946,9 +972,10 @@ pub(crate) fn each_optional_dependency_is_named_by_dep_and_has_no_implicit_featu
         })
         .collect();
     assert_eq!(found, Vec::<String>::new());
+    Examined(workspace.crates().len())
 }
 
-pub(crate) fn an_optional_dependency_is_named_by_library_code(workspace: &Workspace) {
+pub(crate) fn an_optional_dependency_is_named_by_library_code(workspace: &Workspace) -> Examined {
     let crates = workspace.crates();
     let mut found = Vec::new();
     for (krate, named) in crates.iter().zip(&workspace.named_by_crate()) {
@@ -957,6 +984,7 @@ pub(crate) fn an_optional_dependency_is_named_by_library_code(workspace: &Worksp
         }
     }
     assert_eq!(found, Vec::<String>::new());
+    Examined(workspace.crates().len())
 }
 
 #[test]

@@ -24,6 +24,8 @@ mod errors;
 #[cfg(test)]
 mod every_rule;
 #[cfg(test)]
+mod examined;
+#[cfg(test)]
 mod file_findings;
 #[cfg(test)]
 mod gated_items;

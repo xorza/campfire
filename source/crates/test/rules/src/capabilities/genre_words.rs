@@ -5,6 +5,7 @@ use proc_macro2::{TokenStream, TokenTree};
 
 use crate::allowlist::Allowlist;
 use crate::capabilities::{NamedFile, capability_sources, in_capability};
+use crate::examined::Examined;
 use crate::parsed_code::ParsedCode;
 use crate::workspace::Workspace;
 
@@ -119,7 +120,7 @@ fn in_game_module(path: &str) -> bool {
     })
 }
 
-pub(crate) fn no_crate_names_a_game_outside_its_module(workspace: &Workspace) {
+pub(crate) fn no_crate_names_a_game_outside_its_module(workspace: &Workspace) -> Examined {
     let allowed = Allowlist::new(&GAME_NAMED);
     let mut named = Vec::new();
     for file in workspace.sources() {
@@ -133,6 +134,7 @@ pub(crate) fn no_crate_names_a_game_outside_its_module(workspace: &Workspace) {
     }
     assert_eq!(named, Vec::<String>::new());
     assert_eq!(allowed.unused(), Vec::<&&str>::new());
+    Examined(workspace.sources().len())
 }
 
 #[test]
@@ -145,9 +147,11 @@ fn a_game_is_named_by_its_words_in_a_row_and_its_module_holds_it() {
     assert!(!in_game_module("navigation/walking.rs") && !in_game_module("a/zero/hour.rs"));
 }
 
-pub(crate) fn no_capability_names_a_genres_words(workspace: &Workspace) {
+pub(crate) fn no_capability_names_a_genres_words(workspace: &Workspace) -> Examined {
+    let sources = capability_sources(workspace);
+    let examined = Examined(sources.len());
     let mut named = Vec::new();
-    for NamedFile { path, file } in capability_sources(workspace) {
+    for NamedFile { path, file } in sources {
         for word in &file.findings().genre_words {
             named.push(format!("{path}: {word}"));
         }
@@ -155,6 +159,7 @@ pub(crate) fn no_capability_names_a_genres_words(workspace: &Workspace) {
     named.sort();
     named.dedup();
     assert_eq!(named, Vec::<String>::new());
+    examined
 }
 
 #[test]

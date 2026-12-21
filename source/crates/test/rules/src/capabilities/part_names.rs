@@ -3,6 +3,7 @@
 use syn::{ImplItem, Item, Lit};
 
 use crate::capabilities::{Naming, capability, in_capability};
+use crate::examined::Examined;
 use crate::parsed_code::ParsedCode;
 use crate::source_file::{Gate, SourceFile};
 use crate::workspace::Workspace;
@@ -11,8 +12,9 @@ use crate::workspace::Workspace;
 /// traits for its own types (02-engine-core.md, A plain type's state impls sit beside it).
 const ORPHANS: [(&str, &str); 1] = [("values", "units")];
 
-pub(crate) fn a_parts_name_takes_its_declaring_modules_prefix(workspace: &Workspace) {
+pub(crate) fn a_parts_name_takes_its_declaring_modules_prefix(workspace: &Workspace) -> Examined {
     let mut wrong = Vec::new();
+    let mut examined = 0;
     for krate in workspace.crates() {
         let Some(Naming::Under(module)) = capability(krate) else {
             continue;
@@ -22,6 +24,7 @@ pub(crate) fn a_parts_name_takes_its_declaring_modules_prefix(workspace: &Worksp
             .find(|&&(lower, _)| lower == module)
             .map_or(module.as_str(), |&(_, declaring)| declaring);
         for source in workspace.sources_of(krate) {
+            examined += 1;
             for name in &source.findings().part_names {
                 if name.split_once('.').map(|(prefix, _)| prefix) != Some(declaring) {
                     wrong.push(format!("{}: {name}", source.path));
@@ -30,6 +33,7 @@ pub(crate) fn a_parts_name_takes_its_declaring_modules_prefix(workspace: &Worksp
         }
     }
     assert_eq!(wrong, Vec::<String>::new());
+    Examined(examined)
 }
 
 /// The `NAME` of each `SimComponent` and `SimResource` impl of `text`, the source `file`'s, a

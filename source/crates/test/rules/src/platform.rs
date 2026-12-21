@@ -1,3 +1,4 @@
+use crate::examined::Examined;
 use crate::parsed_code::ParsedCode;
 use crate::workspace::Workspace;
 
@@ -58,7 +59,7 @@ pub(crate) fn os_names(text: &ParsedCode<'_>) -> Vec<usize> {
     lines
 }
 
-pub(crate) fn only_the_platform_module_names_an_os(workspace: &Workspace) {
+pub(crate) fn only_the_platform_module_names_an_os(workspace: &Workspace) -> Examined {
     let sources = workspace.sources();
     let named: Vec<String> = sources
         .iter()
@@ -74,6 +75,7 @@ pub(crate) fn only_the_platform_module_names_an_os(workspace: &Workspace) {
         .filter(|file| file.path.starts_with(PLATFORM) && !file.findings().os_names.is_empty())
         .map(|file| file.path.as_str());
     assert!(platform.any(|path| path == "crates/base/platform/src/lib.rs"));
+    Examined(sources.len())
 }
 
 #[test]

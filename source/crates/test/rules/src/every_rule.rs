@@ -5,9 +5,11 @@
 
 use std::any::Any;
 use std::panic::{self, AssertUnwindSafe};
+use std::thread;
 
 use campfire_threads::Parallel;
 
+use crate::examined::Examined;
 use crate::workspace::Workspace;
 use crate::{
     bans, books, capabilities, citations, cycles, dev_dependencies, errors, layers, locals,
@@ -16,11 +18,11 @@ use crate::{
 };
 
 /// A rule: its name, which is the path of its check, and the check, which panics on what breaks
-/// it.
+/// it and gives what it examined.
 #[derive(Debug, Clone, Copy)]
 struct Rule {
     name: &'static str,
-    check: fn(&Workspace),
+    check: fn(&Workspace) -> Examined,
 }
 
 /// Each of `checks`, named by its path.
@@ -93,6 +95,16 @@ const RULES: [Rule; 60] = rules![
     world::no_crate_names_another_crates_own_world_trait,
 ];
 
+/// What breaks the rule `name` whose check `ran`: its panic, or that it examined nothing; none
+/// for a rule kept.
+fn verdict(name: &str, ran: thread::Result<Examined>) -> Option<String> {
+    match ran {
+        Ok(Examined(0)) => Some(format!("{name}: examined nothing")),
+        Ok(Examined(_)) => None,
+        Err(panic) => Some(format!("{name}: {}", message(&*panic))),
+    }
+}
+
 /// What a check's panic says.
 fn message(panic: &(dyn Any + Send)) -> &str {
     panic
@@ -110,12 +122,24 @@ fn the_workspace_keeps_every_rule() {
     workspace.sources();
     let broken: Vec<String> = Parallel::map(RULES.len(), |at| {
         let Rule { name, check } = RULES[at];
-        let ran = panic::catch_unwind(AssertUnwindSafe(|| check(&workspace)));
-        ran.err()
-            .map(|panic| format!("{name}: {}", message(&*panic)))
+        verdict(
+            name,
+            panic::catch_unwind(AssertUnwindSafe(|| check(&workspace))),
+        )
     })
     .into_iter()
     .flatten()
     .collect();
     assert!(broken.is_empty(), "{}", broken.join("\n\n"));
+}
+
+#[test]
+fn a_rule_that_examined_nothing_breaks_as_one_that_panicked() {
+    assert_eq!(verdict("r", Ok(Examined(3))), None);
+    assert_eq!(
+        verdict("r", Ok(Examined(0))),
+        Some("r: examined nothing".to_owned())
+    );
+    let panicked = panic::catch_unwind(|| -> Examined { panic!("a breach") });
+    assert_eq!(verdict("r", panicked), Some("r: a breach".to_owned()));
 }

@@ -11,6 +11,7 @@ use campfire_codec::Toml;
 use campfire_store::internals::PinnedFile;
 
 use crate::allowlist::Allowlist;
+use crate::examined::Examined;
 use crate::named_path::NamedPath;
 use crate::parsed_code::ParsedCode;
 use crate::source_file::SourceFile;
@@ -701,7 +702,7 @@ pub(crate) fn foreign_names(proxy: &Proxy, text: &ParsedCode<'_>) -> Vec<&'stati
     found
 }
 
-pub(crate) fn each_banned_call_goes_through_its_proxy_alone(workspace: &Workspace) {
+pub(crate) fn each_banned_call_goes_through_its_proxy_alone(workspace: &Workspace) -> Examined {
     let files = workspace.clippy();
     let clippy = ClippyBans::of(&files.workspace);
     let sources = workspace.sources();
@@ -779,6 +780,7 @@ pub(crate) fn each_banned_call_goes_through_its_proxy_alone(workspace: &Workspac
         })
         .collect();
     assert_eq!(misplaced, Vec::<String>::new());
+    Examined(sources.len())
 }
 
 /// The `clippy.toml` of a crate that `bans` names: `workspace`'s, with its methods and types
@@ -812,7 +814,9 @@ fn with_crate_bans(workspace: &str, bans: &CrateBans) -> String {
     merged
 }
 
-pub(crate) fn a_crates_clippy_toml_is_the_workspaces_with_its_own_entries(workspace: &Workspace) {
+pub(crate) fn a_crates_clippy_toml_is_the_workspaces_with_its_own_entries(
+    workspace: &Workspace,
+) -> Examined {
     // Each crate's own `clippy.toml` is the workspace's with its bans, a proxy's or a group's,
     // written again with `CAMPFIRE_BLESS=1`, and no other file of Clippy's stands anywhere it
     // would replace the workspace's for a crate: a pin holds each file the bans name, so the
@@ -829,6 +833,7 @@ pub(crate) fn a_crates_clippy_toml_is_the_workspaces_with_its_own_entries(worksp
         }
     }
     assert_eq!(stray_clippy_files(files, &owned), Vec::<&str>::new());
+    Examined(owned.len())
 }
 
 /// The files of `files` that `owned` does not name, by their paths.
@@ -1063,12 +1068,12 @@ fn app_removals(file: &SourceFile) -> Vec<usize> {
         .collect()
 }
 
-pub(crate) fn no_tick_reads_removals_that_age_with_the_app(workspace: &Workspace) {
-    let found: Vec<String> = workspace
-        .sources()
-        .iter()
+pub(crate) fn no_tick_reads_removals_that_age_with_the_app(workspace: &Workspace) -> Examined {
+    let files: Vec<&SourceFile> = (workspace.sources().iter())
         .filter(|file| file.gate.is_none())
         .filter(|file| TICK_CRATES.iter().any(|dir| file.path.starts_with(dir)))
+        .collect();
+    let found: Vec<String> = (files.iter())
         .flat_map(|file| {
             app_removals(file)
                 .into_iter()
@@ -1076,6 +1081,7 @@ pub(crate) fn no_tick_reads_removals_that_age_with_the_app(workspace: &Workspace
         })
         .collect();
     assert_eq!(found, Vec::<String>::new());
+    Examined(files.len())
 }
 
 #[test]
@@ -1117,13 +1123,15 @@ fn frame_times(file: &SourceFile) -> Vec<usize> {
         .collect()
 }
 
-pub(crate) fn no_drawing_of_the_match_reads_the_frames_time(workspace: &Workspace) {
+pub(crate) fn no_drawing_of_the_match_reads_the_frames_time(workspace: &Workspace) -> Examined {
     let timed = Allowlist::new(&FRAME_TIMED);
     let mut found = Vec::new();
+    let mut examined = 0;
     for file in workspace.sources() {
         if file.gate.is_some() || !file.path.starts_with(MATCH_VIEW) {
             continue;
         }
+        examined += 1;
         let lines = frame_times(file);
         if !lines.is_empty() && !timed.allows(|path| file.path == *path) {
             found.extend(lines.iter().map(|line| format!("{}:{line}", file.path)));
@@ -1131,6 +1139,7 @@ pub(crate) fn no_drawing_of_the_match_reads_the_frames_time(workspace: &Workspac
     }
     assert_eq!(found, Vec::<String>::new());
     assert_eq!(timed.unused(), Vec::<&&str>::new());
+    Examined(examined)
 }
 
 #[test]
@@ -1170,13 +1179,15 @@ fn entity_despawns(file: &SourceFile) -> Vec<usize> {
         .collect()
 }
 
-pub(crate) fn no_capability_despawns_a_unit_past_its_removal(workspace: &Workspace) {
+pub(crate) fn no_capability_despawns_a_unit_past_its_removal(workspace: &Workspace) -> Examined {
     let mut found = Vec::new();
     let mut removal = Vec::new();
+    let mut examined = 0;
     for file in workspace.sources() {
         if file.gate.is_some() || !file.path.starts_with("crates/capabilities/") {
             continue;
         }
+        examined += 1;
         let lines = entity_despawns(file);
         if file.path == UNIT_REMOVAL {
             removal = lines;
@@ -1187,6 +1198,7 @@ pub(crate) fn no_capability_despawns_a_unit_past_its_removal(workspace: &Workspa
     assert_eq!(found, Vec::<String>::new());
     // The removal's own despawn shows that the scan matches one.
     assert_eq!(removal.len(), 1, "{removal:?}");
+    Examined(examined)
 }
 
 #[test]
@@ -1211,7 +1223,7 @@ fn a_despawn_is_found_in_production_code_alone() {
 /// in no group the workspace turns on (07-determinism-core.md, One step: an `i128`, rounded once).
 const FLOAT_BAN: &str = "#![warn(clippy::float_arithmetic)]";
 
-pub(crate) fn each_crate_a_match_runs_on_bans_floats(workspace: &Workspace) {
+pub(crate) fn each_crate_a_match_runs_on_bans_floats(workspace: &Workspace) -> Examined {
     // A proc-macro crate's code runs in the compiler, not in a match.
     let reached = sim_closure(workspace.crates());
     let mut checked = 0;
@@ -1233,6 +1245,7 @@ pub(crate) fn each_crate_a_match_runs_on_bans_floats(workspace: &Workspace) {
     }
     assert_eq!(missing, Vec::<String>::new());
     assert_eq!(checked, reached.len());
+    Examined(checked)
 }
 
 /// The types, the constant and Bevy's clocks of `Time<_>` that read the wall clock, which no crate
@@ -1258,10 +1271,11 @@ pub(crate) fn wall_clock_reads(code: &ParsedCode<'_>) -> Vec<&'static str> {
     WALL_CLOCK.iter().filter(names).copied().collect()
 }
 
-pub(crate) fn no_crate_a_match_runs_on_reads_the_wall_clock(workspace: &Workspace) {
+pub(crate) fn no_crate_a_match_runs_on_reads_the_wall_clock(workspace: &Workspace) -> Examined {
     let reached = sim_closure(workspace.crates());
     let readers = Allowlist::new(&WALL_CLOCK_READERS);
     let mut found = Vec::new();
+    let mut examined = 0;
     for krate in (workspace.crates().iter()).filter(|krate| reached.contains(&krate.name)) {
         // A bench times its own runs, which no match reads.
         let measured = |path: &str| path.ends_with("/bench.rs") || path.contains("/bench/");
@@ -1269,6 +1283,7 @@ pub(crate) fn no_crate_a_match_runs_on_reads_the_wall_clock(workspace: &Workspac
             .sources_of(krate)
             .filter(|file| !measured(&file.path))
         {
+            examined += 1;
             let reads = &file.findings().wall_clock_reads;
             if !reads.is_empty() && !readers.allows(|dir| file.path.starts_with(dir)) {
                 found.push(format!("{}: {}", file.path, reads.join(", ")));
@@ -1277,6 +1292,7 @@ pub(crate) fn no_crate_a_match_runs_on_reads_the_wall_clock(workspace: &Workspac
     }
     assert_eq!(found, Vec::<String>::new());
     assert_eq!(readers.unused(), Vec::<&&str>::new());
+    Examined(examined)
 }
 
 #[test]

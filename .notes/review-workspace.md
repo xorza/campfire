@@ -181,7 +181,7 @@ Each part's own decisions, with their sources, are in its section of Part 3. The
 
 The batches are those of Part 3, named `P<part>-B<n>`, in the order below. A batch keeps its part's files and items. Each batch ends as AGENTS.md's Workflow says: `cargo xtask check`, the tests of its packages, then `cargo xtask gate` before its commit. Waves go most impactful first. Within a wave, batches are independent unless an arrow says otherwise.
 
-4. **Checks that prove they ran:** P15-B2, P15-B3, P07-B2.
+4. **Checks that prove they ran:** P15-B3, P07-B2.
 5. **Deltas instead of rebuilds:** P02-B2 → P02-B2b, P05-B2, P05-B3, P07-B3, P07-B4, P04-B4, P10-B2, P14-B6, P14-B7, P09-B1, P08-B4, P08-B5, P08-B6.
 6. **Types and one route:** P11-B2, P03-B3, P03-B4, P02-B3, P02-B4, P02-B5, P04-B3, P08-B7, P09-B2 → P09-B3, P09-B4, P12-B2, P12-B3, P12-B4, P12-B5, P13-B3, P13-B4, P13-B5, P13-B6, P14-B3, P14-B5, P06-B3, P14-B9.
 7. **Granularity and layout:** P06-B4, P14-B4, P12-B6 → P12-B7, P12-B8, P12-B9, P12-B10, P13-B7, P13-B8, P13-B9, P13-B10, P15-B4 → P15-B5, P02-B6, P07-B6, P05-B4.
@@ -241,6 +241,7 @@ The user took these, each folded into its part with its options refused; the fir
 
 - **P11-B3, the conditioner's drain.** A pass takes from the conditioner no more than a hold routes, `HOLD_BATCH - DUE_SHARE` less what the backlog holds, and the rest waits in the conditioner, a hold's `due` work, so the IO's next hold takes it with no wait between, and `HoldRest.datagrams` stays the datagrams taken and not routed, none in the test, where the plan's test counted the rest there. A failed wait has no test: `polling` offers no poller that fails on demand.
 
+- **P15-B2, a rule's count.** `Examined` stands in a file of its own, `examined.rs`, as each rule's module names it and `every_rule` names each rule's module, a cycle the cycle rule refuses; a rule that reads every source counts them all, one that reads a part of them the part.
 - **P15-B1, the checks profile's LTO.** The code keeps `lto = false` and the design names it, cargo's thin LTO of each crate alone, as the October measurement behind the decision ran it: `"off"` measured slower in both its reasons, its plays 234 s, not 182 s, and its build after a change of the sim 12.5 s, not 9.8 s (`docs/research/debug-loop.md`, The check's LTO).
 - **P15-B1, the filter rule's tests.** A test's binary is its target's, by the module tree each root reaches through its `mod name;`s and their `path`s, as two binaries' own modules and the platform crate's `os` hold tests the files' places alone misname; and a match owns its text, as each alternative of a pattern's group joins the text around it, which the proposal's borrowed `PathMatch<'a>` cannot hold.
 - **P15-B1, the import's version.** The pinned version stands beside the fixture's fingerprint in the file the test already pins, and a moved fingerprint under the same version fails blessed or not; the fixture's install is small, so an output change that reaches none of its files still needs its raise by hand.
@@ -4348,7 +4349,7 @@ Scope: `source/crates/test/{harness,rules,test-packages,net-harness,measure}`, `
 
 The fixtures are sound and mostly shared: one `FixedSession`/`FixedMatch` driver, one `InProcessMatch` on the stepper, one `LogCheck`, one allocator audit, a golden with a behaviour column and unit samples. The xtask is small, typed and tested. The defects come from five causes:
 
-1. **Checks that pass without proving they ran, or that promise more than they check.** No structural rule reports what it examined.
+1. **Checks that pass without proving they ran, or that promise more than they check.** Carried out: each rule reports what it examined.
 2. **The build tasks and profiles drift from their design and from the template.** `cargo benches` turns each crate's `internals` on since the first batches. Several differences from the template carry no reason.
 3. **A Zero Hour play is not one unit.** Each play is spelled in about eight places: the `Play` variant, its `PlayOutcome` variant, the dispatch arm, the judge arm, a `Golden` field, a `Measured` field, a `CheckFailure` variant, and a result type in a 2,675-line `pins.rs`.
 4. **The play API forces workarounds.** `Fn` predicates force `Cell`s, an `Rc<Cell>` carries each play's work out, and the session setup is copied across plays.
@@ -4375,14 +4376,6 @@ The fixtures are sound and mostly shared: one `FixedSession`/`FixedMatch` driver
 - `checks/zero-hour-check/src/play_work.rs:25` `WorkSlot(Rc<Cell<Option<PlayWork>>>)`. Lens: Shared ownership. It has a single owner, `PlayRunner::run` (`play_run.rs:234`), which outlives the play: it is cloned into `PlayTools` only to pass a write slot down. A borrow `&'w mut Option<PlayWork>` in `PlayTools<'w>` replaces it.
 - `jet_play.rs:44–70` and `aircraft_play.rs:62–88` copy `BaseStarts::play` (`match_play.rs:402`) line for line, with picks that `BaseStarts` constants could hold. `START_MONEY.parse()` plus `OptionPicks::named(...)` repeats 12 times. Lens: Reuse, one way to do each thing.
 - `crates/test/harness/src/fixed_session/mod.rs:127` `FixedSession::picked(&[u8])` takes raw places and checks them again. All 13 zero-hour callers already hold a checked `OptionPicks` and pass `picks.places()`. Lens: API symmetry: `player_slot_picked` and `teamed` take names, while `picked` takes bytes.
-
-##### C. Checks that do not prove they ran, or check less than they promise (root cause 1)
-
-- `crates/test/rules/src/every_rule.rs:93–109`, with each rule's `fn(&Workspace)`. Lens: Tests, a check proves it ran. Each rule passes when it finds nothing, but no rule reports what it examined.
-  - Examples: `cycles::no_crates_modules_import_each_other_in_a_cycle` (`cycles.rs:211`) passes if `sibling_imports` sees no file, for instance after a path-prefix change in `Workspace::sources`. The same holds for `no_production_path_starts_at_super` (`cycles.rs:199`) and the other `assert_eq!(found, Vec::new())` rules.
-  - Only `citations` asserts a known population (`citations.rs:268`, `design > 20`). Rules with an `Allowlist` prove it indirectly, through their stale-entry check.
-  - So a broken input wiring is "quietly wrong". The rule's own sample tests do not cover it, because they bypass `Workspace`.
-- `crates/test/rules/src/cycles.rs:130` reads `production_with_comments()`, the raw text with comments *and string literals*. Lens: Correctness, low. Any `crate::x` in prose or in a string adds an import edge. It errs toward false cycles, never toward missed ones, but it contradicts 02-engine-core.md, *Structural rules*: "a scan by lines takes comments and raw strings for code". Doc links are the stated reason. Reading the doc-link paths out of `///` attributes with `syn` gives the same edges without the prose.
 
 ##### D. Build tasks and profiles drift from their design and from the template (root cause 2)
 
@@ -4553,16 +4546,6 @@ impl FixedSession {
 }
 ```
 
-```rust
-// crates/test/rules/src/every_rule.rs
-struct Rule { name: &'static str, check: fn(&Workspace) -> Examined }
-/// How many items (files, crates, filters, citations) a rule read; at least one, or the rule
-/// examined nothing and fails.
-pub(crate) struct Examined(pub(crate) usize);
-```
-
-- Invariant: `the_workspace_keeps_every_rule` fails, by name, on a rule that panics and on one that returns `Examined(0)`.
-
 ##### Ownership graph
 
 ```
@@ -4574,8 +4557,6 @@ check() (zero-hour-check, main thread)
       ├─ owns ModePackages (read again on the thread; Rhai values stay)
       ├─ owns Option<PlayWork>  ← borrowed &mut by PlayTools<'w> for the play
       └─ owns MatchPlay<'p> (borrows &ModePackages, owns PlayTools<'w>, owns FixedMatch)
-rules: the_workspace_keeps_every_rule
-└─ owns Workspace (OnceLock sources/texts) ─ borrowed & by each rule thread → Examined
 ```
 
 Every shared-ownership case is listed in section 3. Only `ArchetypeWatch`'s `Arc<Mutex>`, the net harness's `Arc<ModePackages>`/`Arc<Pace>`/`Arc<Signer>` (API-forced), and the allocator statics stay.
@@ -4593,9 +4574,6 @@ PlayRunner::run(play) -> PlayRun                     [play thread]
       └─ TomlValue::of(&steps) -> PlayPin                                  (bless)
 ImportCheck::plays(&mut self)                         [main thread, in Play order]
 └─ for run in runs: failures.extend(run.failures); measured.plays.insert(run.play, run.pin?)
-
-every_rule::the_workspace_keeps_every_rule()
-└─ Parallel::map(RULES) -> rule.check(&Workspace) -> Examined   (panic = broken; Examined(0) = broken)
 ```
 
 ##### Module layout
@@ -4608,8 +4586,6 @@ every_rule::the_workspace_keeps_every_rule()
   - `play_work.rs` keeps `PlayWork` and loses `WorkSlot`.
   - `match_play.rs` gains `PlaySession`. `AgainstAmerica`/`BaseStarts` become `PlaySession` constants.
   - Edges: `*_play → check_play, match_play, failure`; `check_play → golden, failure`; `golden → play`. No play module imports another, and `pins` imports none of them.
-- `crates/test/rules/src/`:
-  - `every_rule.rs` gains `Examined`.
 
 ##### Decisions
 
@@ -4630,18 +4606,7 @@ every_rule::the_workspace_keeps_every_rule()
 - **The play's work flows out by a borrow.**
   - The choice: `&'w mut Option<PlayWork>` in `PlayTools<'w>`. The runner owns it and outlives the play; `catch_unwind` takes it under `AssertUnwindSafe` as it takes `failures` today.
   - Refused: `Rc<Cell>`, since there is a single owner.
-- **A rule proves it ran.**
-  - The choice: each rule returns the count it examined, and the one test fails on zero. This is the user's rule "a check that finds nothing proves it ran"; the choice of a count over a sentinel sample is my reasoning.
-  - Refused: a planted breach per rule in the real tree, which a fix would delete.
-  - Refused: asserting only `sources().len() > 0`, which misses a single rule's wiring.
 #### 5. Plan
-
-##### Batch 2 — rules prove they ran
-
-Files: `crates/test/rules/src/every_rule.rs` and each rule module's checks (`bans.rs`, `cycles.rs`, `manifests.rs`, …).
-
-- [ ] `every_rule.rs:22–34`: `check: fn(&Workspace)` has no proof the rule ran. Change it to `fn(&Workspace) -> Examined`; each rule returns its examined count, and the test fails on `Examined(0)`, naming the rule.
-- [ ] `cycles.rs:130`: comments and strings feed import edges. Read `crate::` paths from the parsed tokens plus the doc attributes' link targets.
 
 ##### Batch 3 — tests within 1 s
 

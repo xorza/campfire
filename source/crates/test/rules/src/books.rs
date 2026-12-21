@@ -3,6 +3,7 @@ use std::collections::BTreeSet;
 use syn::visit::{self, Visit};
 use syn::{ItemImpl, Type};
 
+use crate::examined::Examined;
 use crate::parsed_code::ParsedCode;
 use crate::workspace::Workspace;
 use crate::wrapped_name::{WrappedName, wrapped_names};
@@ -44,7 +45,7 @@ fn book_muts(path: &str, named: &[WrappedName], books: &BTreeSet<String>) -> Vec
         .collect()
 }
 
-pub(crate) fn a_book_is_read_beside_its_world_by_reference(workspace: &Workspace) {
+pub(crate) fn a_book_is_read_beside_its_world_by_reference(workspace: &Workspace) -> Examined {
     // A book is an immutable resource (02-engine-core.md, A book is an immutable resource), and
     // Bevy's `resource_scope` hands a `Mut` of one: outside `declarations`, whose `with_book`
     // hands it on by `&`, no code names a `Mut` of a book, tests' among them.
@@ -56,6 +57,7 @@ pub(crate) fn a_book_is_read_beside_its_world_by_reference(workspace: &Workspace
         "the scan finds the workspace's books"
     );
     let mut found = Vec::new();
+    let mut examined = 0;
     for file in workspace.sources() {
         if workspace
             .holder(&file.path)
@@ -63,9 +65,11 @@ pub(crate) fn a_book_is_read_beside_its_world_by_reference(workspace: &Workspace
         {
             continue;
         }
+        examined += 1;
         found.extend(book_muts(&file.path, &file.findings().mut_names, &books));
     }
     assert_eq!(found, Vec::<String>::new());
+    Examined(examined)
 }
 
 #[test]

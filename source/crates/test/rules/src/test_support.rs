@@ -1,6 +1,7 @@
 //! Where the benches live (02-engine-core.md, One bench target for each crate).
 
 use crate::allowlist::Allowlist;
+use crate::examined::Examined;
 use crate::workspace::Workspace;
 
 /// The bench targets past a crate's one, each by its crate's directory and its name: the
@@ -30,7 +31,7 @@ fn is_bench(path: &str) -> bool {
 
 pub(crate) fn a_crate_has_one_bench_target_and_its_cases_live_in_bench_files(
     workspace: &Workspace,
-) {
+) -> Examined {
     let more = Allowlist::new(&MORE_BENCH_TARGETS);
     let mut found = Vec::new();
     for krate in workspace.crates() {
@@ -50,6 +51,7 @@ pub(crate) fn a_crate_has_one_bench_target_and_its_cases_live_in_bench_files(
     assert_eq!(found, Vec::<String>::new());
     assert_eq!(more.unused(), Vec::<&(&str, &str)>::new());
     assert_eq!(elsewhere.unused(), Vec::<&&str>::new());
+    Examined(workspace.sources().len())
 }
 
 #[test]

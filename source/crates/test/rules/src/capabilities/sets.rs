@@ -5,6 +5,7 @@ use syn::visit::{self, Visit};
 use syn::{Ident, ImplItemFn, ItemImpl, ItemUse, Macro, ReturnType, Type};
 
 use crate::capabilities::{NamedFile, capability_sources, in_capability};
+use crate::examined::Examined;
 use crate::parsed_code::ParsedCode;
 use crate::workspace::Workspace;
 
@@ -80,7 +81,9 @@ impl<'ast> Visit<'ast> for SetNames {
     }
 }
 
-pub(crate) fn a_module_names_another_modules_sets_only_where_its_sets_run(workspace: &Workspace) {
+pub(crate) fn a_module_names_another_modules_sets_only_where_its_sets_run(
+    workspace: &Workspace,
+) -> Examined {
     // A set orders against the steps of the modules it builds on, which its place names; a module
     // puts its systems in its own sets alone, so no system orders against another module's but
     // through its set's place (02-engine-core.md, Sets order against the steps of the modules
@@ -118,6 +121,7 @@ pub(crate) fn a_module_names_another_modules_sets_only_where_its_sets_run(worksp
     assert_eq!(named, Vec::<String>::new());
     // The capabilities do place their sets at the steps of others: the scan sees them.
     assert!(placed.contains(&"combat".to_owned()), "{placed:?}");
+    Examined(files.len())
 }
 
 #[test]

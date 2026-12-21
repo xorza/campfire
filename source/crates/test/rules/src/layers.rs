@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::examined::Examined;
 use crate::manifest::CrateKind;
 use crate::workspace::{Crate, Workspace};
 
@@ -119,12 +120,13 @@ fn layer_problems(layers: &[Layer], crates: &[Crate]) -> Vec<String> {
     problems
 }
 
-pub(crate) fn each_crate_requires_only_its_own_layer_or_lower(workspace: &Workspace) {
+pub(crate) fn each_crate_requires_only_its_own_layer_or_lower(workspace: &Workspace) -> Examined {
     assert_eq!(table_problems(&LAYERS), Vec::<String>::new());
     assert_eq!(
         layer_problems(&LAYERS, workspace.crates()),
         Vec::<String>::new()
     );
+    Examined(workspace.crates().len())
 }
 
 #[test]

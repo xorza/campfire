@@ -4,6 +4,7 @@ use proc_macro2::Ident;
 use syn::visit::Visit;
 use syn::{ItemExternCrate, ItemMacro, ItemUse, UseTree, Visibility};
 
+use crate::examined::Examined;
 use crate::manifests::COMMON_DERIVE;
 use crate::parsed_code::ParsedCode;
 use crate::source_file::SourceFile;
@@ -131,7 +132,7 @@ fn derives_of_common(path: &str, line: &str) -> bool {
     path == "crates/base/common/src/lib.rs" && line.trim_start().starts_with(&from)
 }
 
-pub(crate) fn no_crate_re_exports_another_crate(workspace: &Workspace) {
+pub(crate) fn no_crate_re_exports_another_crate(workspace: &Workspace) -> Examined {
     let found: Vec<String> = workspace
         .sources()
         .iter()
@@ -143,6 +144,7 @@ pub(crate) fn no_crate_re_exports_another_crate(workspace: &Workspace) {
         })
         .collect();
     assert_eq!(found, Vec::<String>::new());
+    Examined(workspace.sources().len())
 }
 
 /// The lines of `text`, the source at `path`, that re-export an item of their own crate outside
@@ -160,7 +162,7 @@ pub(crate) fn inner_re_exports(path: &str, text: &ParsedCode<'_>) -> Vec<usize> 
         .collect()
 }
 
-pub(crate) fn no_module_re_exports_its_own_crates_item(workspace: &Workspace) {
+pub(crate) fn no_module_re_exports_its_own_crates_item(workspace: &Workspace) -> Examined {
     let found: Vec<String> = workspace
         .sources()
         .iter()
@@ -170,6 +172,7 @@ pub(crate) fn no_module_re_exports_its_own_crates_item(workspace: &Workspace) {
         })
         .collect();
     assert_eq!(found, Vec::<String>::new());
+    Examined(workspace.sources().len())
 }
 
 /// The names `text`, a crate's root, re-exports from the modules of its crate: what each
@@ -239,12 +242,13 @@ fn named_by_re_export(src: &str, sources: &[SourceFile]) -> Vec<String> {
     found
 }
 
-pub(crate) fn no_module_names_a_sibling_by_the_roots_re_export(workspace: &Workspace) {
+pub(crate) fn no_module_names_a_sibling_by_the_roots_re_export(workspace: &Workspace) -> Examined {
     let sources = workspace.sources();
     let found: Vec<String> = (workspace.crates().iter())
         .flat_map(|krate| named_by_re_export(&format!("{}/src", krate.path), sources))
         .collect();
     assert_eq!(found, Vec::<String>::new());
+    Examined(workspace.crates().len())
 }
 
 #[test]

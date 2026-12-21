@@ -8,6 +8,7 @@ use syn::{
 };
 
 use crate::allowlist::Allowlist;
+use crate::examined::Examined;
 use crate::parsed_code::ParsedCode;
 use crate::source_file::SourceFile;
 use crate::workspace::Workspace;
@@ -195,7 +196,7 @@ fn derives(attributes: &[Attribute], name: &str) -> bool {
     })
 }
 
-pub(crate) fn a_declared_name_keeps_its_suffix(workspace: &Workspace) {
+pub(crate) fn a_declared_name_keeps_its_suffix(workspace: &Workspace) -> Examined {
     let exceptions = Allowlist::new(&SUFFIX_EXCEPTIONS);
     let mut found = Vec::new();
     let mut books = Vec::new();
@@ -225,6 +226,7 @@ pub(crate) fn a_declared_name_keeps_its_suffix(workspace: &Workspace) {
     // The walk reads the workspace, so a moved tree fails here, not silently.
     assert!(files > 1000, "{files}");
     assert!(book_impls.len() > 20, "{book_impls:?}");
+    Examined(files)
 }
 
 #[test]
@@ -342,7 +344,9 @@ pub(crate) fn open_data(file: &SourceFile, text: &ParsedCode<'_>) -> Vec<String>
     open.0
 }
 
-pub(crate) fn a_package_data_struct_refuses_a_field_it_does_not_hold(workspace: &Workspace) {
+pub(crate) fn a_package_data_struct_refuses_a_field_it_does_not_hold(
+    workspace: &Workspace,
+) -> Examined {
     let found: Vec<String> = workspace
         .sources()
         .iter()
@@ -351,6 +355,7 @@ pub(crate) fn a_package_data_struct_refuses_a_field_it_does_not_hold(workspace: 
         })
         .collect();
     assert_eq!(found, Vec::<String>::new());
+    Examined(workspace.sources().len())
 }
 
 #[test]

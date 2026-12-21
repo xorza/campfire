@@ -1,3 +1,4 @@
+use crate::examined::Examined;
 use crate::workspace::{Crate, Workspace};
 
 /// The crates that may depend on `bevy_replicon`, each with what it takes of it: the stack built
@@ -58,7 +59,7 @@ fn replicon_strangers(crates: &[Crate]) -> Vec<String> {
         .collect()
 }
 
-pub(crate) fn only_the_listed_crates_import_replicon(workspace: &Workspace) {
+pub(crate) fn only_the_listed_crates_import_replicon(workspace: &Workspace) -> Examined {
     assert_eq!(replicon_strangers(workspace.crates()), Vec::<String>::new());
     for (name, _) in REPLICON_IMPORTERS {
         let named = workspace.crates().iter().find(|krate| krate.name == name);
@@ -67,6 +68,7 @@ pub(crate) fn only_the_listed_crates_import_replicon(workspace: &Workspace) {
             "{name}, a listed importer of Replicon, depends on it"
         );
     }
+    Examined(workspace.crates().len())
 }
 
 #[test]

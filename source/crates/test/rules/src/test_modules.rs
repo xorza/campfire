@@ -3,6 +3,7 @@ use syn::ItemMod;
 use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
 
+use crate::examined::Examined;
 use crate::parsed_code::ParsedCode;
 use crate::source_file::Gate;
 use crate::workspace::Workspace;
@@ -69,7 +70,7 @@ pub(crate) fn fat_test_modules(text: &ParsedCode<'_>) -> Vec<FatModule> {
 
 pub(crate) fn an_inline_test_module_holds_at_most_150_lines_and_40_percent_of_its_file(
     workspace: &Workspace,
-) {
+) -> Examined {
     let fat: Vec<String> = workspace
         .sources()
         .iter()
@@ -80,6 +81,7 @@ pub(crate) fn an_inline_test_module_holds_at_most_150_lines_and_40_percent_of_it
         })
         .collect();
     assert_eq!(fat, Vec::<String>::new());
+    Examined(workspace.sources().len())
 }
 
 /// The lines of each module of `text` named `internals` that `#[cfg(test)]` gates: `internals`
@@ -107,7 +109,7 @@ pub(crate) fn test_gated_internals(text: &ParsedCode<'_>) -> Vec<usize> {
     found.0
 }
 
-pub(crate) fn no_test_gate_holds_a_module_named_internals(workspace: &Workspace) {
+pub(crate) fn no_test_gate_holds_a_module_named_internals(workspace: &Workspace) -> Examined {
     let found: Vec<String> = workspace
         .sources()
         .iter()
@@ -117,6 +119,7 @@ pub(crate) fn no_test_gate_holds_a_module_named_internals(workspace: &Workspace)
         })
         .collect();
     assert_eq!(found, Vec::<String>::new());
+    Examined(workspace.sources().len())
 }
 
 #[test]

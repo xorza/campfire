@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::allowlist::Allowlist;
 use crate::dev_dependencies::is_test_support;
+use crate::examined::Examined;
 use crate::named_crates::NamedCrates;
 use crate::source_file::SourceFile;
 use crate::workspace::{Crate, DevEdges, Workspace, holder, test_build};
@@ -159,11 +160,12 @@ fn misplaced_tests(
     found
 }
 
-pub(crate) fn a_test_lives_in_the_lowest_crate_that_can_hold_it(workspace: &Workspace) {
+pub(crate) fn a_test_lives_in_the_lowest_crate_that_can_hold_it(workspace: &Workspace) -> Examined {
     let kept = Allowlist::new(&KEPT_BY_DECISION);
     let misplaced = misplaced_tests(workspace.crates(), workspace.sources(), &kept);
     assert_eq!(misplaced, Vec::<String>::new());
     assert_eq!(kept.unused(), Vec::<&&str>::new());
+    Examined(workspace.sources().len())
 }
 
 /// The test files a decision keeps above their lowest home, each with its decision.

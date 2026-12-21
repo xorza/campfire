@@ -1,4 +1,5 @@
 use crate::bans::TICK_CRATES;
+use crate::examined::Examined;
 use crate::workspace::Workspace;
 use crate::wrapped_name::WrappedName;
 
@@ -35,14 +36,17 @@ fn kept_locals(path: &str, named: &[WrappedName]) -> Vec<String> {
         .collect()
 }
 
-pub(crate) fn a_tick_systems_local_is_scratch(workspace: &Workspace) {
+pub(crate) fn a_tick_systems_local_is_scratch(workspace: &Workspace) -> Examined {
     let mut found = Vec::new();
+    let mut examined = 0;
     for file in workspace.sources() {
         if TICK_CRATES.iter().any(|dir| file.path.starts_with(dir)) {
+            examined += 1;
             found.extend(kept_locals(&file.path, &file.findings().local_names));
         }
     }
     assert_eq!(found, Vec::<String>::new());
+    Examined(examined)
 }
 
 #[test]
