@@ -51,7 +51,6 @@ Each root cause shows across several parts, and the target removes each one stru
 
    **Target:** disk and terminal output go through `store`'s worker streams, and each worker's close waits `EXIT_WAIT` at most (02-engine-core.md, An exit waits two seconds for a disk). Time comes from the stack's `Clock`.
 5. **Whole recomputation where the change is a delta.** Examples:
-   - `Seeing::share` ORs each player's whole bitmap each Vision stage (07).
    - `IncomeClock::pay` checks every income unit each tick (04).
    - The minimap recomposes and uploads 256 KiB on every camera move (14).
    - `ComponentRegistry::contains` runs every frame (10), and so do nine `resource_exists::<MatchRate>` checks (14).
@@ -162,7 +161,7 @@ Each part's own decisions, with their sources, are in its section of Part 3. The
 
 The batches are those of Part 3, named `P<part>-B<n>`, in the order below. A batch keeps its part's files and items. Each batch ends as AGENTS.md's Workflow says: `cargo xtask check`, the tests of its packages, then `cargo xtask gate` before its commit. Waves go most impactful first. Within a wave, batches are independent unless an arrow says otherwise.
 
-5. **Deltas instead of rebuilds:** P07-B3, P07-B4, P04-B4, P10-B2, P14-B6, P14-B7, P09-B1, P08-B4, P08-B5, P08-B6.
+5. **Deltas instead of rebuilds:** P04-B4, P10-B2, P14-B6, P14-B7, P09-B1, P08-B4, P08-B5, P08-B6.
 6. **Types and one route:** P11-B2, P03-B3, P03-B4, P02-B3, P02-B4, P02-B5, P04-B3, P08-B7, P09-B2 → P09-B3, P09-B4, P12-B2, P12-B3, P12-B4, P12-B5, P13-B3, P13-B4, P13-B5, P13-B6, P14-B3, P14-B5, P06-B3, P14-B9.
 7. **Granularity and layout:** P06-B4, P14-B4, P12-B6 → P12-B7, P12-B8, P12-B9, P12-B10, P13-B7, P13-B8, P13-B9, P13-B10, P15-B4 → P15-B5, P02-B6, P07-B6, P05-B4.
 8. **Small items:** P01-B1, P01-B2, P01-B3, P02-B7, P02-B8, P03-B5, P04-B5, P04-B6, P04-B7, P06-B5, P07-B5, P09-B5, P09-B6, P09-B7, P10-B4, P11-B4, P14-B8, P15-B6, P12-B11.
@@ -191,6 +190,7 @@ The user took these, each folded into its part with its options refused; the fir
 
 ## Changed
 
+- **P07-B4, one fog key per look kind.** The guard pins the sizes of the three keys, 48, 56 and 56 bytes against 80, as `Taken` is the run cache's own; and the spied seer's test takes the 64th team where it took the 101st, past the most teams the book lets a grid hold, which a set of 64 groups no longer serves.
 - **P05-B3, the order scans.** The beacons' count is a `Local<Vec<usize>>` by player slot, filled at the tick's first beacon order, with no type of its own; and the path lengths are found once a waypoint order, in one pass over the checked orders against the group's movers sorted by entity, rather than kept as each order is checked, as eight sites of two crates push checked orders.
 - **P05-B2, `collisions.rs`, the leave loop.** It visits the leavers the read collected, by their places among the colliders, as the collide query already holds `&mut Leaving`, for which a `Has<Leaving>` says nothing. The rest of the batch is declined.
 - **P02-B2, the incremental ground.** `Ground::lower` takes each sample to the lower of its height and its own, so `follow_to` passes the whole list on the monotone path and `LoweredSamples::lower` hands back nothing, and `flatten` reaches the ground through `follow_to`, its one writer; `Ground::lowered` is gone, as the rebuild copies the map's space and lowers it; a coarse cell is found again only where the sample held its highest. The test is a sweep of five spans against `Ground::new`, beside the extended `match_ground.rs` test.
@@ -235,6 +235,7 @@ The user took these, each folded into its part with its options refused; the fir
 
 ## Declined
 
+- **P07-B3, vision's share follows what flipped.** The share's whole compare, OR and copy is a pass at memory speed over 3 × cells/64 words a player: about 280 word operations on a Zero Hour map, and 65,536 × 3 on the largest grid the book allows, about 1.5 MiB of traffic, an estimate of a hundred microseconds a player, on a grid that holds two teams at most; a record of the flipped words beside the counts would be a second record of change that a restore, a fog's rebuild, a new player and a team's change must each reset, on the cells each client receives, where an error shows nowhere.
 - **P05-B2, `TickBodies`, one read of the Move stage's bodies.** Its three reads take different units by a motion that changes within the stage: `plan_routes` and `steer` give and clear routes, and `steer` arrives walkers, so one snapshot at the stage's head would brake walkers on the motion of before; what the reads share, a body's place and layers, costs one end-layer lookup a unit, none on a map of no decks.
 - **P05-B2, the allocation audit of a party, a step aside and a static's removal (T1).** A crowd's walk on a pathing grid allocates in its 880th tick and its 3,350th, as the planner's open buckets and the walkers' routes each grow past a size they had not reached, which a budget of flat costs cannot name; both are in the issue log, and the audit waits for them.
 - **P02-B2b, `LoweredSamples` sent as its changes.** Replicon's `replicate_diff::<C>` takes `C: Diffable`, a trait of Replicon's that the orphan rule lets only `units` or Replicon implement for the part, and `units` may not import Replicon (`replicon_importers`); Replicon's `DiffHistory::record` is private, so the session cannot hand it diffs recorded before. The whole resend is in the issue log, under Research.
@@ -1700,46 +1701,18 @@ Scope: `source/crates/capabilities/{production,airfields,progression,interaction
 The part is in good health. The vision fog is already the established incremental design: per-cell look counts, as Zero Hour's `PartitionCell` and Spring's LOS maps keep them, but cheaper per moving unit than either, since only the cells a row gains or loses are counted. Queues are bounded (train queue by its type's `u8` capacity, reveals by `Reveals::MOST`, riders by capacity). Placement tests bounds, walls, sight, static bodies and seen walkers, and its rules are right. No capability names a game or one game's constant. No module cycle exists in any of the five crates: I built the graphs from `crate::` paths (115/29/27/29/40 modules, no strongly connected component). The defects trace to these root causes:
 
 1. **Airfields wrote production's places directly** (fixed by P07-B1, and the airfields design holds it: 04-capabilities/airfields.md, Airfields asks the owners of what it changes). `HeldPlaces::release` is `pub`, so airfields bypasses `ProducerPlaces::release`, the one route that also lets a door close. This gives two confirmed bugs (a door held open forever, a place leaked), and it breaks the design's own rule (04-capabilities/airfields.md, Airfields asks the owners of what it changes).
-2. **Some whole-map work runs each tick where a change set would serve.** Each player's cell bitmap is compared and ORed whole every Vision stage. One fog key type is used for four kinds of look and carries every kind's fields.
+2. **A clone made to escape a borrow.** `LevelUps::start` clones a unit type's tracks for each spawn to release its borrow of the world.
 3. **The fog test's oracle checks every cell, one at a time.** The test checks 30 k cells per tick through `Fog::sees` on a grid larger than its seers reach, so it runs 1.14 s.
 4. **Some lists are kept by hand where a type could hold them.** `AirfieldsSystems::ALL` is written by hand, and `VisionEffect::own_sight`/`own_watch` are twins.
 5. **The production crate has a flat 115-module root and a public surface wider than its users.**
 
 #### 2. Findings
 
-##### Root cause 2: whole-map work each tick, and a key wider than each look needs
+##### Root cause 2: a clone made to escape a borrow
 
-- `crates/capabilities/vision/src/seeing.rs:217-232` with `cell_bits.rs:112-130` and `fog/mod.rs:167-175` — Resources (compute, worst case per frame) — `Seeing::share`, for every player every Vision stage:
-  - `CellBits::set` compares the whole bitmap, and copies it whole on any change.
-  - `CellBits::add` ORs the whole explored bitmap.
-  - `seen_words` rebuilds a joined buffer whole when the team has cells shown to it alone.
-
-  The cost is 3 × cells/64 word operations per player per tick, whatever changed. At the largest grid the book allows (2²² cells, `VisionGrid::MAX_CELL_TEAMS` with 2 teams) that is 65,536 words × 3 × each player, about 1.5 MiB of memory traffic per player per tick. A Zero Hour map of ~6 k cells costs ~280 word operations and is negligible. Only the cells whose count crosses 0 can change (`CountedMaps::count`, `sight_maps/counted_maps.rs:239-260`). OpenRA tracks exactly that (`Shroud.cs`, `touched` and `anyCellTouched`). The defect is the worst case on a large grid; a typical map pays nothing.
-- `crates/capabilities/vision/src/fog/mod.rs:89-97` with `run_cache/mod.rs:323` — Resources (RAM) — Every `RunCache` slot stores a full `LookKey`:
-  - `spies: Bits256` (32 B) in all four caches, though only the spied cache reads it.
-  - `of: Option<Tag>` in all four, though only the detection cache reads it.
-
-  Groups number at most `VisionGrid::MAX_TEAMS` = 64 (`vision_grid/mod.rs:25`), so a `u64` set holds them all. A slot is ~104 B, indexed by entity index across 4 caches. At a peak of 20 k entities that is ~8.3 MB, of which ~3.2 MB is spy bits that 3 of the 4 caches never read. `VisionGroups::of_teams` (`vision_groups/mod.rs:45`) returns the same oversized `Bits256`.
 - `crates/capabilities/progression/src/level_ups.rs:198` — Resources — `LevelUps::start` clones `TypeTracks` (two `Box<[_]>`, so 2 heap allocations) for each spawned unit with tracks, only to release the borrow of `World`. Lines 74, 118, 157 and 202 clone `TrackBook` and `ById<UnitType, TypeTracks>` for the same reason (an `Arc` increment each). The canonical form is `BookWorld::with_book`, the workspace's `resource_scope` for a book, or reading the thresholds before the mutable borrow. 2 allocations per spawn of a unit with start levels or an inherited level.
 
 #### 5. Plan
-
-##### Batch 3 — vision's share follows what flipped
-Files: `vision/src/sight_maps/{counted_maps.rs,mod.rs}`, `vision/src/fog/mod.rs`, `vision/src/cell_bits.rs`, `vision/src/seeing.rs`, `vision/src/bench.rs` (a case of a still match on a large grid).
-- [ ] `counted_maps.rs:193-261` — nothing records which words flipped → `flipped: Vec<Range<u32>>`, widened in `count`, read by `take_flipped`. `reset` and `push` size it.
-- [ ] `fog/mod.rs:167-175` — `seen_words` joins whole maps → returns the words plus the span that changed. The alone join covers that span only.
-- [ ] `cell_bits.rs:112-130` — `set` and `add` act on the whole map → `set_range` and `add_range` act on a span. A `Fog::rebuild` (relations changed) marks every word flipped.
-- [ ] `seeing.rs:217-232` — `share` compares every word → compares and ORs the span only.
-- [ ] Tests, in `sight_maps/tests.rs` and `cell_bits.rs` tests:
-  - `count` widens exactly the flipped words, by hand-computed `lo..hi` for runs across word 0/1.
-  - A still stage gives an empty span.
-  - `set_range` reports a change exactly when a word in range differs.
-
-##### Batch 4 — one fog key per look kind
-Files: `vision/src/fog/mod.rs`, `vision/src/vision_groups/mod.rs`, `vision/src/sight_maps/mod.rs`.
-- [ ] `fog/mod.rs:89-97` — `LookKey` carries every kind's fields → `SightKey`, `DetectKey` and `SpiedKey`. `Looks::look` becomes generic over the key, with a non-generic inner function per the rules.
-- [ ] `vision_groups/mod.rs:45` — `of_teams -> Bits256` → `-> GroupSet(u64)`, with a const assert on `MAX_TEAMS`.
-- [ ] Tests: the existing fog tests cover it. Add `size_of::<Taken<SightKey>>()` against the old size, as a guard that the key stays narrow.
 
 ##### Batch 5 — small idioms
 Files: `airfields/src/lib.rs`, `vision/src/vision_effect.rs`, `progression/src/level_ups.rs`, `vision/src/stealths.rs`, `interaction/src/containers.rs`, `navigation/src/lib.rs` (its hand-written `NavigationSystems::ALL`, derived the same way).

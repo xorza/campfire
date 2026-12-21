@@ -42,4 +42,12 @@ fn friends_that_share_vision_form_one_group_and_vision_off_splits_them() {
         let own = groups.members(groups.of(team(at)));
         assert_eq!(relations.vision_group(team(at)), own, "{at}");
     }
+    // Teams 2, 3 and 5 are of the groups 1 and 2, the lowest first; but 1, of 2 alone; the
+    // first and the last of 64, of both.
+    let spies = groups.of_teams(TeamSet::of(team(5)).with(team(3)).with(team(2)));
+    assert_eq!(spies.iter().collect::<Vec<_>>(), [1, 2]);
+    assert_eq!(spies.without(1).iter().collect::<Vec<_>>(), [2]);
+    assert_eq!(GroupSet::NONE.iter().count(), 0);
+    let ends = GroupSet::NONE.with(63).with(0);
+    assert_eq!(ends.iter().collect::<Vec<_>>(), [0, 63]);
 }

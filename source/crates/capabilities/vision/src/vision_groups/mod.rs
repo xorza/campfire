@@ -1,4 +1,8 @@
-use campfire_values::{Bits256, NameId, Relations, Team, TeamSet};
+use std::iter;
+
+use campfire_values::{NameId, Relations, Team, TeamSet};
+
+use crate::vision_grid::VisionGrid;
 
 /// The match's vision groups: the teams that share vision, each group seeing as one. Derived
 /// from the relations, never state: built again whenever they change.
@@ -41,14 +45,48 @@ impl VisionGroups {
         usize::from(self.group_of[team.index()])
     }
 
-    /// The groups of `teams`' teams, a bit each, as groups number at most as many as teams do.
-    pub(crate) fn of_teams(&self, teams: TeamSet) -> Bits256 {
-        (teams.iter()).fold(Bits256::NONE, |groups, team| groups.with(self.of(team)))
+    /// The groups of `teams`' teams.
+    pub(crate) fn of_teams(&self, teams: TeamSet) -> GroupSet {
+        (teams.iter()).fold(GroupSet::NONE, |groups, team| groups.with(self.of(team)))
     }
 
     /// The teams of group `group`.
     pub(crate) fn members(&self, group: usize) -> TeamSet {
         self.members[group]
+    }
+}
+
+/// Vision groups, a bit each: groups number at most as many as a vision grid's teams do, 64.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct GroupSet(u64);
+
+const _: () = assert!(VisionGrid::MAX_TEAMS <= 64, "a group set holds every group");
+
+impl GroupSet {
+    pub(crate) const NONE: Self = Self(0);
+
+    /// It and `group`.
+    pub(crate) const fn with(self, group: usize) -> Self {
+        debug_assert!(group < 64, "a group of a vision grid's teams");
+        Self(self.0 | (1 << group))
+    }
+
+    /// It but `group`.
+    pub(crate) const fn without(self, group: usize) -> Self {
+        debug_assert!(group < 64, "a group of a vision grid's teams");
+        Self(self.0 & !(1 << group))
+    }
+
+    /// Its groups, the lowest first.
+    pub(crate) fn iter(self) -> impl Iterator<Item = usize> {
+        let mut bits = self.0;
+        iter::from_fn(move || {
+            let group = bits.trailing_zeros();
+            (bits != 0).then(|| {
+                bits &= bits - 1;
+                usize::try_from(group).expect("a u32 fits usize")
+            })
+        })
     }
 }
 

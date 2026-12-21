@@ -8,13 +8,13 @@ use campfire_common::Tick;
 use campfire_declarations::Cache;
 use campfire_geometry::{BodyBox, Bounds, CellSpan, RunChange};
 use campfire_math::{Num, Vec3};
-use campfire_values::{Bits256, Relations, Tag, TagSet, Team, TeamSet};
+use campfire_values::{Relations, Tag, TagSet, Team, TeamSet};
 
 use crate::reveals::Reveals;
 use crate::run_cache::RunCache;
 use crate::sight_maps::{Looker, SightMap, SightMaps};
 use crate::vision_grid::VisionGrid;
-use crate::vision_groups::VisionGroups;
+use crate::vision_groups::{GroupSet, VisionGroups};
 
 /// The grid fog, kept between ticks: the vision groups, the maps of the cells each sees, each
 /// seer's look as the last stage counted it, and the cells each box covers. `vision::see` drives
@@ -30,15 +30,15 @@ pub struct Fog {
     area: CellSpan,
     maps: SightMaps,
     /// Each seer's look and its runs, by its slot, as the last stage counted them.
-    looks: RunCache<LookKey>,
+    looks: RunCache<SightKey>,
     /// Each detecting seer's detection and its runs, by its slot, as the last stage counted them.
-    detections: RunCache<LookKey>,
+    detections: RunCache<DetectKey>,
     /// Each shown seer's look for the other groups and its runs, by its slot, as the last stage
     /// counted them.
-    shows: RunCache<LookKey>,
+    shows: RunCache<SightKey>,
     /// Each spied seer's look for the groups that spy on it and its runs, by its slot, as the last
     /// stage counted them.
-    spied: RunCache<LookKey>,
+    spied: RunCache<SpiedKey>,
     /// The runs each counted reveal counted, reveal after reveal, kept until it ends.
     revealed: Vec<Revealed>,
     /// Where each counted reveal's runs end among `revealed`, in the reveals' order: the first
@@ -83,17 +83,90 @@ enum Look {
     Spied,
 }
 
-/// What a seer's sight or detection counts: from where, how far, for which group, the brush it
-/// stands in, the tag of the hidden a detection detects alone, and the groups a spied look counts
-/// for, a bit each, none for every other look.
+/// What a seer's sight or its look for the other groups counts: from where, how far, for which
+/// group, and the brush it stands in; each cache's key holds only what its look reads, as a
+/// cache keeps a key for each unit's slot.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct LookKey {
+struct SightKey {
     position: Vec3,
     range: Num,
     group: usize,
     brush: Option<NonZeroU32>,
+}
+
+/// What a seer's detection counts: its look, and the tag of the hidden it detects alone, none
+/// for every one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct DetectKey {
+    sight: SightKey,
     of: Option<Tag>,
-    spies: Bits256,
+}
+
+/// What a spied seer's look counts: its sight, and the groups that spy on it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct SpiedKey {
+    sight: SightKey,
+    spies: GroupSet,
+}
+
+/// A key of a look's cache.
+trait LookKey: Copy + Eq {
+    /// Its look's place and reach, and its group and brush.
+    fn sight(&self) -> SightKey;
+
+    /// Whom its look counts for.
+    fn lookers(&self) -> Lookers;
+}
+
+/// Whom a look counts for, as its key says: its group, the brush it stands in, the tag of the
+/// hidden a detection detects alone, and the groups that spy on it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Lookers {
+    group: usize,
+    brush: Option<NonZeroU32>,
+    of: Option<Tag>,
+    spies: GroupSet,
+}
+
+impl LookKey for SightKey {
+    fn sight(&self) -> SightKey {
+        *self
+    }
+
+    fn lookers(&self) -> Lookers {
+        Lookers {
+            group: self.group,
+            brush: self.brush,
+            of: None,
+            spies: GroupSet::NONE,
+        }
+    }
+}
+
+impl LookKey for DetectKey {
+    fn sight(&self) -> SightKey {
+        self.sight
+    }
+
+    fn lookers(&self) -> Lookers {
+        Lookers {
+            of: self.of,
+            ..self.sight.lookers()
+        }
+    }
+}
+
+impl LookKey for SpiedKey {
+    fn sight(&self) -> SightKey {
+        self.sight
+    }
+
+    fn lookers(&self) -> Lookers {
+        Lookers {
+            spies: self.spies,
+            ..self.sight.lookers()
+        }
+    }
 }
 
 /// A box's key among the covers: where it stands, and its shape.
@@ -223,13 +296,11 @@ impl Fog {
             .grid
             .cell_of(seer.position)
             .expect("every unit stands within the bounds, which the grid covers");
-        let key = LookKey {
+        let key = SightKey {
             position: grid.look_from(seer.position),
             range: seer.range,
             group: self.groups.of(seer.team),
             brush: grid.brush.brush_of(stands),
-            of: None,
-            spies: Bits256::NONE,
         };
         let mut looks = Looks {
             grid,
@@ -240,23 +311,25 @@ impl Fog {
         looks.look(&mut self.looks, seer.slot, key, Look::Sight);
         if let Some(range) = seer.shown {
             let groups = self.groups.count();
-            let key = LookKey { range, ..key };
+            let key = SightKey { range, ..key };
             looks.look(&mut self.shows, seer.slot, key, Look::Shown { groups });
         }
         // A spy sees what its spied unit sees, as the unit's own group does, and detects nothing
         // by it (04-capabilities/vision.md, A type may spy).
         let spies = self.groups.of_teams(seer.spied).without(key.group);
-        if spies != Bits256::NONE {
-            let key = LookKey { spies, ..key };
+        if spies != GroupSet::NONE {
+            let key = SpiedKey { sight: key, spies };
             looks.look(&mut self.spied, seer.slot, key, Look::Spied);
         }
         if let Some(SeerDetection { range, of }) = seer.detect {
             // A detection reveals by its range alone, however the grid's sight looks.
-            let key = LookKey {
-                position: seer.position,
-                range,
+            let key = DetectKey {
+                sight: SightKey {
+                    position: seer.position,
+                    range,
+                    ..key
+                },
                 of,
-                ..key
             };
             looks.look(&mut self.detections, seer.slot, key, Look::Detection);
         }
@@ -267,18 +340,24 @@ impl Fog {
     fn end_stage(&mut self, grid: &VisionGrid) {
         let groups = self.groups.count();
         let maps = &mut self.maps;
-        for (cache, look) in [
-            (&mut self.looks, Look::Sight),
-            (&mut self.detections, Look::Detection),
-            (&mut self.shows, Look::Shown { groups }),
-            (&mut self.spied, Look::Spied),
-        ] {
-            cache.end_tick(|key, runs| {
-                key.lookers(grid, look, |looker| {
-                    maps.look_runs(looker, runs, RunChange::Lost);
-                });
+        Self::end_cache(&mut self.looks, grid, Look::Sight, maps);
+        Self::end_cache(&mut self.detections, grid, Look::Detection, maps);
+        Self::end_cache(&mut self.shows, grid, Look::Shown { groups }, maps);
+        Self::end_cache(&mut self.spied, grid, Look::Spied, maps);
+    }
+
+    /// Takes back the runs of each look of `cache`, as `look`, that the stage did not see.
+    fn end_cache<K: LookKey>(
+        cache: &mut RunCache<K>,
+        grid: &VisionGrid,
+        look: Look,
+        maps: &mut SightMaps,
+    ) {
+        cache.end_tick(|key, runs| {
+            key.lookers().each(grid, look, |looker| {
+                maps.look_runs(looker, runs, RunChange::Lost);
             });
-        }
+        });
     }
 
     /// Takes back the runs of each counted reveal of `reveals` that ended by `now`, which then
@@ -426,56 +505,69 @@ struct Looks<'a> {
 impl Looks<'_> {
     /// Counts the look of `slot`, `key`, as `look`, against the one `cache` held for it: a sight
     /// and a shown unit's look as the grid looks, a detection by its range.
-    fn look(&mut self, cache: &mut RunCache<LookKey>, slot: usize, key: LookKey, look: Look) {
-        let Self {
-            grid,
-            area,
-            maps,
-            widths,
-        } = self;
-        let grid = *grid;
+    fn look<K: LookKey>(&mut self, cache: &mut RunCache<K>, slot: usize, key: K, look: Look) {
+        let grid = self.grid;
+        let area = self.area;
+        let widths = &mut *self.widths;
+        let SightKey {
+            position, range, ..
+        } = key.sight();
         let runs = cache.runs(slot, key, |take| {
             let run = |cells| area.clip(cells).into_iter().for_each(&mut *take);
             match look {
                 Look::Sight | Look::Shown { .. } | Look::Spied => {
-                    grid.sight_runs(key.position, key.range, widths, run);
+                    grid.sight_runs(position, range, widths, run);
                 }
-                Look::Detection => grid.grid.spans_within(key.position, key.range, run),
+                Look::Detection => grid.grid.spans_within(position, range, run),
             }
         });
-        match runs.key_before {
-            Some(before) if before == key => {}
-            Some(before)
-                if (before.group, before.brush, before.of, before.spies)
-                    == (key.group, key.brush, key.of, key.spies) =>
-            {
+        let before = match runs.key_before {
+            Some(before) if before == key => return,
+            before => before.map(|before| before.lookers()),
+        };
+        self.count(look, before, key.lookers(), [runs.before, runs.now]);
+    }
+
+    /// Counts a look as `look` whose lookers were `before`, none for a look the slot did not hold,
+    /// and are `now`, from its runs before to its runs now: the runs that changed alone where its
+    /// lookers stay.
+    fn count(
+        &mut self,
+        look: Look,
+        before: Option<Lookers>,
+        now: Lookers,
+        [runs_before, runs_now]: [&[Range<usize>]; 2],
+    ) {
+        let (grid, maps) = (self.grid, &mut *self.maps);
+        match before {
+            Some(before) if before == now => {
                 grid.grid
-                    .changed_runs(runs.before, runs.now, |cells, change| {
-                        key.lookers(grid, look, |looker| {
+                    .changed_runs(runs_before, runs_now, |cells, change| {
+                        now.each(grid, look, |looker| {
                             maps.look(looker, cells.clone(), change);
                         });
                     });
             }
             Some(before) => {
-                before.lookers(grid, look, |looker| {
-                    maps.look_runs(looker, runs.before, RunChange::Lost);
+                before.each(grid, look, |looker| {
+                    maps.look_runs(looker, runs_before, RunChange::Lost);
                 });
-                key.lookers(grid, look, |looker| {
-                    maps.look_runs(looker, runs.now, RunChange::Gained);
+                now.each(grid, look, |looker| {
+                    maps.look_runs(looker, runs_now, RunChange::Gained);
                 });
             }
-            None => key.lookers(grid, look, |looker| {
-                maps.look_runs(looker, runs.now, RunChange::Gained);
+            None => now.each(grid, look, |looker| {
+                maps.look_runs(looker, runs_now, RunChange::Gained);
             }),
         }
     }
 }
 
-impl LookKey {
+impl Lookers {
     /// Calls `count` with each looker it counts for as `look`, on `grid`: its group's sight or
     /// detection, the sight of each other group, or of each group that spies on it, but on the
     /// cells its brush hides.
-    fn lookers<'a>(self, grid: &'a VisionGrid, look: Look, mut count: impl FnMut(Looker<'a>)) {
+    fn each<'a>(self, grid: &'a VisionGrid, look: Look, mut count: impl FnMut(Looker<'a>)) {
         let hidden = grid.brush.hidden_in(self.brush);
         let of = |group, map| Looker { group, map, hidden };
         match look {

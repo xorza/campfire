@@ -282,6 +282,19 @@ fn counts_as_built_afresh(vision: &VisionGrid, area: Bounds) {
 }
 
 #[test]
+fn each_caches_key_holds_only_what_its_look_reads() {
+    // A sight's key: a place of 3 × 8 bytes, a range of 8, a group of 8 and a brush of 4, padded
+    // to 8: 48. A detection's adds an optional tag of 4, padded: 56; a spied look's, 64 groups in
+    // 8: 56; where one key of every field held 80, its 256 groups in 32.
+    let sizes = [
+        size_of::<SightKey>(),
+        size_of::<DetectKey>(),
+        size_of::<SpiedKey>(),
+    ];
+    assert_eq!(sizes, [48, 56, 56]);
+}
+
+#[test]
 fn a_cell_stays_seen_while_a_sight_of_its_group_counts_on_it() {
     // Two seers of team 0 at (20.5, 20.5) and (22.5, 20.5) with 1 m of sight: cell (21, 20)'s
     // center lies 1 m from the first and 1 m from the second, so both count on it; (20, 20) is
@@ -344,11 +357,11 @@ fn a_shown_seer_reveals_the_cells_of_its_shown_range_to_every_other_group() {
 #[test]
 fn a_spied_seer_reveals_its_sight_to_the_groups_of_its_spies_alone() {
     // A seer of team 0 at (20.5, 20.5) with 1 m of sight, spied on by team 1: (21, 20) is seen by
-    // teams 0 and 1, not by teams 2 and 100, and (22, 20) by none; spied on by its own team and
-    // teams 2 and 100, whose group lies past the 64th, those two see it, team 1 no longer; once
-    // spied on by none, its own team alone.
+    // teams 0 and 1, not by teams 2 and 63, and (22, 20) by none; spied on by its own team and
+    // teams 2 and 63, whose group is the last of the most a grid holds, those two see it, team 1
+    // no longer; once spied on by none, its own team alone.
     let vision = VisionGrid {
-        teams: 101,
+        teams: VisionGrid::MAX_TEAMS,
         ..vision()
     };
     let mut fog = Fog::default();
@@ -365,11 +378,11 @@ fn a_spied_seer_reveals_its_sight_to_the_groups_of_its_spies_alone() {
     };
     let teams = |teams: &[u8]| (teams.iter()).fold(TeamSet::NONE, |set, &t| set.with(Team::new(t)));
     let seen =
-        |fog: &Fog, x| [0, 1, 2, 100].map(|team| fog.sees_point(&vision, at(x), Team::new(team)));
+        |fog: &Fog, x| [0, 1, 2, 63].map(|team| fog.sees_point(&vision, at(x), Team::new(team)));
     fog.see(&vision, [seer(teams(&[1]))]);
     assert_eq!(seen(&fog, 21), [true, true, false, false]);
     assert_eq!(seen(&fog, 22), [false, false, false, false]);
-    fog.see(&vision, [seer(teams(&[0, 2, 100]))]);
+    fog.see(&vision, [seer(teams(&[0, 2, 63]))]);
     assert_eq!(seen(&fog, 21), [true, false, true, true]);
     fog.see(&vision, [seer(TeamSet::NONE)]);
     assert_eq!(seen(&fog, 21), [true, false, false, false]);
