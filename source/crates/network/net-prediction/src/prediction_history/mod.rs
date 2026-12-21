@@ -11,7 +11,6 @@ use bevy_ecs::entity_disabling::Disabled;
 use bevy_ecs::prelude::*;
 use bevy_ecs::resource::IsResource;
 use bevy_ecs::world::DeferredWorld;
-use bevy_reflect::Reflect;
 use bevy_replicon::client::confirm_history::ConfirmHistory;
 use bevy_replicon::shared::replication::diff::Diffable;
 use bevy_replicon::shared::replication::storage::ReplicationStorage;
@@ -49,7 +48,7 @@ use crate::unseeded_histories::UnseededHistories;
 ///
 /// The values stay ordered from oldest (front) to most recent (back), and only the ticks where the
 /// value changed hold an entry: a lookup takes the newest entry at or before the tick.
-#[derive(Component, Debug, Reflect)]
+#[derive(Component, Debug)]
 pub struct PredictionHistory<C> {
     buffer: TickBuffer<HistoryState<C>>,
 }

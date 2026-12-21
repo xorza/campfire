@@ -1,10 +1,9 @@
-use bevy_reflect::Reflect;
 use campfire_net_core::TimeSource;
 
 /// Where a `Clock` reads the time (11-net-stack/time.md, An external driver drives Bevy's time, and
 /// the `Frame` source follows it) (11-net-stack/time.md, The default source follows how the app's
 /// time runs).
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Reflect)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum ClockSource {
     /// [`Os`](Self::Os) while the app's `TimeUpdateStrategy` is `Automatic`, and
     /// [`Frame`](Self::Frame) once a harness drives it: an app whose time is driven never reads

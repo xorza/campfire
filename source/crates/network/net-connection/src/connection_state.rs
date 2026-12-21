@@ -1,7 +1,6 @@
 use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
-use bevy_reflect::Reflect;
 use campfire_net_link::exclusive;
 use campfire_net_payload::AppCode;
 use campfire_net_payload::UnlinkReason;
@@ -10,7 +9,7 @@ use crate::networking_state::NetworkingState;
 use crate::remote_id::RemoteId;
 
 /// A connection that is up, which `peer_map` names by its [`RemoteId`] while it lasts.
-#[derive(Component, Debug, Reflect)]
+#[derive(Component, Debug)]
 #[component(
     on_add = Connected::on_add,
     on_insert = exclusive::<(Connecting, Disconnecting, Disconnected)>,
@@ -42,12 +41,12 @@ impl Connected {
 }
 
 /// A connection whose link is being established.
-#[derive(Component, Default, Debug, Reflect)]
+#[derive(Component, Default, Debug)]
 #[component(on_insert = exclusive::<(Connected, Disconnecting, Disconnected)>)]
 pub struct Connecting;
 
 /// A connection that is down, or was never up.
-#[derive(Component, Default, Debug, Reflect)]
+#[derive(Component, Default, Debug)]
 #[component(
     on_add = Disconnected::on_add,
     on_insert = exclusive::<(Connecting, Disconnecting, Connected)>
@@ -64,7 +63,7 @@ impl Disconnected {
 }
 
 /// A connection that goes down at the end of the frame, after its last packets are sent.
-#[derive(Component, Debug, Reflect)]
+#[derive(Component, Debug)]
 #[component(on_insert = exclusive::<(Connected, Connecting, Disconnected)>)]
 pub struct Disconnecting {
     /// The code of the [`Disconnect`](crate::disconnect::Disconnect) that asked for it.
@@ -72,7 +71,7 @@ pub struct Disconnecting {
 }
 
 /// Why a [`Disconnected`] component was inserted on a connection entity.
-#[derive(Default, Debug, Clone, Copy, PartialEq, Eq, Reflect)]
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DisconnectedReason {
     /// The connection has not been attempted yet.
     #[default]

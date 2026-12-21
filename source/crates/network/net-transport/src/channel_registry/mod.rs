@@ -1,7 +1,6 @@
 use core::any::TypeId;
 
 use bevy_ecs::resource::Resource;
-use bevy_reflect::TypePath;
 use campfire_common::HashDomain;
 use campfire_net_channels::Channel;
 use campfire_net_channels::ChannelReader;
@@ -28,7 +27,7 @@ const HASH_DOMAIN: HashDomain<RegistryHash> = HashDomain::new("campfire/channel-
 /// [`register_channel`](ChannelRegistry::register_channel) method.
 ///
 ///
-#[derive(Resource, Debug, TypePath)]
+#[derive(Resource, Debug)]
 pub struct ChannelRegistry {
     channels: TypeMapper<ChannelTypeId, RegisteredChannel>,
     seal: RegistrySeal,

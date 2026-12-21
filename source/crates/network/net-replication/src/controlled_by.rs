@@ -1,6 +1,5 @@
 use bevy_ecs::entity_disabling::Disabled;
 use bevy_ecs::prelude::*;
-use bevy_reflect::Reflect;
 use bevy_replicon::prelude::ScopeLifetime;
 use bevy_replicon::prelude::SingleComponent;
 use bevy_replicon::prelude::VisibilityFilter;
@@ -20,9 +19,8 @@ use crate::controlled_send::ControlledSend;
 /// optionally (based on the [`ControlledLifetime`] value) despawn the entity. To keep a received
 /// entity alive when its connection ends, use [`Persistent`](crate::persistent::Persistent) on the
 /// receiver side instead.
-#[derive(Component, Clone, Copy, PartialEq, Eq, Debug, Reflect)]
+#[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
 #[require(ControlledSend)]
-#[reflect(Component)]
 #[component(immutable)]
 #[relationship(relationship_target = ControlledByRemote)]
 pub struct ControlledBy {
@@ -78,7 +76,6 @@ impl ControlledBy {
 }
 
 /// Component on the sender side that lists the entities controlled by the remote peer
-#[derive(Component, Clone, PartialEq, Eq, Debug, Reflect)]
+#[derive(Component, Clone, PartialEq, Eq, Debug)]
 #[relationship_target(relationship = ControlledBy)]
-#[reflect(Component)]
 pub struct ControlledByRemote(Vec<Entity>);

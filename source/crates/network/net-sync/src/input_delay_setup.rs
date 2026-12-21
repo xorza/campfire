@@ -1,6 +1,5 @@
 use core::time::Duration;
 
-use bevy_reflect::Reflect;
 use campfire_math::TickRate;
 use campfire_net_core::TickSpan;
 
@@ -8,7 +7,7 @@ use crate::link_timing::LinkTiming;
 use crate::sync_setup::SyncSetup;
 
 /// How far a client delays its inputs, and how far it predicts, each in ticks.
-#[derive(Debug, Clone, Copy, Reflect)]
+#[derive(Debug, Clone, Copy)]
 pub struct InputDelaySetup {
     /// The fewest ticks of input delay, whatever the latency: 0 for the most responsive game; more
     /// for a game that keeps one feel as the latency changes.

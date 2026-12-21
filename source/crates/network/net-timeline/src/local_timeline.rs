@@ -4,14 +4,13 @@ use campfire_net_core::TickInstant;
 
 use bevy_ecs::prelude::Resource;
 use bevy_ecs::system::ResMut;
-use bevy_reflect::Reflect;
 use bevy_time::{Fixed, Time};
 use tracing::trace;
 
 /// The local simulation timeline: its tick advances each `FixedUpdate`, rollback replays included,
 /// and its fraction is the overstep of [`Time<Fixed>`] (11-net-stack/time.md, Ticks stay on Bevy's
 /// clocks).
-#[derive(Debug, Resource, Default, Clone, Reflect)]
+#[derive(Debug, Resource, Default, Clone)]
 pub struct LocalTimeline {
     tick: NetTick,
     /// Whether `FixedMain` simulates [`Self::tick`] now: from its tick's advance in

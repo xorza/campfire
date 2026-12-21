@@ -1,12 +1,11 @@
 use core::time::Duration;
 
-use bevy_reflect::Reflect;
 use campfire_math::TickRate;
 use campfire_net_core::{PositiveTickSpan, TickSpan};
 
 /// The margins a sync controller keeps about its objective, each in ticks but the jitter's
 /// multiple.
-#[derive(Clone, Copy, Debug, Reflect)]
+#[derive(Clone, Copy, Debug)]
 pub struct SyncMargins {
     /// How many jitters the delay margin takes: the margin a packet's delivery time takes is
     /// `RTT / 2 + jitter * jitter_multiple + jitter_margin`.
@@ -42,7 +41,7 @@ impl Default for SyncMargins {
 
 /// The settings of a `SyncController`, which the local timeline's sync and the interpolation
 /// timeline each keep their own of.
-#[derive(Clone, Copy, Debug, Reflect)]
+#[derive(Clone, Copy, Debug)]
 pub struct SyncSetup {
     margins: SyncMargins,
     /// How many errors in a row on one side of the objective start a change of speed.

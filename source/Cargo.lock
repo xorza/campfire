@@ -2800,7 +2800,6 @@ dependencies = [
  "bevy_derive",
  "bevy_ecs",
  "bevy_platform",
- "bevy_reflect",
  "campfire-common",
  "campfire-net-core",
  "campfire-net-link",
@@ -2816,7 +2815,6 @@ name = "campfire-net-core"
 version = "0.1.0"
 dependencies = [
  "bevy_platform",
- "bevy_reflect",
  "campfire-common",
  "campfire-math",
  "campfire-net-bytes",
@@ -2869,7 +2867,6 @@ dependencies = [
  "bevy_curve",
  "bevy_ecs",
  "bevy_platform",
- "bevy_reflect",
  "bevy_time",
  "bevy_transform",
  "bevy_utils",
@@ -2948,7 +2945,6 @@ dependencies = [
  "bevy_curve",
  "bevy_ecs",
  "bevy_platform",
- "bevy_reflect",
  "bevy_replicon",
  "bevy_time",
  "bevy_utils",
@@ -2976,7 +2972,6 @@ version = "0.1.0"
 dependencies = [
  "bevy_app",
  "bevy_ecs",
- "bevy_reflect",
  "campfire-net-payload",
 ]
 
@@ -2987,7 +2982,6 @@ dependencies = [
  "bevy_app",
  "bevy_derive",
  "bevy_ecs",
- "bevy_reflect",
  "bevy_replicon",
  "bytes",
  "campfire-codec",
@@ -3031,7 +3025,6 @@ dependencies = [
 name = "campfire-net-payload"
 version = "0.1.0"
 dependencies = [
- "bevy_reflect",
  "bytes",
  "serde",
 ]
@@ -3057,7 +3050,6 @@ dependencies = [
  "bevy_app",
  "bevy_curve",
  "bevy_ecs",
- "bevy_reflect",
  "bevy_replicon",
  "bevy_time",
  "bevy_utils",
@@ -3086,7 +3078,6 @@ dependencies = [
  "bevy_app",
  "bevy_ecs",
  "bevy_platform",
- "bevy_reflect",
  "bevy_replicon",
  "bevy_state",
  "bevy_time",
@@ -3195,7 +3186,6 @@ version = "0.1.0"
 dependencies = [
  "bevy_app",
  "bevy_ecs",
- "bevy_reflect",
  "bevy_time",
  "campfire-math",
  "campfire-net-connection",
@@ -3216,7 +3206,6 @@ dependencies = [
  "bevy_app",
  "bevy_ecs",
  "bevy_platform",
- "bevy_reflect",
  "bevy_time",
  "campfire-math",
  "campfire-net-core",
@@ -3229,7 +3218,6 @@ version = "0.1.0"
 dependencies = [
  "bevy_app",
  "bevy_ecs",
- "bevy_reflect",
  "bevy_utils",
  "bytes",
  "campfire-app-threads",

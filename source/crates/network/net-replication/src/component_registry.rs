@@ -1,5 +1,4 @@
 use bevy_ecs::prelude::*;
-use bevy_reflect::TypePath;
 use campfire_common::HashDomain;
 use campfire_net_core::RegistrySeal;
 use campfire_net_core::{NetId, TypeMapper};
@@ -13,7 +12,7 @@ const HASH_DOMAIN: HashDomain<RegistryHash> = HashDomain::new("campfire/componen
 
 /// The replicated components, each with its network id and how it replicates; a component that
 /// replicates through Replicon's own API is unknown to prediction and interpolation.
-#[derive(Debug, Default, Resource, TypePath)]
+#[derive(Debug, Default, Resource)]
 pub struct ComponentRegistry {
     /// Each component with how it replicates, as its registration set it.
     components: TypeMapper<ComponentTypeId, Option<ReplicationKind>>,

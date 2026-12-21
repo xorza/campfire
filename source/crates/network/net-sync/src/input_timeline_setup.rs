@@ -1,5 +1,4 @@
 use bevy_ecs::prelude::*;
-use bevy_reflect::Reflect;
 use campfire_net_core::{NetTick, PositiveTickSpan};
 
 use crate::input_delay_setup::InputDelaySetup;
@@ -10,7 +9,7 @@ use crate::sync_setup::{SyncMargins, SyncSetup};
 ///
 /// Input delay is part of the clock objective because it affects how far
 /// the local simulation must lead the remote simulation.
-#[derive(Debug, Resource, Reflect)]
+#[derive(Debug, Resource)]
 pub struct InputTimelineSetup {
     pub(crate) sync: SyncSetup,
     pub(crate) input_delay_setup: InputDelaySetup,

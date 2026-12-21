@@ -46,7 +46,6 @@ tracing = { workspace = true, features = ["attributes", "std"] }
 bevy_app.workspace = true
 bevy_derive.workspace = true
 bevy_ecs = { workspace = true, features = ["serialize", "std"] }
-bevy_reflect = { workspace = true, features = ["smallvec", "std"] }
 bevy_replicon.workspace = true
 
 [dev-dependencies]

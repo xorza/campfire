@@ -1,7 +1,5 @@
 use core::ops::{Add, AddAssign, Sub, SubAssign};
 
-#[cfg(feature = "reflect")]
-use bevy_reflect::Reflect;
 use serde::{Deserialize, Serialize};
 
 /// Monotonically increasing simulation tick shared by the server and clients (11-net-stack/time.md,
@@ -15,7 +13,6 @@ use serde::{Deserialize, Serialize};
 #[derive(
     Serialize, Deserialize, Clone, Copy, Debug, Eq, Hash, PartialEq, Ord, PartialOrd, Default,
 )]
-#[cfg_attr(feature = "reflect", derive(Reflect))]
 pub struct NetTick(u32);
 
 impl NetTick {

@@ -5,7 +5,6 @@ use bevy_ecs::entity::{Entity, EntityMapper, MapEntities};
 use bevy_ecs::event::Event;
 use bevy_ecs::query::With;
 use bevy_ecs::world::World;
-use bevy_reflect::Reflect;
 use bevy_replicon::shared::replication::Replicated;
 use campfire_net_bytes::{Reader, ToBytes, Writer};
 use campfire_net_connection::ClientOf;
@@ -39,11 +38,11 @@ impl MessageRegistry {
     }
 }
 
-#[derive(Serialize, Deserialize, Debug, PartialEq, Clone, Reflect)]
+#[derive(Serialize, Deserialize, Debug, PartialEq, Clone)]
 pub(super) struct Message1(pub f32);
 
 /// Message where we provide our own serialization/deserialization functions
-#[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone, Reflect)]
+#[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
 pub(super) struct Message3(pub Entity);
 
 #[derive(Debug, Event, Serialize, Deserialize)]

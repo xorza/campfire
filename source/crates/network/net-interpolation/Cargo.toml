@@ -46,7 +46,6 @@ bevy_app.workspace = true
 bevy_curve = { workspace = true, features = ["std"] }
 bevy_ecs = { workspace = true, features = ["std"] }
 bevy_platform = { workspace = true, features = ["std"] }
-bevy_reflect = { workspace = true, features = ["smallvec", "std"] }
 bevy_replicon = { workspace = true, features = ["client", "server"] }
 bevy_time.workspace = true
 bevy_utils = { workspace = true, features = ["debug"] }

@@ -6,8 +6,6 @@ use core::ops::Neg;
 use core::ops::Sub;
 use core::time::Duration;
 
-#[cfg(feature = "reflect")]
-use bevy_reflect::Reflect;
 use campfire_math::{Num, Rounding, TickRate};
 use campfire_net_bytes::Reader;
 use campfire_net_bytes::SerializationError;
@@ -51,8 +49,6 @@ const fn within(value: Num, min: i64, max: i64) -> Result<Num, TickRangeError> {
 ///
 /// Arithmetic saturates at that range, as [`NetTick`]'s does at its own.
 #[derive(Default, PartialEq, Eq, PartialOrd, Ord, Clone, Copy)]
-#[cfg_attr(feature = "reflect", derive(Reflect))]
-#[cfg_attr(feature = "reflect", reflect(opaque))]
 pub struct TickInstant {
     value: Num,
 }
@@ -162,8 +158,6 @@ impl Sub for TickInstant {
 ///
 /// Arithmetic saturates at that range, as [`NetTick`]'s does at its own.
 #[derive(Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(feature = "reflect", derive(Reflect))]
-#[cfg_attr(feature = "reflect", reflect(opaque))]
 pub struct TickSpan {
     value: Num,
 }
@@ -314,8 +308,6 @@ impl Sub for TickSpan {
 
 /// A non-negative [`TickSpan`], as an interval travels on the wire, a `Num` in `[0, 2^32)` ticks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
-#[cfg_attr(feature = "reflect", derive(Reflect))]
-#[cfg_attr(feature = "reflect", reflect(opaque))]
 pub struct PositiveTickSpan {
     value: Num,
 }

@@ -8,12 +8,11 @@ license.workspace = true
 kind = "glue"
 
 [dependencies]
-campfire-net-payload = { workspace = true, features = ["reflect"] }
+campfire-net-payload.workspace = true
 
 
 bevy_app.workspace = true
 bevy_ecs = { workspace = true, features = ["std"] }
-bevy_reflect = { workspace = true, features = ["smallvec", "std"] }
 
 [dev-dependencies]
 campfire-net-payload = { workspace = true, features = ["internals"] }

@@ -49,12 +49,11 @@ smallvec = { workspace = true, features = ["union"] }
 tracing = { workspace = true, features = ["attributes", "std"] }
 
 bevy_app.workspace = true
-bevy_ecs = { workspace = true, features = ["bevy_reflect", "serialize", "std"] }
+bevy_ecs = { workspace = true, features = ["serialize", "std"] }
 bevy_platform = { workspace = true, features = ["std"] }
-bevy_reflect = { workspace = true, features = ["smallvec", "std"] }
 bevy_replicon = { workspace = true, features = ["client", "server"] }
 bevy_state.workspace = true
-bevy_time = { workspace = true, features = ["bevy_reflect"] }
+bevy_time.workspace = true
 
 [dev-dependencies]
 

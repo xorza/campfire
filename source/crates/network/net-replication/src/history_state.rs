@@ -1,9 +1,7 @@
 use core::fmt::Debug;
 
-use bevy_reflect::Reflect;
-
 /// Stores a past value in the history buffer
-#[derive(Debug, PartialEq, Eq, Clone, Default, Reflect)]
+#[derive(Debug, PartialEq, Eq, Clone, Default)]
 pub enum HistoryState<R> {
     #[default]
     /// the value just got removed

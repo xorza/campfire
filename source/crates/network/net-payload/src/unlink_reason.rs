@@ -1,7 +1,5 @@
 use core::fmt;
 
-#[cfg(feature = "reflect")]
-use bevy_reflect::Reflect;
 use serde::{Deserialize, Serialize};
 
 use crate::app_code::AppCode;
@@ -10,7 +8,6 @@ use crate::app_code::AppCode;
 /// frame the link unlinks to the frame it links again. An IO layer tells how its connection ended
 /// in the cases its protocol can tell apart; one that cannot tell a case reports the nearest.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "reflect", derive(Reflect))]
 pub enum UnlinkReason {
     /// This end closed the link with its code.
     Closed(AppCode),

@@ -1,5 +1,4 @@
 use bevy_ecs::prelude::*;
-use bevy_reflect::Reflect;
 
 /// Prevents receiver-side entities from being despawned when the connection ends or their
 /// [`ReplicationReceiver`](crate::replication_receiver::ReplicationReceiver) is removed.
@@ -13,6 +12,5 @@ use bevy_reflect::Reflect;
 /// which sender entity it was, and a reconnect replicates the sender's entity anew, as a second
 /// entity. This only affects disconnect cleanup. A despawn explicitly replicated by the sender
 /// while connected still despawns the entity.
-#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq, Reflect)]
-#[reflect(Component)]
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Persistent;

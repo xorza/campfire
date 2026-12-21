@@ -83,7 +83,7 @@ Every check, test and bench runs through `cargo xtask` or an alias of `source/.c
 | `cargo client [args]`, `cargo server [args]` | the client or the dedicated server, built in `release-dev`, to play, on request or at a slice's end |
 | `cargo drive vocabulary [out]` | the repository's layout, the names its Rust files declare and the count of each word, on request: a review tool outside the workspace, the driver's, installed apart, which runs here once it takes a root with no drive table |
 | `cargo xtask generate` | each workspace package's `package.index` and the script API's reference, after a change to a package or the API, before a run of the client |
-| `cargo xtask gate` | `fmt`, the lints, the tests, the lint of the build that ships and the Windows lint where rustup holds its target, to the first failure: once a batch, before its commit; where `CI` is set, as in CI, it checks the lockfile and the format, adds the LAN check and the build of every bench, and runs every step |
+| `cargo xtask gate` | `fmt`, the lints, the tests, the lint of the build that ships, the lint with no feature of the crates whose bare build no binary holds, and the Windows lint where rustup holds its target, to the first failure: once a batch, before its commit; where `CI` is set, as in CI, it checks the lockfile and the format, adds the LAN check and the build of every bench, and runs every step |
 | `cargo xtask package` | the release build of the shipped binaries, stripped, each with its debug info beside it in `target/package` |
 
 A change to a document or a note alone ends with `cargo rules`, and one to a manifest alone with `cargo xtask check` and `cargo rules`.

@@ -2,7 +2,6 @@ use core::fmt::Debug;
 use core::time::Duration;
 
 use bevy_curve::{Curve, EaseFunction};
-use bevy_reflect::Reflect;
 
 /// A curve that gives a correction error up over time.
 ///
@@ -22,7 +21,7 @@ use bevy_reflect::Reflect;
 /// place to set it. An exponential carries its own period, because that period
 /// is what defines its shape; a window still bounds it, and the error converges
 /// when the window ends.
-#[derive(Debug, Clone, Copy, PartialEq, Reflect)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum CorrectionEase {
     /// Constant speed.
     Linear,

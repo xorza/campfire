@@ -3,7 +3,6 @@ use bevy_ecs::component::Components;
 use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
-use bevy_reflect::{Reflect, prelude::ReflectDefault};
 use campfire_common::{DomainHasher, HashDomain, HashOutput};
 use campfire_net_core::NetId;
 use campfire_net_core::NetTick;
@@ -14,7 +13,7 @@ use tracing::debug;
 use crate::component_registry::ComponentRegistry;
 use crate::component_type_id::ComponentTypeId;
 
-#[derive(Default, Debug, Copy, Clone, Reflect)]
+#[derive(Default, Debug, Copy, Clone)]
 /// Added to indicate the client has pre-spawned the predicted version of this entity.
 ///
 /// The server should spawn a similar component and replicate it to the client, when the
@@ -26,7 +25,6 @@ use crate::component_type_id::ComponentTypeId;
 /// outside it. A sender's pre-spawn with a hash of its own may be spawned anywhere.
 #[derive(Component)]
 #[component(on_add = PreSpawned::on_add)]
-#[reflect(Component, Default)]
 pub struct PreSpawned {
     /// The hash that identifies the spawned entity, or how the hook makes it.
     hash: PreSpawnHash,
@@ -40,7 +38,7 @@ pub struct PreSpawned {
 
 /// How a pre-spawned entity's hash is made: by the hook from the entity's archetype and spawn
 /// tick, with or without a salt, or given.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Reflect)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 enum PreSpawnHash {
     #[default]
     Default,

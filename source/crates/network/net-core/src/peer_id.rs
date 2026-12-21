@@ -1,10 +1,7 @@
-#[cfg(feature = "reflect")]
-use bevy_reflect::Reflect;
 use core::fmt::{Display, Formatter};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "reflect", derive(Reflect))]
 pub enum PeerId {
     /// A peer that its link's entity names, by the entity's bits: a server's name of each
     /// client, which no other link of its app shares.

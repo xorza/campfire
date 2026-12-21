@@ -2,7 +2,6 @@ use core::iter::FusedIterator;
 
 use bevy_ecs::component::Component;
 use bevy_ecs::error::Result;
-use bevy_reflect::Reflect;
 use bevy_replicon::prelude::{RepliconTick, RuleFns};
 use bevy_replicon::shared::replication::deferred_entity::DeferredEntity;
 use bevy_replicon::shared::replication::registry::ctx::{RemoveCtx, WriteCtx};
@@ -36,7 +35,7 @@ use crate::history_state::HistoryState;
 /// `Changed<ConfirmedHistory<C>>` means an authoritative update or removal arrived. Carrying a
 /// value forward to a later tick and pruning old entries change no authoritative state, so they
 /// do not mark the component changed.
-#[derive(Component, Debug, Reflect)]
+#[derive(Component, Debug)]
 pub struct ConfirmedHistory<C> {
     /// The tick of every entry, explicit or an anchor.
     entries: TickBuffer<()>,
@@ -45,7 +44,7 @@ pub struct ConfirmedHistory<C> {
 }
 
 /// An explicit state of a [`ConfirmedHistory`], with the Replicon tick of the message that sent it.
-#[derive(Debug, Reflect)]
+#[derive(Debug)]
 struct Sent<C> {
     message: RepliconTick,
     state: HistoryState<C>,
