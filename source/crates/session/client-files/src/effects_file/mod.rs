@@ -10,6 +10,7 @@ use crate::client_path;
 use crate::effect_list::EffectList;
 use crate::error::EffectsError;
 use crate::particle_system::ParticleSystem;
+use crate::ride_physics::RidePhysics;
 use crate::scorch_marks::ScorchMarks;
 use crate::shake_carry::ShakeCarry;
 use crate::sound_event::SoundEvent;
@@ -21,7 +22,8 @@ use crate::wreck_ground::WreckGround;
 /// them that its looks name, by name (12-client.md, A sound is an effect); the length of the
 /// step every system counts in, in seconds; the most particles alive at once, past which a new one
 /// removes the oldest of a lower rank (12-client.md, Effects are a format of the engine); how
-/// a wreck meets the ground (12-client.md, Wrecks move by the client's step); how a tread
+/// a wreck meets the ground (12-client.md, Wrecks move by the client's step); how a chassis rides
+/// (12-client.md, A chassis rides its locomotor's way); how a tread
 /// throws its dust and lays its track (12-client.md, A tread throws dust while it drives;
 /// 12-client.md, A tread lays track marks); how a shake of the view carries
 /// (12-client.md, A shake is an effect's); the most light pulses alive at once
@@ -32,6 +34,8 @@ pub struct EffectsFile {
     step: f32,
     #[serde(skip_serializing_if = "WreckGround::is_none")]
     wrecks: WreckGround,
+    #[serde(skip_serializing_if = "RidePhysics::is_none")]
+    rides: RidePhysics,
     #[serde(skip_serializing_if = "TreadDust::is_none")]
     treads: TreadDust,
     #[serde(skip_serializing_if = "TrackMarks::is_none")]
@@ -58,6 +62,8 @@ pub struct EffectsFields {
     #[serde(default)]
     pub wrecks: WreckGround,
     #[serde(default)]
+    pub rides: RidePhysics,
+    #[serde(default)]
     pub treads: TreadDust,
     #[serde(default)]
     pub tracks: TrackMarks,
@@ -83,6 +89,7 @@ impl EffectsFields {
         Self {
             step,
             wrecks: WreckGround::NONE,
+            rides: RidePhysics::NONE,
             treads: TreadDust::NONE,
             tracks: TrackMarks::NONE,
             shakes: ShakeCarry::NONE,
@@ -100,12 +107,13 @@ impl EffectsFile {
     /// The effects of `fields`; refused for a step not above 0 or not finite, a system or a
     /// list's entry of a number not finite or of keys out of order, a list's shake, pulse or
     /// scorch that does not hold, a sound that does not hold, a name of a system or a sound it does not hold,
-    /// or a ground, a dust, tracks, a shake's carry or scorch marks that do not hold, as a read
+    /// or a ground, a ride, a dust, tracks, a shake's carry or scorch marks that do not hold, as a read
     /// refuses it.
     pub fn new(fields: EffectsFields) -> Result<Self, EffectsError> {
         let EffectsFields {
             step,
             wrecks,
+            rides,
             treads,
             tracks,
             shakes,
@@ -151,6 +159,9 @@ impl EffectsFile {
         if !wrecks.holds() {
             return Err(EffectsError::Wrecks);
         }
+        if !rides.holds() {
+            return Err(EffectsError::Rides);
+        }
         if !treads.holds() {
             return Err(EffectsError::Treads);
         }
@@ -166,6 +177,7 @@ impl EffectsFile {
         Ok(Self {
             step,
             wrecks,
+            rides,
             treads,
             tracks,
             shakes,
@@ -181,6 +193,11 @@ impl EffectsFile {
     /// How a wreck meets the ground.
     pub const fn wrecks(&self) -> WreckGround {
         self.wrecks
+    }
+
+    /// How a chassis rides.
+    pub const fn rides(&self) -> RidePhysics {
+        self.rides
     }
 
     /// How a tread throws its dust.

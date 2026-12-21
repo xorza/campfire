@@ -3,7 +3,7 @@ use bevy::ecs::entity::Entity;
 use bevy::ecs::query::Allow;
 use bevy::ecs::resource::Resource;
 use bevy::ecs::system::{Local, Query, Res, ResMut};
-use bevy::math::{Quat, Vec2, Vec3};
+use bevy::math::{Vec2, Vec3};
 use bevy::time::Time;
 use bevy::transform::components::Transform;
 use campfire_client_files::WreckGround;
@@ -15,7 +15,7 @@ use campfire_values::UnitType;
 use crate::view::camera_rig::CameraRig;
 use crate::view::drawing::DrawingOf;
 use crate::view::effects::chassis_run::overlap::Overlap;
-use crate::view::effects::chassis_run::{ChassisDrawn, ChassisRun, Ride};
+use crate::view::effects::chassis_run::{ChassisDrawn, ChassisPose, ChassisRun, Ride};
 use crate::view::effects::effect_book::EffectBook;
 use crate::view::effects::effect_plays::EffectPlays;
 use crate::view::effects::fall_run::{FallEvent, FallRun};
@@ -29,7 +29,6 @@ use crate::view::effects::{EffectsPlugin, WreckSpawns};
 use crate::view::float_num::FloatNum;
 use crate::view::glide::{FrameClocks, Glide};
 use crate::view::ground_heights::GroundHeights;
-use crate::view::shot_heading::ShotHeading;
 use crate::view::step_clock::StepClock;
 use crate::view::view_clock::ViewClock;
 use crate::view::view_shake::ViewShake;
@@ -91,11 +90,9 @@ impl EffectsPlugin {
     /// heights, or level ground at 0 on a map of none: the chassis, the particles, the wrecks, and
     /// the falls, each hit and blow-up played where it happens, a blown up drawing gone, then the
     /// view's shake, the pulses and the tracers, of what the lists played shook, pulsed and shot,
-    /// and the scorches they marked; then turns
-    /// each drawing of a chassis by its rock and its pose past its heading, a shot's along its flight, a
-    /// unit's by its yaw, lifts it by its pose's height over the place its glide gave it, and
-    /// gives one whose look turns tires its wheels, and places each wreck piece and each falling
-    /// drawing, between its last two steps (12-client.md, Particles, wreck pieces and falls
+    /// and the scorches they marked; then poses each drawing's chassis, its rock and its springs'
+    /// turn and its lift, for its glide to compose, and gives one whose look turns tires its
+    /// wheels, and places each wreck piece and each falling drawing, between its last two steps (12-client.md, Particles, wreck pieces and falls
     /// are drawn between their last two steps).
     pub(super) fn step(
         (time, clocks): (Res<'_, Time<ViewClock>>, FrameClocks<'_>),
@@ -108,10 +105,10 @@ impl EffectsPlugin {
             '_,
         >,
         (heights, mut shake, rig): StepView<'_>,
-        (mut places, glides, headings, mut wheel_poses, (drawings, riders, bodies, index)): (
+        (mut places, glides, mut chassis_poses, mut wheel_poses, (drawings, riders, bodies, index)): (
             Query<'_, '_, &mut Transform>,
             Query<'_, '_, &Glide>,
-            Query<'_, '_, &ShotHeading>,
+            Query<'_, '_, &mut ChassisPose>,
             Query<'_, '_, &mut WheelPose>,
             Riders<'_, '_>,
         ),
@@ -212,22 +209,13 @@ impl EffectsPlugin {
             if let (Some(wheels), Ok(mut held)) = (wheels, wheel_poses.get_mut(root)) {
                 held.set_if_neq(wheels);
             }
-            let (Ok(glide), Ok(mut place)) = (glides.get(root), places.get_mut(root)) else {
-                continue;
-            };
-            let heading = headings.get(root).map_or_else(
-                |_| Quat::from_rotation_y(glide.at(frame).yaw),
-                |heading| heading.turn,
-            );
-            // Its rock turns it before its springs, as the game's instance matrix comes before
-            // its physics in `Drawable::draw`.
-            let rotation = heading * rock * pose.turn();
-            if place.rotation != rotation {
-                place.rotation = rotation;
-            }
-            // Over the place its glide gave it this frame, which a lift moves every frame.
-            if pose.height != 0.0 {
-                place.translation.y += pose.height;
+            if let Ok(mut posed) = chassis_poses.get_mut(root) {
+                // Its rock turns it before its springs, as the game's instance matrix comes
+                // before its physics in `Drawable::draw`.
+                posed.set_if_neq(ChassisPose {
+                    turn: rock * pose.turn(),
+                    height: pose.height,
+                });
             }
         }
         for piece in wrecks.pieces() {

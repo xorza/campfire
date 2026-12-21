@@ -7,7 +7,7 @@ use campfire_values::UnitType;
 
 use crate::view::drawing::Drawing;
 use crate::view::effects::EffectsPlugin;
-use crate::view::effects::chassis_run::{ChassisPlay, ChassisRun, Tilts};
+use crate::view::effects::chassis_run::{ChassisPlay, ChassisPose, ChassisRun};
 use crate::view::effects::effect_book::EffectBook;
 use crate::view::effects::effect_plays::EffectPlays;
 use crate::view::effects::particle_run::ParticleRun;
@@ -61,7 +61,7 @@ impl EffectsPlugin {
             if let Some(play) = plays.chassis {
                 chassis.add(root, play, glide.velocity(clock));
                 let mut drawn = commands.entity(root);
-                drawn.insert(Tilts);
+                drawn.insert(ChassisPose::default());
                 if plays.tires && matches!(play, ChassisPlay::Sprung(_)) {
                     drawn.insert(WheelPose::default());
                 }

@@ -6,8 +6,8 @@ use bevy::ecs::entity::Entity;
 use bevy::ecs::resource::Resource;
 use bevy::math::{Quat, Vec3};
 use campfire_client_files::{
-    AirRide, Axle, Bounce, Chassis, ChassisRide, Rock, SprungChassis, Suspension, Sway,
-    ThrustChassis, WheelRide, WheelSide, Wobble,
+    AirRide, Axle, Bounce, Chassis, ChassisRide, RidePhysics, Rock, SprungChassis, Suspension,
+    Sway, ThrustChassis, WheelRide, WheelSide, Wobble,
 };
 use campfire_navigation::Turning;
 
@@ -25,19 +25,25 @@ pub(crate) mod overlap;
 /// (12-client.md, A chassis follows the ground on springs; 12-client.md, A chassis
 /// rides its locomotor's way; 12-client.md, A suspension steers and lowers its wheels),
 /// and those that float rocked by the steps it ran since the match's start (12-client.md, A
-/// floating drawing rocks with the match's steps). Its dice draw a wheel's bounces.
+/// floating drawing rocks with the match's steps), all by the effects file's ride. Its dice draw
+/// a wheel's bounces.
 #[derive(Resource, Debug)]
 pub(crate) struct ChassisRun {
+    rides: RidePhysics,
     sprung: Vec<Sprung>,
     thrusts: Vec<Thrusting>,
     dice: ViewDice,
     steps: u64,
 }
 
-/// On a drawing's root that its chassis tilts: the chassis turns it by its yaw and its tilt, and
-/// its glide turns it none.
-#[derive(Component, Debug)]
-pub(crate) struct Tilts;
+/// On a drawing's root that its chassis tilts: the turn its chassis gives it after its heading,
+/// its rock and then its springs', and its lift in metres over the place its glide gives it, which
+/// its glide composes into its transform.
+#[derive(Component, Debug, Clone, Copy, Default, PartialEq)]
+pub(crate) struct ChassisPose {
+    pub(crate) turn: Quat,
+    pub(crate) height: f32,
+}
 
 /// A type's chassis as the client steps it: the effects file's `Chassis` in floats.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -231,9 +237,10 @@ struct Thrusting {
 }
 
 impl ChassisRun {
-    /// No chassis, its dice of `seed`.
-    pub(crate) const fn new(seed: u64) -> Self {
+    /// No chassis, each to ride by `rides`, its dice of `seed`.
+    pub(crate) const fn new(rides: RidePhysics, seed: u64) -> Self {
         Self {
+            rides,
             sprung: Vec::new(),
             thrusts: Vec::new(),
             dice: ViewDice::new(seed),
@@ -274,12 +281,12 @@ impl ChassisRun {
     /// `ride` gives none of went, and its chassis with it.
     pub(crate) fn step(&mut self, step: f32, ride: impl Fn(Entity) -> Option<Ride>) {
         self.steps += 1;
-        let dice = &mut self.dice;
+        let (rides, dice) = (self.rides, &mut self.dice);
         self.sprung.retain_mut(|sprung| {
             let Some(ridden) = ride(sprung.root) else {
                 return false;
             };
-            sprung.step(step, ridden, dice);
+            sprung.step(step, rides, ridden, dice);
             true
         });
         self.thrusts.retain_mut(|thrusting| {
@@ -495,9 +502,7 @@ impl Sprung {
     /// step's, added to its pitch and its roll; a kick of its change of velocity along and across
     /// its facing this step, and its kicks held within its limits; then a wheel's height, a
     /// tread's lift, or the air's sways; and last its wheels, by its pose off the ground.
-    fn step(&mut self, step: f32, ride: Ride, dice: &mut ViewDice) {
-        // The least climb in metres a step the air's pitch follows, as `TINY_DZ` is a frame's.
-        const STILL_CLIMB: f32 = 0.001;
+    fn step(&mut self, step: f32, rides: RidePhysics, ride: Ride, dice: &mut ViewDice) {
         let play = self.play;
         let (sin, cos) = ride.yaw.sin_cos();
         let facing = Vec3::new(cos, 0.0, -sin);
@@ -512,13 +517,13 @@ impl Sprung {
         match over {
             Some(over) => {
                 let flat = Vec3::new(moved.x, 0.0, moved.z).length();
-                if let Some(ridden) = over.ride(flat, dice) {
+                if let Some(ridden) = over.ride(rides, flat, dice) {
                     normal = ridden.normal;
                     lift = ridden.lift;
                 }
             }
             None if self.lift.overlapped && self.lift.height > 0.0 => {
-                self.pitch.rate += Lift::LEAVE_KICK;
+                self.pitch.rate += rides.leave_kick;
             }
             None => {}
         }
@@ -566,7 +571,7 @@ impl Sprung {
         }
         self.velocity = ride.velocity;
         if let RidePlay::Air(air) = play.ride {
-            if moved.y.abs() > STILL_CLIMB {
+            if moved.y.abs() > rides.still_climb {
                 let flat = Vec3::new(moved.x, 0.0, moved.z).length();
                 self.pitch.angle -= air.climb_pitch * moved.y.atan2(flat);
             }
@@ -588,7 +593,7 @@ impl Sprung {
         self.kick_pitch.angle = hold(self.kick_pitch.angle);
         self.kick_roll.angle = hold(self.kick_roll.angle);
         match play.ride {
-            RidePlay::Treads => now.height = self.lift.rise(lift),
+            RidePlay::Treads => now.height = self.lift.rise(lift, rides.lift_fall),
             RidePlay::Wheels(wheels) | RidePlay::Motorcycle(wheels) => {
                 now.height = wheels.height(now, ground);
             }
@@ -608,7 +613,7 @@ impl Sprung {
             roll: now.roll - ground.roll,
             ..Pose::default()
         };
-        self.roll(ride, moved.length(), off);
+        self.roll(rides, ride, moved.length(), off);
         self.before = self.now;
         self.now = now;
     }
@@ -617,17 +622,15 @@ impl Sprung {
     /// ground, as `W3DTruckDraw` spins its tires and `calcPhysicsXformWheels` and
     /// `calcPhysicsXformMotorcycle` fill their `TWheelInfo` a frame: backward while its velocity
     /// points behind its facing, its rear sliding a step more, either way, while its unit turned
-    /// the step before; and on a suspension, its front steered a tenth of the way toward its
-    /// steer the way its unit turns, the other way backing, and each wheel's offset toward its
-    /// share of the pitch and the roll off the ground over its half length and width, at once up
-    /// and halfway down, never below its lowest, a motorcycle's of its pitch alone
+    /// the step before; and on a suspension, its front steered the ride's share of the way toward
+    /// its steer the way its unit turns, the other way backing, and each wheel's offset toward its
+    /// share of the pitch and the roll off the ground over its half length and width, lowered by
+    /// the ride's spring, at once up and halfway down, never below its lowest, a motorcycle's of
+    /// its pitch alone
     /// (12-client.md, A tire spins the way its drawing moves; 12-client.md, A
     /// suspension steers and lowers its wheels).
-    fn roll(&mut self, ride: Ride, moved: f32, off: Pose) {
-        // The share of a wheel's offset each pitch and roll lowers by, `SPRING_FACTOR`.
-        const SPRING: f32 = 0.9;
-        // The share of the way to its steer its front turns a step, `WHEEL_SMOOTHNESS`'s 10.
-        const SMOOTH: f32 = 10.0;
+    fn roll(&mut self, rides: RidePhysics, ride: Ride, moved: f32, off: Pose) {
+        let spring = rides.wheel_spring;
         let (sin, cos) = ride.yaw.sin_cos();
         let backs = ride.velocity.dot(Vec3::new(cos, 0.0, -sin)) < 0.0;
         let way = if backs { -1.0 } else { 1.0 };
@@ -650,26 +653,26 @@ impl Sprung {
                 Turning::Right => -suspension.steer,
                 Turning::Straight => 0.0,
             };
-            now.steer += (steer * way - now.steer) / SMOOTH;
+            now.steer += (steer * way - now.steer) * rides.wheel_steer;
             let pitch = play.length * off.pitch.sin();
             let roll = play.width * off.roll.sin();
             let [front, rear] = if pitch < 0.0 {
                 [
-                    SPRING * (pitch / 3.0 + pitch / 2.0),
+                    spring * (pitch / 3.0 + pitch / 2.0),
                     -pitch / 2.0 + pitch / 4.0,
                 ]
             } else {
                 [
                     -pitch / 4.0 + pitch / 2.0,
-                    SPRING * (-pitch / 2.0 + -pitch / 3.0),
+                    spring * (-pitch / 2.0 + -pitch / 3.0),
                 ]
             };
             let [left, right] = if let RidePlay::Motorcycle(_) = self.play.ride {
                 [0.0, 0.0]
             } else if roll > 0.0 {
-                [roll / 2.0 - roll / 4.0, -SPRING * (roll / 3.0 + roll / 2.0)]
+                [roll / 2.0 - roll / 4.0, -spring * (roll / 3.0 + roll / 2.0)]
             } else {
-                [SPRING * (roll / 3.0 + roll / 2.0), -roll / 2.0 + roll / 4.0]
+                [spring * (roll / 3.0 + roll / 2.0), -roll / 2.0 + roll / 4.0]
             };
             for axle in [Axle::Front, Axle::Rear] {
                 for side in [WheelSide::Left, WheelSide::Right] {

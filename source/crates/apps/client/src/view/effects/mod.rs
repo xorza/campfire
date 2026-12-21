@@ -91,12 +91,14 @@ pub(crate) mod wreck_run;
 #[derive(Debug)]
 pub(crate) struct EffectsPlugin;
 
-/// The effects' systems: the load of the mode's effects, at the start, and the play of them each
-/// frame, which runs in a match that loaded any, so no system of it asks whether they are there.
+/// The effects' systems: the load of the mode's effects, at the start, and each frame the play of
+/// them and then their show at the drawings' places, each of which runs in a match that loaded
+/// any, so no system of it asks whether they are there.
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum EffectSystems {
     Load,
     Play,
+    Show,
 }
 
 /// What a wreck is spawned by: the commands, the models' scenes and the assets they load through.
@@ -128,7 +130,9 @@ impl Plugin for EffectsPlugin {
             Update,
             (
                 SightSystems.after(DrawSystems).in_set(ViewSystems),
-                EffectSystems::Play.run_if(resource_exists::<EffectBook>),
+                (EffectSystems::Play, EffectSystems::Show)
+                    .chain()
+                    .run_if(resource_exists::<EffectBook>),
             ),
         );
         app.add_systems(
@@ -154,6 +158,10 @@ impl Plugin for EffectsPlugin {
                     Self::run_states,
                     Self::run_damage,
                     Self::step,
+                )
+                    .chain()
+                    .in_set(EffectSystems::Play),
+                (
                     Self::light,
                     Self::draw,
                     Self::draw_tracers,
@@ -162,7 +170,7 @@ impl Plugin for EffectsPlugin {
                     Self::draw_beams,
                 )
                     .chain()
-                    .in_set(EffectSystems::Play),
+                    .in_set(EffectSystems::Show),
             )
                 .chain()
                 .after(SightSystems)
@@ -291,7 +299,7 @@ impl EffectsPlugin {
         commands.insert_resource(FallRun::default());
         commands.insert_resource(TreadRun::new(file.treads()));
         commands.insert_resource(TrackRun::new(file.tracks(), track_meshes.len()));
-        commands.insert_resource(ChassisRun::new(SEED));
+        commands.insert_resource(ChassisRun::new(file.rides(), SEED));
         commands.insert_resource(EffectSteps::new(file.wrecks()));
         commands.insert_resource(ParticleMeshes::new(meshes));
         commands.insert_resource(TrackMeshes::new(track_meshes));

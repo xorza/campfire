@@ -5,6 +5,7 @@ use bevy::animation::AnimationClip;
 use bevy::animation::graph::AnimationGraph;
 use bevy::app::{App, FixedPostUpdate};
 use bevy::asset::AssetApp;
+use bevy::ecs::change_detection::DetectChanges;
 use bevy::ecs::hierarchy::Children;
 use bevy::ecs::world::World;
 use bevy::time::{Fixed, TimeUpdateStrategy};
@@ -517,15 +518,32 @@ fn a_unit_of_a_type_with_models_is_drawn_by_them_turned_its_way_at_its_height() 
     assert_eq!(path, "package://0/client/models/chassis_two.glb#Scene0");
     assert_eq!(height(technical), 1.5);
 
-    // Its glide turns a turned root back to its yaw, but one its chassis tilts it leaves to the
-    // chassis.
+    // Its glide turns a turned root back to its yaw, and one its chassis poses past its yaw by
+    // its chassis's turn, lifted by its chassis's height.
     let leaned = Quat::from_rotation_y(FRAC_PI_2) * Quat::from_rotation_x(0.25);
     let turn_by_hand = |app: &mut App| {
         app.world_mut().get_mut::<Transform>(root).unwrap().rotation = leaned;
         app.update();
-        app.world().get::<Transform>(root).unwrap().rotation
+        *app.world().get::<Transform>(root).unwrap()
     };
-    assert!(turn_by_hand(&mut app).abs_diff_eq(turn, 1e-6));
-    app.world_mut().entity_mut(root).insert(Tilts);
-    assert_eq!(turn_by_hand(&mut app), leaned);
+    let standing = turn_by_hand(&mut app);
+    assert!(standing.rotation.abs_diff_eq(turn, 1e-6));
+    let tilt = Quat::from_rotation_z(0.125);
+    let pose = ChassisPose {
+        turn: tilt,
+        height: 0.5,
+    };
+    app.world_mut().entity_mut(root).insert(pose);
+    let posed = turn_by_hand(&mut app);
+    assert!(posed.rotation.abs_diff_eq(turn * tilt, 1e-6), "{posed:?}");
+    assert_eq!(posed.translation, standing.translation + Vec3::Y * 0.5);
+    // A pose at rest leaves its transform unwritten, frame after frame.
+    let changed = |app: &App| {
+        let root = app.world().entity(root);
+        root.get_ref::<Transform>().unwrap().last_changed()
+    };
+    let written = changed(&app);
+    app.update();
+    app.update();
+    assert_eq!(changed(&app), written);
 }

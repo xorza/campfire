@@ -1,7 +1,5 @@
-use std::f32::consts::PI;
-
 use bevy::math::Vec3;
-use campfire_client_files::Ridden;
+use campfire_client_files::{Ridden, RidePhysics};
 
 use crate::view::float_num::FloatNum;
 use crate::view::view_dice::ViewDice;
@@ -67,39 +65,36 @@ impl RiddenPlay {
 }
 
 impl Overlap {
-    /// What a chassis rides over it, moving `moved` metres on the ground plane a step, as
-    /// `calcPhysicsXformTreads` rides its overlap: none past 0.8 of the radii, its centers'
-    /// reach; within it, by its share of the reach the centers lie in, a ramp below half of it up
-    /// twice that share of the height, its normal across the way to its center raised by 0.2
-    /// under an up shaken by `rough` each way of `dice`, and from half of it, or ridden flat, its
-    /// top, the normal up shaken alike; `rough` 5 times the step's move squared, at most 0.5.
-    pub(super) fn ride(self, moved: f32, dice: &mut ViewDice) -> Option<OverRide> {
-        // `OVERLAP_SHRINK_FACTOR`, the share of the radii two centers ride within, and
-        // `OVERLAP_ROUGH_VIBRATION_FACTOR` and `MAX_ROUGH_VIBRATION`.
-        const SHRINK: f32 = 0.8;
-        const ROUGH: f32 = 5.0;
-        const ROUGH_MOST: f32 = 0.5;
-        // The share of the reach a ramp ends at, as Zero Hour tests it against its flat height.
-        const RAMP_END: f32 = 0.5;
-        // The rise of the way along a ramp, as `calcPhysicsXformTreads` raises it.
-        const RAMP_RISE: f32 = 0.2;
-        let reach = SHRINK * self.radii;
+    /// What a chassis rides over it by `rides`, moving `moved` metres on the ground plane a step,
+    /// as `calcPhysicsXformTreads` rides its overlap: none past the overlap's share of the radii,
+    /// its centers' reach; within it, by its share of the reach the centers lie in, a ramp below
+    /// the ramp's end up twice that share of the height, its normal across the way to its center
+    /// raised by the ramp's rise under an up shaken by `rough` each way of `dice`, and from the
+    /// ramp's end, or ridden flat, its top, the normal up shaken alike; `rough` the ride's
+    /// roughness times the step's move squared, at most its most.
+    pub(super) fn ride(
+        self,
+        rides: RidePhysics,
+        moved: f32,
+        dice: &mut ViewDice,
+    ) -> Option<OverRide> {
+        let reach = rides.overlap_share * self.radii;
         let distance = self.toward.length();
         if distance >= reach {
             return None;
         }
         let share = (1.0 - distance / reach).clamp(0.0, 1.0);
-        let rough = (ROUGH * moved * moved).min(ROUGH_MOST);
+        let rough = (rides.rough * moved * moved).min(rides.rough_most);
         let mut shaken = || {
             let x = dice.between(-rough, rough);
             let z = dice.between(-rough, rough);
             Vec3::new(x, 1.0, z).normalize()
         };
         let ride = match self.ridden {
-            RiddenOver::Ramp(height) if share < RAMP_END => {
+            RiddenOver::Ramp(height) if share < rides.ramp_end => {
                 let way = Vec3::new(
                     self.toward.x / distance,
-                    RAMP_RISE,
+                    rides.ramp_rise,
                     self.toward.z / distance,
                 );
                 let across = way.cross(shaken());
@@ -118,23 +113,17 @@ impl Overlap {
 }
 
 impl Lift {
-    /// The pitch's rate a chassis gains as it leaves a unit it was lifted over,
-    /// `LEAVE_OVERLAP_PITCH_KICK`.
-    pub(super) const LEAVE_KICK: f32 = PI / 128.0;
-
     /// Rises to `lift` when it passes its height, at rest, and gives the height its chassis is
-    /// drawn at, half its own; then falls by its rate, which gravity lowers by 0.2 a step, to the
-    /// ground, as `calcPhysicsXformTreads` moves its `m_overlapZ`.
-    pub(super) fn rise(&mut self, lift: f32) -> f32 {
-        // The lift's fall a step squared, Zero Hour's fake gravity.
-        const FALL: f32 = 0.2;
+    /// drawn at, half its own; then falls by its rate, which `fall` lowers a step, to the ground,
+    /// as `calcPhysicsXformTreads` moves its `m_overlapZ`.
+    pub(super) fn rise(&mut self, lift: f32, fall: f32) -> f32 {
         if lift > self.height {
             self.height = lift;
             self.rate = 0.0;
         }
         let drawn = self.height / 2.0;
         if self.height > 0.0 {
-            self.rate -= FALL;
+            self.rate -= fall;
             self.height += self.rate;
         }
         if self.height <= 0.0 {

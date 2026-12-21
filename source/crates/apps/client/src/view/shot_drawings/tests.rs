@@ -19,6 +19,7 @@ use campfire_values::{ActionId, DamageKind, PackageIndex, PackagePath, Rank};
 use super::*;
 use crate::test_app;
 use crate::view::client_data::ClientLoad;
+use crate::view::effects::chassis_run::ChassisPose;
 use crate::view::shot_dress::SHOT_HEIGHT;
 use crate::view::unit_looks::look_scenes::LookScenes;
 use crate::view::unit_looks::{LookTypes, UnitLooks};
@@ -132,15 +133,21 @@ fn a_projectile_is_drawn_at_its_height_by_its_models_turned_along_its_step_or_as
     );
     // A step of no length keeps the turn.
     assert_eq!(turn(&mut app, (4, 0, -4)), level);
-    // Once its chassis tilts it, a step back along +z turns its heading half round, which its
-    // chassis turns further, and its transform none.
-    app.world_mut().entity_mut(shell_root).insert(Tilts);
-    assert_eq!(turn(&mut app, (4, 0, 0)), level);
+    // Once its chassis poses it, a step back along +z turns its heading half round, which its
+    // chassis turns further.
+    let tilt = Quat::from_rotation_x(0.25);
+    let pose = ChassisPose {
+        turn: tilt,
+        height: 0.0,
+    };
+    app.world_mut().entity_mut(shell_root).insert(pose);
+    let tilted = turn(&mut app, (4, 0, 0));
     let heading = app.world().get::<ShotHeading>(shell_root).unwrap().turn;
     assert!(
         heading.abs_diff_eq(Quat::from_rotation_y(-FRAC_PI_2), 1e-6),
         "{heading}"
     );
+    assert!(tilted.abs_diff_eq(heading * tilt, 1e-6), "{tilted}");
     // The bolt is a ball at a chest's height over its place, which turns none.
     let world = app.world();
     let bolt_root = world.get::<Drawing>(bolt).unwrap().root();

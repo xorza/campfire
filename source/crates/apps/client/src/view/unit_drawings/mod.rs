@@ -27,7 +27,7 @@ use campfire_values::UnitType;
 use crate::view::drawing::{Drawing, DrawingOf, Drawn, Undrawn};
 use crate::view::drawing_sway::DrawingSway;
 use crate::view::dying::{DyingDrawing, DyingPose};
-use crate::view::effects::chassis_run::Tilts;
+use crate::view::effects::chassis_run::ChassisPose;
 use crate::view::fire_seen::FireSeen;
 use crate::view::float_num::FloatNum;
 use crate::view::footprint::Footprint;
@@ -40,18 +40,20 @@ use crate::view::look_states::LookStates;
 use crate::view::map_metric::{self, Lifts};
 use crate::view::match_colors::MatchColors;
 use crate::view::palette::Palette;
+use crate::view::shot_heading::ShotHeading;
 use crate::view::unit_looks::UnitLooks;
 use crate::view::view_clock::ViewClock;
 use crate::view::view_dice::ViewDice;
 use crate::view::worn::Worn;
 
-/// What a root's glide moves: its glide and its transform, whether it turns as its unit faces,
-/// whether its chassis tilts it, its dying, and its sway in the breeze.
+/// What a root's glide moves: its glide and its transform, whether it turns as its unit faces, a
+/// shot's heading, its chassis's pose, its dying, and its sway in the breeze.
 type GlidedRoot = (
     &'static Glide,
     &'static mut Transform,
     Has<Turns>,
-    Has<Tilts>,
+    Option<&'static ShotHeading>,
+    Option<&'static ChassisPose>,
     Option<&'static DyingDrawing>,
     Option<&'static DrawingSway>,
 );
@@ -414,9 +416,12 @@ impl UnitDrawings {
         }
     }
 
-    /// Moves each root along its glide, by the frame's clocks as they run now, at any speed of a
-    /// local match, a dying one by its dying's pose from there, and turns a living one that
-    /// sways by its sway at the time drawn (12-client.md, A drawing sways in the breeze).
+    /// Places each root, the one writer of its transform: along its glide, by the frame's clocks
+    /// as they run now, at any speed of a local match, lifted by its chassis or moved by its
+    /// dying's pose from there; turned by its chassis past its heading, a shot's along its flight
+    /// and a unit's by its yaw, or else by its heading or its yaw, its dying's tilt and, while it
+    /// lives, its sway at the time drawn
+    /// (12-client.md, A glide is the one writer of its root's transform; 12-client.md, A drawing sways in the breeze).
     pub(super) fn glide(
         time: Res<'_, Time<ViewClock>>,
         clocks: FrameClocks<'_>,
@@ -424,30 +429,36 @@ impl UnitDrawings {
     ) {
         let now = time.elapsed();
         let clock = clocks.get();
-        for (glide, mut transform, turns, tilts, dying, sway) in &mut roots {
+        for (glide, mut transform, turns, heading, chassis, dying, sway) in &mut roots {
             let spot = glide.at(clock);
             let pose = dying.map_or(DyingPose::STILL, |dying| dying.pose(now));
-            let point = spot.point + pose.offset;
+            let lift = chassis.map_or(0.0, |chassis| chassis.height);
+            let point = spot.point + pose.offset + Vec3::Y * lift;
             // A drawing at rest keeps its transform, unchanged, until it glides again.
             if transform.translation != point {
                 transform.translation = point;
             }
-            // A root that turns none, its figure facing for it, leans by its dying's tilt alone,
-            // as long as it dies; a shot's root its heading turns.
-            let facing = if turns {
-                Quat::from_rotation_y(spot.yaw)
-            } else {
-                Quat::IDENTITY
-            };
+            let yaw = || Quat::from_rotation_y(spot.yaw);
             // A drawing sways while it lives, as a toppled tree's falls instead.
             let sway = sway.filter(|_| dying.is_none());
-            let rest = pose.tilt * facing;
-            let rotation = sway.map_or(rest, |sway| sway.turn(rest, now));
-            // A root its chassis tilts its chassis turns.
-            if (turns || dying.is_some() || sway.is_some())
-                && !tilts
-                && transform.rotation != rotation
-            {
+            let rotation = if let Some(chassis) = chassis {
+                heading.map_or_else(yaw, |heading| heading.turn) * chassis.turn
+            } else if turns || heading.is_some() || dying.is_some() || sway.is_some() {
+                // A root that turns none, its figure facing for it, leans by its dying's tilt
+                // alone, as long as it dies.
+                let facing = match heading {
+                    Some(heading) => heading.turn,
+                    None if turns => yaw(),
+                    None => Quat::IDENTITY,
+                };
+                let rest = pose.tilt * facing;
+                sway.map_or(rest, |sway| sway.turn(rest, now))
+            } else {
+                // A root nothing turns keeps the turn it was spawned with, as a shot's of no
+                // model its stand-in's.
+                continue;
+            };
+            if transform.rotation != rotation {
                 transform.rotation = rotation;
             }
         }

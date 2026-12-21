@@ -112,11 +112,18 @@ fn listed(list: &str, system: &str, attached: bool) -> String {
 /// tracer 2 m long and 0.5 m wide at 32 m/s, a metre a step, toward its target; a blast is a
 /// flare, which
 /// shakes the view by 2.5, pulses a white light of 30 that falls over 2 steps and scorches the
-/// ground 5 round, of shakes that reach 150, of one pulse at once and of scorches of one cell.
+/// ground 5 round, of shakes that reach 150, of one pulse at once and of scorches of one cell; a
+/// chassis rides as Zero Hour's does.
 fn effects() -> EffectsFile {
     let text = [
         "step = 0.03125\ncap = 100\npulses = 1".to_owned(),
         "shakes = { range = 150.0, most = 10.0, keep = 0.75, still = 0.01 }".to_owned(),
+        concat!(
+            "rides = { overlap_share = 0.8, rough = 5.0, rough_most = 0.5, ramp_end = 0.5, ",
+            "ramp_rise = 0.2, leave_kick = 0.024543693, lift_fall = 0.2, still_climb = 0.001, ",
+            "wheel_spring = 0.9, wheel_steer = 0.1 }"
+        )
+        .to_owned(),
         concat!(
             r#"scorches = { texture = "client/textures/scorch.ktx2", "#,
             "cells = [{ low = [0.0, 0.25], high = [0.25, 0.0] }], ",
@@ -788,6 +795,26 @@ fn a_roller_rides_on_the_tank_it_drives_over_of_a_look_that_is_ridden() {
     };
     assert_eq!(height(&stage, over), 0.75);
     assert_eq!([height(&stage, through), height(&stage, alone)], [0.0; 2]);
+    // Lifted, its springs come to rest on the ramp within 30 frames, and then its drawing's
+    // transform stays unwritten, frame after frame: its glide places it with its chassis's lift
+    // once.
+    let changed = |stage: &Stage| {
+        let world = stage.app.world();
+        let root = world.get::<Drawing>(over).unwrap().root();
+        world
+            .entity(root)
+            .get_ref::<Transform>()
+            .unwrap()
+            .last_changed()
+    };
+    for _ in 0..30 {
+        stage.frame();
+    }
+    let written = changed(&stage);
+    stage.frame();
+    stage.frame();
+    assert_eq!(changed(&stage), written);
+    assert_eq!(height(&stage, over), 0.75);
 }
 
 #[test]

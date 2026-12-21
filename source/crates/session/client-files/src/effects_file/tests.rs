@@ -206,6 +206,35 @@ fn effects_write_and_read_back_and_a_name_of_no_system_is_refused() {
     assert!(up.contains("ground"), "{up}");
     let past = refused("step = 0.033333335", &ground.replace("0.8", "1.5"));
     assert!(past.contains("ground"), "{past}");
+    // A file names how its chassis ride, none when it does not; one whose share passes 1, or
+    // whose lift falls up, is refused.
+    assert!(file.rides().is_none());
+    let rides = "step = 0.033333335\nrides = { overlap_share = 0.8, rough = 5.0, rough_most = 0.5, ramp_end = 0.5, ramp_rise = 0.2, leave_kick = 0.025, lift_fall = 0.2, still_climb = 0.001, wheel_spring = 0.9, wheel_steer = 0.1 }";
+    let ridden = SMOKE.replacen("step = 0.033333335", rides, 1);
+    let ridden = EffectsFile::decode(ridden.as_bytes()).unwrap();
+    assert_eq!(
+        ridden.rides(),
+        RidePhysics {
+            overlap_share: 0.8,
+            rough: 5.0,
+            rough_most: 0.5,
+            ramp_end: 0.5,
+            ramp_rise: 0.2,
+            leave_kick: 0.025,
+            lift_fall: 0.2,
+            still_climb: 0.001,
+            wheel_spring: 0.9,
+            wheel_steer: 0.1,
+        }
+    );
+    assert_eq!(EffectsFile::decode(&ridden.encode()).unwrap(), ridden);
+    let wide = refused("step = 0.033333335", &rides.replace("= 0.8", "= 1.5"));
+    assert!(wide.contains("ride"), "{wide}");
+    let up = refused(
+        "step = 0.033333335",
+        &rides.replace("lift_fall = 0.2", "lift_fall = -0.2"),
+    );
+    assert!(up.contains("ride"), "{up}");
     // A file names how its treads throw their dust and lay their tracks, none when it does not;
     // a scale below 0, a track of one edge or more opaque edges than all are refused.
     assert!(file.treads().is_none() && file.tracks().is_none());
@@ -564,6 +593,10 @@ fn a_list_plays_its_sounds_and_a_sound_that_does_not_hold_or_is_not_held_is_refu
     assert_eq!(
         refused(|fields| fields.wrecks.gravity = 1.0),
         EffectsError::Wrecks
+    );
+    assert_eq!(
+        refused(|fields| fields.rides.wheel_steer = f32::NAN),
+        EffectsError::Rides
     );
     assert_eq!(
         refused(|fields| fields.treads.moving = -1.0),

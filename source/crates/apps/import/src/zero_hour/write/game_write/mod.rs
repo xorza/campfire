@@ -1,5 +1,6 @@
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
+use std::f32::consts::PI;
 use std::num::{NonZeroU8, NonZeroU32};
 use std::path::Path;
 
@@ -11,9 +12,9 @@ use campfire_client_files::{
     KeysFile, LayoutFile, MapColors, MapConditions, MapLights, MapPreview, MapSky, MapWeather,
     MarkTint, Minimap, ModelScale, ModelTop, ObjectLook, PanelGrid, PanelIcon, PanelPlaces,
     PerkPage, PerkPlace, PerksFile, PickingFile, PixelRadius, PlaceOrder, PowerBar, PowerFills,
-    PromotionMark, RadarMark, RadarShown, RadarSpin, SelectingFile, SelectionFlash, ShellFile,
-    ShownBars, SizedDecal, SoundFile, SoundWhen, SpeedScale, TagIcon, TagMark, TerrainFile,
-    TrackMarks, TreadDust, WreckGround,
+    PromotionMark, RadarMark, RadarShown, RadarSpin, RidePhysics, SelectingFile, SelectionFlash,
+    ShellFile, ShownBars, SizedDecal, SoundFile, SoundWhen, SpeedScale, TagIcon, TagMark,
+    TerrainFile, TrackMarks, TreadDust, WreckGround,
 };
 use campfire_codec::Toml;
 use campfire_common::{DeclaredName, MapName};
@@ -1463,6 +1464,7 @@ impl<'r> GameWrite<'r> {
         let textures = std::mem::take(&mut effects.textures);
         let file = EffectsFile::new(EffectsFields {
             wrecks: Self::wreck_ground(game),
+            rides: Self::ride_physics(),
             treads: Self::tread_dust(),
             tracks: Self::track_marks(game),
             ..effects.finish(sounds.finish())
@@ -1486,6 +1488,26 @@ impl<'r> GameWrite<'r> {
             stiffness: game.game_data.ground_stiffness,
             friction: 0.15,
             rest: 0.5 * game_frames::PER_SECOND,
+        }
+    }
+
+    /// How a chassis rides, of the game's frame for a step (`W3DModelDraw.cpp`,
+    /// `Drawable::calcPhysicsXformTreads`, `W3DTruckDraw`): `OVERLAP_SHRINK_FACTOR`,
+    /// `OVERLAP_ROUGH_VIBRATION_FACTOR` and `MAX_ROUGH_VIBRATION`, a ramp to half the overlap
+    /// whose way rises 0.2, `LEAVE_OVERLAP_PITCH_KICK`, a fake gravity of 0.2, `TINY_DZ`,
+    /// `SPRING_FACTOR` and a tenth of `WHEEL_SMOOTHNESS`'s 10.
+    fn ride_physics() -> RidePhysics {
+        RidePhysics {
+            overlap_share: 0.8,
+            rough: 5.0,
+            rough_most: 0.5,
+            ramp_end: 0.5,
+            ramp_rise: 0.2,
+            leave_kick: PI / 128.0,
+            lift_fall: 0.2,
+            still_climb: 0.001,
+            wheel_spring: 0.9,
+            wheel_steer: 1.0 / 10.0,
         }
     }
 

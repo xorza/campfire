@@ -197,7 +197,7 @@ Each part's own decisions, with their sources, are in its section of Part 3. The
 
 The batches are those of Part 3, named `P<part>-B<n>`, in the order below. A batch keeps its part's files and items. Each batch ends as AGENTS.md's Workflow says: `cargo xtask check`, the tests of its packages, then `cargo xtask gate` before its commit. Waves go most impactful first. Within a wave, batches are independent unless an arrow says otherwise.
 
-2. **Wrong results in play:** P14-B1, P14-B2, P12-B1, P13-B1, P13-B2.
+2. **Wrong results in play:** P14-B2, P12-B1, P13-B1, P13-B2.
 3. **Threads that must not wait:** P08-B1, P08-B2; P10-B3 → P08-B3; P11-B3.
 4. **Checks that prove they ran:** P15-B1, P15-B2, P15-B3, P07-B2.
 5. **Deltas instead of rebuilds:** P02-B2 → P02-B2b, P05-B2, P05-B3, P07-B3, P07-B4, P04-B4, P10-B2, P14-B6, P14-B7, P09-B1, P08-B4, P08-B5, P08-B6.
@@ -240,6 +240,10 @@ The user took these, each folded into its part with its options refused; the fir
 - **P04-B2, `call_timers.rs`, the count of a call's timers.** A call counts the match's timers as it began, which hold what the batch's earlier calls applied, with its own sets and cancels kept in `CallTimers` on the mode's frame part, in place of the held timers plus the batch's queued names: a call's effects apply before the next call begins, so the queue of earlier calls is empty by then, and a cancel the call queued frees its name. The restore check is split into a world-free `Timers::sound`, which the bound's test reaches at `MOST + 1`, as no test mode declares 4,097 names.
 
 - **P05-B1, `unit_order.rs:562-574`, `UnitOrder::holds_in`.** It also checks a held wander against the mode's `[wander]`, as `wandering.rs` panics on a wander a mode keeps none of, and a slot's target and an attack's aim against the bound of a place, which the action they start holds; the hunt, guard and wander checks share one function each with their parts' checks.
+
+- **P14-B1, `RidePhysics`, the ride's numbers.** A section of the effects file beside the wrecks' and the treads', of public fields that `EffectsFile::new` checks as it checks its sibling sections, until part 09's route for a checked client file takes them all; `ChassisRun` holds it from its load, in place of `step` taking it each step; the suspension's steer is a share of the way a step, `wheel_steer`, in place of a divisor, so the section's none holds.
+
+- **P14-B1, the tests of the ride and the one writer.** A file at 60 steps a second rides as one at 30 under no values, as a discrete step at another rate draws another curve; the tests show the values the ride reads matter instead, the lift's fall and the overlap's share at exact heights. The rest test is a tread lifted over a tank on level ground once its springs settle, in 30 frames, as the effects stage has no slope; `glide` runs between the effects' new `Show` set and their `Play`, so the draws of the effects read the transform it wrote.
 
 ## Declined
 
@@ -4356,8 +4360,8 @@ The client is in good health where it was measured: the view's hot passes are ch
 1. **Production systems shaped for partial test apps.** Systems take `Option<Res<_>>` or a `resource_exists` run condition for a capability's part, against the design's module list, or for a resource every window end holds, so tests can skip it.
 2. **A queue hung on the wrong owner.** `ParticleRun` is also the frame's mailbox for sounds and shakes, so the sound systems take `ResMut<ParticleRun>`.
 3. **God systems with positional tuples.** `CommandPanelPlugin::show` takes 26 parameters, does 9 jobs and reads a query item by `.9`.
-4. **Whole redraws where one layer changed.** The minimap rebuilds and uploads its whole texture on any camera move or unit step. The chassis lift and the glide both write the root `Transform` every frame.
-5. **One game's constants in generic code.** The chassis ride's constants are Zero Hour's, per step of its 30 Hz, while the step comes from the effects file. The corner panel and the power bar use Zero Hour's pixel sizes.
+4. **Whole redraws where one layer changed.** The minimap rebuilds and uploads its whole texture on any camera move or unit step.
+5. **One game's constants in generic code.** The corner panel and the power bar use Zero Hour's pixel sizes.
 6. **Text loses its types.** `EngineText` passes numbers to Fluent as strings, so no plural works and the panel shows "1 points".
 
 #### 2. Findings
@@ -4421,20 +4425,12 @@ The client is in good health where it was measured: the view's hot passes are ch
   - Cost at the bench's side of 256 with 500 units: 65,536 texels relit, 500 squares and a 256 KiB upload per redraw.
   - While the camera pans, that is every frame: about 30 MiB/s of uploads at 120 Hz.
   - Zero Hour draws a static terrain image, refreshes its object overlay once every 6 frames (`OVERLAY_REFRESH_RATE`) and draws the view box as lines over them (GeneralsX `W3DRadar.cpp:62, 1509-1545`).
-- **F11** — `view/unit_drawings/mod.rs:432-434` and `view/effects/effect_steps.rs:226-231` — Resources. A drawing root's `Transform` has two writers in sequence: `UnitDrawings::glide` resets the translation to the glide's point, then `EffectsPlugin::step` adds `pose.height`.
-  - For a chassis whose height is not exactly 0 (wheels on a slope, a tread's lift, a spring still settling in f32), both writes mark it changed every frame, even at rest.
-  - So Bevy propagates the whole model subtree's `GlobalTransform` every frame.
-  - PLAUSIBLE: confirm by counting chassis roots with `Changed<Transform>` while the units stand still on sloped ground.
 - **F12** — `hud/unit_ring/mod.rs:60-131` — Resources. `UnitRing::mark` rebuilds, sorts and checks the wanted rings of the whole selection every frame, with no gate on `MarkedUnits` or the target changing.
   - Cost: O(s log s) plus s index and drawing lookups per frame. Small, but it runs on every frame.
 - **F13** — `view/tag_marks/mod.rs:145` — Resources. `fading.roots.contains` is a linear scan per tagged unit, so a frame where many units' tags change (one EMP over an army) costs O(tagged × fading). `flashed` beside it is already searched by `binary_search`.
 
 ##### RC5 — One game's constants in generic code
 
-- **F14** — `view/effects/chassis_run/overlap.rs:79-85, 123, 130` and `view/effects/chassis_run/mod.rs:500, 628, 630` — Correctness; Direction ("names no constant of one game"). CONFIRMED by reading.
-  - The chassis ride's constants are Zero Hour's and are expressed per step of its 30 Hz logic frame: `SHRINK`, `ROUGH`, `ROUGH_MOST`, `RAMP_END`, `RAMP_RISE`, `LEAVE_KICK`, `FALL` ("a step squared, Zero Hour's fake gravity"), `STILL_CLIMB`, `SPRING` ("each pitch") and `SMOOTH`.
-  - But the step is the effects file's (`EffectBook::step`, `effect_book.rs:265`), and `Lift::rise` and the springs take no step.
-  - So a file of 60 steps a second falls with 4 times the gravity in m/s², settles springs twice as fast, and so on.
 - **F15** — `command_panel/mod.rs:298-300` and `power_bar/mod.rs:37-39` — Direction. The corner panel's cell (56×48, "as Zero Hour's buttons of 50 by 44 at 800 by 600") and the power bar's size ("Zero Hour's 278 by 6 … 56 to the game's 50") are one game's pixel sizes. They are the look of every mode that has no control bar.
 - **F16** — `view/match_colors/mod.rs:92` — **design disagreement: the design is wrong.** `FADE_STEPS = 30` quantizes every mode's tag fades to Zero Hour's tint envelope, as 12-client.md, A tag marks its unit, decides. That decision names a constant of one game, against AGENTS Direction. The step count belongs in the HUD file's `tag_marks`, with the importer writing 30.
 
@@ -4464,8 +4460,8 @@ Count by lens:
 | Structure | 4 (F1, F6, F7, F21) |
 | Interfaces | 1 (F18) |
 | Code | 5 (F2, F5, F8, F19, F23) |
-| Resources | 7 (F3, F9, F10, F11, F12, F13, F22) |
-| Correctness | 2 (F14, F17) |
+| Resources | 6 (F3, F9, F10, F12, F13, F22) |
+| Correctness | 1 (F17) |
 | Direction/design | 2 (F15, F16) |
 | Tests | 2 (F4, F24) |
 
@@ -4500,7 +4496,7 @@ No `Rc`, `RefCell`, `Mutex`, `RwLock`, `OnceLock`, `LazyLock` or `thread_local!`
   - The minimap layers: the ground and fog in one texture, units and events in an overlay redrawn at most once a tick, and the view box as uniforms of a UI material.
   - The root transform gets one writer.
   - Ring and tag passes are gated by change.
-- **RC5:** the chassis constants and the corner looks move into the files, per the file's step. The design's 30 fade steps become HUD data.
+- **RC5:** the corner looks move into the HUD file. The design's 30 fade steps become HUD data.
 - **RC6:** numbers reach Fluent as numbers, and the tooltip is written only when it changes.
 
 ##### Data structures
@@ -4616,28 +4612,6 @@ The texture invariants:
 - A camera move writes only `view_box`, 32 bytes.
 
 ```rust
-// src/view/effects/chassis_run/mod.rs  (changed) — on a drawing root, written by EffectSteps::step
-#[derive(Component, Debug, Clone, Copy, PartialEq)]
-pub(crate) struct ChassisPose { pub(crate) height: f32, pub(crate) turn: Quat }
-```
-`UnitDrawings::glide` becomes the one writer of a root's `Transform`. It composes `ChassisPose` and runs after the effects step, so a root at rest writes nothing.
-
-```rust
-// session/client-files/src/chassis.rs  (changed; outside the part, named for the plan)
-/// The ride's constants, in the units of the effects file's own step, which the importer writes
-/// as Zero Hour's (`calcPhysicsXformTreads`, `calcPhysicsXformWheels`).
-#[derive(Deserialize, Serialize, Debug, Clone, Copy, PartialEq)]
-#[serde(try_from = "RidePhysicsFields", into = "RidePhysicsFields")]
-pub struct RidePhysics { /* the fields below, private, with getters */ }
-#[derive(Deserialize, Serialize)] #[serde(deny_unknown_fields)]
-pub struct RidePhysicsFields { pub overlap_shrink: f32, pub rough: f32, pub rough_most: f32,
-    pub ramp_end: f32, pub ramp_rise: f32, pub leave_kick: f32, pub lift_fall: f32,
-    pub still_climb: f32, pub spring: f32, pub wheel_smoothness: f32 }
-impl TryFrom<RidePhysicsFields> for RidePhysics { type Error = RidePhysicsError; } // error.rs, a case per rule
-```
-It is checked where it is read, by the one route part 09 decides for a checked client file: each value is finite, and `0 < share < 1` where the value is a share. Each field's name carries its unit per step, as part 09's "Units in the file keys" asks, where it has one. `ChassisRun::step` takes `&RidePhysics`.
-
-```rust
 // src/engine_text.rs  (changed)
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum EngineArg<'a> { Number(i64), Text(&'a str) }
@@ -4663,9 +4637,6 @@ App (window end)                                              ownership
 │  ├─ handle Handle<Image> ground  → Assets<Image>
 │  ├─ handle Handle<Image> overlay → Assets<Image>
 │  └─ handle Handle<MinimapMaterial> → Assets<MinimapMaterial>
-├─ entity drawing root
-│  ├─ owns Glide, Transform            (sole writer UnitDrawings::glide)
-│  └─ owns ChassisPose                 (sole writer EffectSteps::step)
 ├─ shared Arc<ModePackages>            (kept: sim client, local/hosted server thread)
 ├─ shared Arc<Pace> ── thread boundary → local server thread (kept)
 ├─ shared Arc<EventSources>, PlayStop ── thread boundary → audio thread (kept)
@@ -4685,11 +4656,8 @@ Update — EffectSystems::Play (chain)
 ├─ FirePlays::play_fires(..., MessageWriter<HeardAt>, MessageWriter<HeldAt>)
 │  └─ ParticleRun::play(&mut self, &EffectBook, &[ListEntry], Vec3, ground, &mut EffectCues)
 ├─ EffectSteps::step(..)                                      (was EffectsPlugin::step)
-│  ├─ ChassisRun::step(step, &RidePhysics, ride)
 │  ├─ ParticleRun::step(&EffectBook, ground, &mut EffectCues)
-│  └─ writes ChassisPose (set_if_neq)                          [no Transform write]
 └─ ParticleMeshes::draw(..)                                   (was EffectsPlugin::draw)
-UnitDrawings::glide(Query<(&Glide, Option<&ChassisPose>, &mut Transform, …)>)   [after EffectSteps::step]
 SoundsPlugin chain
 ├─ voice / unit_sounds(.., MessageWriter<HeardAt>, MessageWriter<HeldAt>)
 └─ play(MessageReader<HeardAt>, MessageReader<HeldAt>, Res<WorldSight>, ..) → spawns AudioPlayer
@@ -4753,16 +4721,6 @@ Test seam — client_module::tests: for each capability subset, add the window e
     - a third texture for the box, which still uploads per pan;
     - Bevy gizmos, which draw in a camera's world and not in a UI node.
   - Sources: GeneralsX `W3DRadar::draw` (`OVERLAY_REFRESH_RATE = 6`, the view box drawn over); Bevy's UI material example (https://github.com/bevyengine/bevy/blob/main/examples/ui/ui_material.rs); the crate's own `screen_fade/fade_material.rs`.
-- **One writer of a drawing root's transform.**
-  - Choice: the chassis step writes a `ChassisPose` component, and `UnitDrawings::glide` composes it and writes the `Transform` once with `set_if_neq`, after the step.
-  - Refused: two sequential writers, whose reset-then-lift marks the root changed every frame.
-  - Source: Bevy's `DetectChangesMut::set_if_neq` skips only an equal write (https://docs.rs/bevy/0.20.1/bevy/ecs/change_detection/trait.DetectChangesMut.html).
-- **The ride's constants are the file's, per its own step.**
-  - Choice: `RidePhysics` in the client file's chassis data, in units of the effects file's step, with the importer writing Zero Hour's values.
-  - Refused:
-    - hard-coded constants, which are one game's and wrong at another step;
-    - SI units converted from the step, which round Zero Hour's exact per-frame values and add a second unit system beside the file's per-step particles.
-  - Sources: AGENTS Direction, "A capability serves every game"; GeneralsX `calcPhysicsXformTreads`/`calcPhysicsXformWheels`; Fiedler, Fix Your Timestep (https://gafferongames.com/post/fix_your_timestep/), on constants tied to the step.
 - **Numbers reach Fluent as numbers.**
   - Choice: `EngineArg::Number` becomes `FluentValue::Number`, and counts in `en.ftl` use plural selectors.
   - Refused: `to_string()`, which defeats Fluent's plural rules.
@@ -4777,10 +4735,6 @@ Test seam — client_module::tests: for each capability subset, add the window e
   - Source: rust.md Layout.
 
 #### 5. Plan
-
-**B1 — Chassis: the file's constants and one transform writer** (F14, F11). Files: `view/effects/chassis_run/{mod.rs, overlap.rs}`, `view/effects/effect_steps.rs`, `view/unit_drawings/mod.rs`, `view/mod.rs` (the order of `glide` after the effects step), `session/client-files/src/chassis.rs`, `apps/import/src/zero_hour/looks/chassis_import/mod.rs`. The Zero Hour check's goldens hold at 30 Hz.
-- [ ] `overlap.rs:79-85,123,130` and `chassis_run/mod.rs:500,628,630`: the constants move into `RidePhysics`, read from the chassis data, and `ChassisRun::step` takes `&RidePhysics`. Add a test that a file at 60 steps a second with values scaled to it rides as one at 30.
-- [ ] `effect_steps.rs:207-232`: write `ChassisPose` and no `Transform`. `unit_drawings/mod.rs:420-455` `glide` composes the pose and runs after `EffectSystems::Play`'s step. Add a test that a chassis at rest on a slope leaves `Transform` unchanged across two frames.
 
 **B2 — Typed engine text and a tooltip written on change** (F17, F9). Files: `engine_text.rs`, `locale/en.ftl`, `command_panel/button.rs`, and the callers of `EngineText::write`.
 - [ ] `engine_text.rs:121-141`: `EngineArg` sets `FluentValue::Number`/`String`. In `en.ftl`, `perk-points`, `time-seconds`, `button-ready` and `idle-workers` get plural selectors. The test's "1 points" becomes "1 point". The tooltip written on change (F9) is B4's `Tooltip::write`.
@@ -4819,7 +4773,6 @@ Test seam — client_module::tests: for each capability subset, add the window e
 
 #### 6. Seen outside the part
 
-- `session/client-files/src/chassis.rs`: the chassis data lacks the ride's constants that the client hard-codes (F14). The fix spans this crate.
 - `docs/design/02-engine-core.md`, A tag marks its unit: it adopts Zero Hour's 30 fade steps as an engine rule (F16).
 - `session/session/src/sim_client/mod.rs:113-139`: `SimClientPlugin::build` inserts the match's resources (`MatchRate`, books) at build. The client's `resource_exists` guards (F3) rely on that order without a test that states it.
 

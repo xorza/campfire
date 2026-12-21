@@ -37,6 +37,10 @@ pub enum EffectsError {
     /// finite.
     #[error("its wrecks' ground does not hold")]
     Wrecks,
+    /// A share of its chassis's ride is past 0 to 1, its roughness, its lift's fall or its least
+    /// climb is below 0, or a number is not finite.
+    #[error("its chassis's ride does not hold")]
+    Rides,
     /// Its treads' speed or a scale of their dust is below 0, or a number is not finite.
     #[error("its treads' dust does not hold")]
     Treads,

@@ -124,16 +124,23 @@ impl Plugin for ViewPlugin {
         app.add_systems(
             Update,
             (
-                UnitDrawings::mourn,
-                UnitDrawings::follow,
-                ShotDrawings::head,
-                UnitDrawings::glide,
-                UnitDrawings::lean,
+                (
+                    UnitDrawings::mourn,
+                    UnitDrawings::follow,
+                    ShotDrawings::head,
+                )
+                    .chain()
+                    // A chassis rides by the glide its drawing follows this frame.
+                    .before(EffectSystems::Play),
+                // A glide places its drawing by the pose its chassis took this frame, before the
+                // effects draw at it.
+                (UnitDrawings::glide, UnitDrawings::lean)
+                    .chain()
+                    .after(EffectSystems::Play)
+                    .before(EffectSystems::Show),
             )
                 .chain()
                 .after(DrawSystems)
-                // A chassis lifts its drawing over the place its glide gives it this frame.
-                .before(EffectSystems::Play)
                 .in_set(ViewSystems),
         );
         app.add_observer(MatchScene::show_end);
