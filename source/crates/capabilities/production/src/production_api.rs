@@ -1,4 +1,4 @@
-use campfire_actions::ActionData;
+use campfire_actions::{ActionData, BarChange};
 use campfire_codec::StructFields;
 use campfire_common::PlayerSlot;
 use campfire_math::Num;
@@ -175,7 +175,7 @@ impl ProductionApi {
                      mode's own orders it may",
                 ),
                 |ctx: &mut Ctx, player: PlayerSlot, filter: Filter| {
-                    Self::making(ctx, player, filter, true)
+                    Self::making(ctx, player, filter, BarChange::Bar)
                 },
             )
             .call(
@@ -185,7 +185,7 @@ impl ProductionApi {
                     "`player` may order the trains and builds `filter` barred again",
                 ),
                 |ctx: &mut Ctx, player: PlayerSlot, filter: Filter| {
-                    Self::making(ctx, player, filter, false)
+                    Self::making(ctx, player, filter, BarChange::Allow)
                 },
             )
             .call(
@@ -203,13 +203,13 @@ impl ProductionApi {
             );
     }
 
-    /// Bars `player` from making what `filter` selects when `barred`, else allows it again.
-    fn making(ctx: &Ctx, player: PlayerSlot, filter: Filter, barred: bool) -> Checked<()> {
+    /// Bars `player` from making what `filter` selects, or allows it again, as `change` says.
+    fn making(ctx: &Ctx, player: PlayerSlot, filter: Filter, change: BarChange) -> Checked<()> {
         let filter = Self::tags_alone(filter)?;
         ctx.queue(ProductionEffect::Making {
             player,
             filter,
-            barred,
+            change,
         })
     }
 

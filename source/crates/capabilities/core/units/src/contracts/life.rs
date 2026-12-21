@@ -95,8 +95,9 @@ impl<'a> UnitLife<'a> {
         }
     }
 
-    /// Whether the unit, `dead` or not, has a life and lives, as `lives` says of a held one.
-    pub fn lives(self, dead: bool) -> bool {
+    /// Whether the unit, `dead` or not, has a life and lives, as `lives` says of a held one: a
+    /// unit of no life holds none, where `lives` counts it living.
+    pub fn holds_living_life(self, dead: bool) -> bool {
         match self {
             Self::Lifeless => false,
             Self::Unheld => !dead,
@@ -170,7 +171,7 @@ mod tests {
         assert_eq!(UnitLife::of(None, true, false), UnitLife::Lifeless);
         // Alive and dead: an unheld life lives until its death, a held one while it is above 0,
         // and none never.
-        let lives = |life: UnitLife<'_>| [false, true].map(|dead| life.lives(dead));
+        let lives = |life: UnitLife<'_>| [false, true].map(|dead| life.holds_living_life(dead));
         assert_eq!(lives(UnitLife::Unheld), [true, false]);
         assert_eq!(lives(UnitLife::Held(&full)), [true, false]);
         assert_eq!(lives(UnitLife::Held(&empty)), [false, false]);

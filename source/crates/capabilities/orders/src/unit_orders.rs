@@ -235,7 +235,8 @@ impl UnitOrders {
                 for (id, entity, (_, &at, walks, _, _, walking, &unit_type, _)) in controlled {
                     let command = BarredOrder::Command(UnitCommand::AttackMove);
                     if attack_moves
-                        && PlayerBars::refuse(player_bars, order.source, unit_type, command)
+                        && player_bars
+                            .is_some_and(|bars| bars.refuses(order.source, unit_type, command))
                     {
                         dropped.refuse(Some(id), OrderDropCause::Barred);
                         continue;
@@ -360,9 +361,10 @@ impl UnitOrders {
                     }
                     _ => None,
                 };
-                if ordered.is_some_and(|ordered| {
-                    PlayerBars::refuse(player_bars, order.source, unit_type, ordered)
-                }) {
+                let refused = ordered
+                    .zip(player_bars)
+                    .is_some_and(|(ordered, bars)| bars.refuses(order.source, unit_type, ordered));
+                if refused {
                     dropped.refuse(Some(id), OrderDropCause::Barred);
                     continue;
                 }

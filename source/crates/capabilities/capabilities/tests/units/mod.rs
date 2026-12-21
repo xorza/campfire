@@ -1118,4 +1118,26 @@ fn a_timed_life_ends_with_the_tick_before_its_end_also_after_a_restore() {
     // Before ticks 0 to 4: alive through its end while dead, and gone after the tick it lived
     // again.
     assert_eq!(alive, [true, true, true, true, false]);
+
+    // A dead unit's timed death waits too: due at tick 2 while dead, it comes due as the unit
+    // lives again before tick 3, and that tick's deaths find it.
+    let mut game = units_match();
+    let id = melee(
+        &mut game,
+        (0, 0, 0),
+        Team::new(0),
+        (TimedDeath::at(Tick::new(2)), Dead),
+    );
+    let mut dead = Vec::new();
+    for tick in 0..5 {
+        if tick == 3 {
+            let entity = game.unit_entity(id);
+            game.entity_mut(entity).remove::<Dead>();
+        }
+        dead.push(game.try_part::<Dead>(id).is_some());
+        game.step();
+    }
+    // Before ticks 0 to 4: dead through its death's tick, living as it lived again, and dead after
+    // that tick.
+    assert_eq!(dead, [true, true, true, false, true]);
 }

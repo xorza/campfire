@@ -1,7 +1,7 @@
 use bevy_ecs::entity::Entity;
 use bevy_ecs::system::{Query, Res, SystemState};
 use bevy_ecs::world::World;
-use campfire_actions::{MakingBar, PlayerBars};
+use campfire_actions::{BarChange, MakingBar, PlayerBars};
 use campfire_common::PlayerSlot;
 use campfire_declarations::ById;
 use campfire_names::Filter;
@@ -29,13 +29,13 @@ pub(crate) enum ProductionEffect {
     },
     /// What the node `unit` holds set to `amount`; nothing to a unit that is no node.
     NodeAmount { unit: StableId, amount: u32 },
-    /// `player` barred from making a unit of a type `filter`, of tags alone, selects when
-    /// `barred`, else allowed it again (04-capabilities/actions.md, A player may be barred from
-    /// making units).
+    /// `player` barred from making a unit of a type `filter`, of tags alone, selects, or allowed
+    /// it again, as `change` says (04-capabilities/actions.md, A player may be barred from making
+    /// units).
     Making {
         player: PlayerSlot,
         filter: Filter,
-        barred: bool,
+        change: BarChange,
     },
     /// Each train the units of `player` queue of a type `filter`, of tags alone, selects
     /// cancelled, as its player's cancel of it (04-capabilities/production.md, A call cancels a
@@ -67,10 +67,10 @@ impl Effect for ProductionEffect {
             Self::Making {
                 player,
                 filter,
-                barred,
+                change,
             } => {
                 let bar = MakingBar::new(filter, Self::made_by(world, filter));
-                PlayerBars::set_making(world, player, bar, barred);
+                PlayerBars::set_making(world, player, bar, change);
             }
             Self::CancelTrains { player, filter } => {
                 let made = Self::made_by(world, filter);

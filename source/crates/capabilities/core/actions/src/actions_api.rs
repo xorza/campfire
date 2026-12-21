@@ -9,7 +9,7 @@ use crate::actions_effect::ActionsEffect;
 use crate::listed_effect::ListedEffects;
 use crate::listed_effect::effect_data::EffectData;
 use crate::planned_effect::PlannedEffect;
-use crate::player_bars::{BarredOrder, TypeBar, UnitCommand};
+use crate::player_bars::{BarChange, BarredOrder, TypeBar, UnitCommand};
 
 /// The script API of the action pipeline: what a unit's actions give it, and the fields of an
 /// action's data that every kind reads.
@@ -45,7 +45,7 @@ impl ActionsApi {
                 ),
                 |ctx: &mut Ctx, player: PlayerSlot, unit_type: UnitType, action: ActionId| {
                     let order = BarredOrder::Action(action);
-                    Self::bar(ctx, player, TypeBar { unit_type, order }, true)
+                    Self::bar(ctx, player, TypeBar { unit_type, order }, BarChange::Bar)
                 },
             )
             .call(
@@ -56,7 +56,7 @@ impl ActionsApi {
                 ),
                 |ctx: &mut Ctx, player: PlayerSlot, unit_type: UnitType, action: ActionId| {
                     let order = BarredOrder::Action(action);
-                    Self::bar(ctx, player, TypeBar { unit_type, order }, false)
+                    Self::bar(ctx, player, TypeBar { unit_type, order }, BarChange::Allow)
                 },
             )
             .call(
@@ -68,7 +68,7 @@ impl ActionsApi {
                 ),
                 |ctx: &mut Ctx, player: PlayerSlot, unit_type: UnitType, command: UnitCommand| {
                     let order = BarredOrder::Command(command);
-                    Self::bar(ctx, player, TypeBar { unit_type, order }, true)
+                    Self::bar(ctx, player, TypeBar { unit_type, order }, BarChange::Bar)
                 },
             )
             .call(
@@ -79,16 +79,16 @@ impl ActionsApi {
                 ),
                 |ctx: &mut Ctx, player: PlayerSlot, unit_type: UnitType, command: UnitCommand| {
                     let order = BarredOrder::Command(command);
-                    Self::bar(ctx, player, TypeBar { unit_type, order }, false)
+                    Self::bar(ctx, player, TypeBar { unit_type, order }, BarChange::Allow)
                 },
             );
     }
 
-    fn bar(ctx: &Ctx, player: PlayerSlot, bar: TypeBar, barred: bool) -> Checked<()> {
+    fn bar(ctx: &Ctx, player: PlayerSlot, bar: TypeBar, change: BarChange) -> Checked<()> {
         ctx.queue(ActionsEffect::Bar {
             player,
             bar,
-            barred,
+            change,
         })
     }
 }

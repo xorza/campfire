@@ -1,17 +1,14 @@
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
-use bevy_ecs::lifecycle::Remove;
-use bevy_ecs::observer::On;
 use bevy_ecs::query::Has;
-use bevy_ecs::system::{Query, ResMut};
 use bevy_ecs::world::World;
 use campfire_common::{Tick, Ticks};
-use campfire_sim::{DueIndex, SimComponent, StableId, TimedKept, TimedProcess, TimedRuns};
+use campfire_sim::{DueIndex, SimComponent, TimedKept, TimedProcess, TimedRuns};
 use campfire_states::{NotSent, Replication};
 use campfire_visibility::DataKind;
 use serde::{Deserialize, Serialize};
 
-use crate::kind::dead::Dead;
+use crate::kind::dead::{Dead, DueWhileLiving};
 use crate::kind::unit_entity::UnitEntity;
 
 /// A timed life, as a ward's or a felled tree's: the first tick the unit no longer lives, at the
@@ -44,19 +41,12 @@ impl Lifespan {
     pub(crate) const fn last_tick(self) -> Tick {
         Tick::new(self.ends.get().saturating_sub(1))
     }
+}
 
-    /// Pushes the unit whose `Dead` goes into the index of the lives that end, at its last tick,
-    /// even one past, as it lives again: an observer of `Dead`'s removal, which runs while the
-    /// unit is still dead, so `due` would read no time.
-    pub(crate) fn revived(
-        removed: On<'_, '_, Remove<Dead>>,
-        lives: Query<'_, '_, (&StableId, &Self)>,
-        index: Option<ResMut<'_, DueIndex<Self>>>,
-    ) {
-        let entity = removed.entity;
-        if let (Ok((&id, life)), Some(mut index)) = (lives.get(entity), index) {
-            index.push(life.last_tick(), id, entity);
-        }
+/// A timed life lives through its last tick.
+impl DueWhileLiving for Lifespan {
+    fn living_due(&self) -> Tick {
+        self.last_tick()
     }
 }
 
@@ -70,7 +60,7 @@ impl TimedProcess for Lifespan {
     type Books = ();
 
     fn due((): &(), (life, dead): (&Self, bool)) -> Option<Tick> {
-        (!dead).then(|| life.last_tick())
+        (!dead).then(|| life.living_due())
     }
 }
 

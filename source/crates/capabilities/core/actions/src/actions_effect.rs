@@ -13,7 +13,7 @@ use campfire_units::{
 };
 use campfire_values::{TrackId, UnitType};
 
-use crate::player_bars::{PlayerBars, TypeBar};
+use crate::player_bars::{BarChange, PlayerBars, TypeBar};
 use crate::spawn_level::SpawnLevel;
 use crate::tethered_end::TetheredEnd;
 
@@ -62,12 +62,12 @@ pub(crate) enum ActionsEffect {
         unit_type: UnitType,
         end: TetheredEnd,
     },
-    /// `bar` barred from `player`, or allowed again (04-capabilities/actions.md, A player may be
-    /// barred from an action).
+    /// `bar` barred from `player`, or allowed again, as `change` says (04-capabilities/actions.md,
+    /// A player may be barred from an action).
     Bar {
         player: PlayerSlot,
         bar: TypeBar,
-        barred: bool,
+        change: BarChange,
     },
 }
 
@@ -220,8 +220,8 @@ impl Effect for ActionsEffect {
             Self::Bar {
                 player,
                 bar,
-                barred,
-            } => PlayerBars::set(world, player, bar, barred),
+                change,
+            } => PlayerBars::set(world, player, bar, change),
         }
     }
 }

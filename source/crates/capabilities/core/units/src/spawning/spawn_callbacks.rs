@@ -23,18 +23,21 @@ impl Callbacks for SpawnCallbacks {
         Some(capability)
     }
 
-    fn register(&mut self, capability: Capability, hook: SpawnCallback) {
-        self.0.register(capability.index(), hook);
+    fn register(&mut self, capability: Capability, callback: SpawnCallback) {
+        self.0.register(capability.index(), callback);
     }
 }
 
 impl SpawnCallbacks {
-    /// Runs each capability's hook once over the units of `entities`, a batch the mode's spawner
-    /// spawned, in the capabilities' order.
-    pub fn run(world: &mut World, entities: &[Entity]) {
-        let hooks = world.resource::<Self>().0;
-        for hook in hooks.iter() {
-            hook(world, entities);
+    /// Runs each capability's callback once over the units of `entities`, a batch the mode's
+    /// spawner spawned, in the capabilities' order; none for no entity.
+    pub(crate) fn run(world: &mut World, entities: &[Entity]) {
+        if entities.is_empty() {
+            return;
+        }
+        let callbacks = world.resource::<Self>().0;
+        for callback in callbacks.iter() {
+            callback(world, entities);
         }
     }
 }

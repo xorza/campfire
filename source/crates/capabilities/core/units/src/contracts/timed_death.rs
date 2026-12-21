@@ -1,17 +1,14 @@
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
-use bevy_ecs::lifecycle::Remove;
-use bevy_ecs::observer::On;
 use bevy_ecs::query::Has;
-use bevy_ecs::system::{Query, ResMut};
 use bevy_ecs::world::World;
 use campfire_common::Tick;
-use campfire_sim::{DueIndex, SimComponent, StableId, TimedKept, TimedProcess, TimedRuns};
+use campfire_sim::{DueIndex, SimComponent, TimedKept, TimedProcess, TimedRuns};
 use campfire_states::{NotSent, Replication};
 use campfire_visibility::DataKind;
 use serde::{Deserialize, Serialize};
 
-use crate::kind::dead::Dead;
+use crate::kind::dead::{Dead, DueWhileLiving};
 use crate::kind::unit_entity::UnitEntity;
 
 /// A timed death, as a timed charge's or a detonation's its maker orders: the tick in whose Resolve
@@ -36,19 +33,12 @@ impl TimedDeath {
     pub const fn tick(self) -> Tick {
         self.at
     }
+}
 
-    /// Pushes the unit whose `Dead` goes into the index of the deaths due, at its tick, even one
-    /// past, as it lives again: an observer of `Dead`'s removal, which runs while the unit is
-    /// still dead, so `due` would read no time.
-    pub(crate) fn revived(
-        removed: On<'_, '_, Remove<Dead>>,
-        deaths: Query<'_, '_, (&StableId, &Self)>,
-        index: Option<ResMut<'_, DueIndex<Self>>>,
-    ) {
-        let entity = removed.entity;
-        if let (Ok((&id, death)), Some(mut index)) = (deaths.get(entity), index) {
-            index.push(death.at, id, entity);
-        }
+/// A timed death comes due at its tick.
+impl DueWhileLiving for TimedDeath {
+    fn living_due(&self) -> Tick {
+        self.at
     }
 }
 
@@ -61,7 +51,7 @@ impl TimedProcess for TimedDeath {
     type Books = ();
 
     fn due((): &(), (death, dead): (&Self, bool)) -> Option<Tick> {
-        (!dead).then_some(death.at)
+        (!dead).then(|| death.living_due())
     }
 }
 

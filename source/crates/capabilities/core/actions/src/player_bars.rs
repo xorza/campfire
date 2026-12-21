@@ -97,6 +97,13 @@ pub enum UnitCommand {
     Sell,
 }
 
+/// Whether a change bars an order, or allows it again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BarChange {
+    Bar,
+    Allow,
+}
+
 impl PlayerBars {
     /// Whether its player may not order `order` of a unit of `unit_type`: a bar of the type names
     /// it, or it is a train or a build of a unit a bar of making selects.
@@ -110,57 +117,57 @@ impl PlayerBars {
             }
     }
 
-    /// Whether `bars`, the order's player's, refuse an order of `source` of `order` to a unit of
-    /// `unit_type`: the mode's own orders none does.
-    pub fn refuse(
-        bars: Option<&Self>,
-        source: CommandSource,
-        unit_type: UnitType,
-        order: BarredOrder,
-    ) -> bool {
-        source == CommandSource::Player && bars.is_some_and(|bars| bars.bars(unit_type, order))
+    /// Whether they, the order's player's, refuse an order of `source` of `order` to a unit of
+    /// `unit_type`: the mode's own orders they never do.
+    pub fn refuses(&self, source: CommandSource, unit_type: UnitType, order: BarredOrder) -> bool {
+        source == CommandSource::Player && self.bars(unit_type, order)
     }
 
-    /// Bars `bar` from `player` when `barred`, else allows it again.
-    pub(crate) fn set(world: &mut World, player: PlayerSlot, bar: TypeBar, barred: bool) {
-        let Some(mut bars) = Self::of_player(world, player, barred) else {
+    /// Bars `bar` from `player`, or allows it again, as `change` says.
+    pub(crate) fn set(world: &mut World, player: PlayerSlot, bar: TypeBar, change: BarChange) {
+        let Some(mut bars) = Self::of_player(world, player, change) else {
             return;
         };
-        match (bars.types.binary_search(&bar), barred) {
-            (Err(at), true) => bars.types.insert(at, bar),
-            (Ok(at), false) => {
+        match (bars.types.binary_search(&bar), change) {
+            (Err(at), BarChange::Bar) => bars.types.insert(at, bar),
+            (Ok(at), BarChange::Allow) => {
                 bars.types.remove(at);
             }
-            (Ok(_), true) | (Err(_), false) => {}
+            (Ok(_), BarChange::Bar) | (Err(_), BarChange::Allow) => {}
         }
     }
 
-    /// Bars `player` from making what `bar` selects when `barred`, else allows the bar of its
-    /// filter again: a filter barred already stays as it was.
-    pub fn set_making(world: &mut World, player: PlayerSlot, bar: MakingBar, barred: bool) {
-        let Some(mut bars) = Self::of_player(world, player, barred) else {
+    /// Bars `player` from making what `bar` selects, or allows the bar of its filter again, as
+    /// `change` says: a filter barred already stays as it was.
+    pub fn set_making(world: &mut World, player: PlayerSlot, bar: MakingBar, change: BarChange) {
+        let Some(mut bars) = Self::of_player(world, player, change) else {
             return;
         };
         let held = bars
             .making
             .iter()
             .position(|held| held.filter == bar.filter);
-        match (held, barred) {
-            (None, true) => bars.making.push(bar),
-            (Some(at), false) => {
+        match (held, change) {
+            (None, BarChange::Bar) => bars.making.push(bar),
+            (Some(at), BarChange::Allow) => {
                 bars.making.remove(at);
             }
-            (Some(_), true) | (None, false) => {}
+            (Some(_), BarChange::Bar) | (None, BarChange::Allow) => {}
         }
     }
 
-    /// The bars of `player`, made when `made` and it holds none, else none when it holds none.
-    fn of_player(world: &mut World, player: PlayerSlot, made: bool) -> Option<Mut<'_, Self>> {
+    /// The bars of `player`, made for a bar when it holds none, and none for an allow when it
+    /// holds none, which has nothing to allow.
+    fn of_player(
+        world: &mut World,
+        player: PlayerSlot,
+        change: BarChange,
+    ) -> Option<Mut<'_, Self>> {
         let entity = world
             .player_entity(player)
             .expect("a player of the session has its entity");
         let mut player = world.entity_mut(entity);
-        if made && !player.contains::<Self>() {
+        if change == BarChange::Bar && !player.contains::<Self>() {
             player.insert(Self::default());
         }
         player.into_mut::<Self>()
@@ -303,14 +310,12 @@ mod tests {
             unit_type: center,
             order,
         }));
-        let refused =
-            |source, unit_type, order| PlayerBars::refuse(Some(&bars), source, unit_type, order);
+        let refused = |source, unit_type, order| bars.refuses(source, unit_type, order);
         let player = CommandSource::Player;
         assert!(refused(player, center, train));
         assert!(refused(player, center, sell));
         assert!(!refused(player, center, build));
         assert!(!refused(player, dozer, train));
         assert!(!refused(CommandSource::Mode, center, train));
-        assert!(!PlayerBars::refuse(None, player, center, train));
     }
 }

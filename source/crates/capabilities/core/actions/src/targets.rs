@@ -266,10 +266,11 @@ impl<S: UnitSight> Targets<'_, '_, S> {
     }
 
     /// Whether a unit, `dead` or not, of `life` and `tags`, may be a target: it has a life and
-    /// lives, as `UnitLife::lives` says, so a held life at 0 that has not died yet is none, and its
+    /// lives, as `UnitLife::holds_living_life` says, so a held life at 0 that has not died yet is none, and its
     /// tags let it be one. This is the one rule of a target, which the script view reads too.
     pub fn targetable(dead: bool, life: UnitLife<'_>, tags: Option<&UnitTags>) -> bool {
-        life.lives(dead) && !tags.is_some_and(|tags| tags.properties.blocks(Block::Target))
+        life.holds_living_life(dead)
+            && !tags.is_some_and(|tags| tags.properties.blocks(Block::Target))
     }
 
     /// The life of a unit that holds `held`, or else is a `body` unit or not, of `unit_type`, as
@@ -304,7 +305,8 @@ impl<S: UnitSight> Targets<'_, '_, S> {
         let (_, _, _, (body, unit_type, held), _, _) = row;
         // The query holds no unit that died.
         let life = self.life(held, body, unit_type);
-        life.lives(false).then(|| Self::living_unit(row))
+        life.holds_living_life(false)
+            .then(|| Self::living_unit(row))
     }
 
     /// The unit of `entity`, when a living unit that may be a target.

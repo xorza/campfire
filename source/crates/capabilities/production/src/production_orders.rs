@@ -190,12 +190,10 @@ impl ProductionOrders {
                         Self::rally::<S>(parts, target, &visible)
                     }
                     ProductionDirective::Sell
-                        if PlayerBars::refuse(
-                            bars.of_player_slot(order.player_slot),
-                            order.source,
-                            *parts.0.0,
-                            BarredOrder::Command(UnitCommand::Sell),
-                        ) =>
+                        if bars.of_player_slot(order.player_slot).is_some_and(|bars| {
+                            let sell = BarredOrder::Command(UnitCommand::Sell);
+                            bars.refuses(order.source, *parts.0.0, sell)
+                        }) =>
                     {
                         Err(ProductionDropCause::Barred)
                     }

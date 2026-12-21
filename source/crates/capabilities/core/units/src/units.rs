@@ -205,8 +205,8 @@ impl Module for Units {
         d.observer(UnitTracker::<GridUnits>::lost_body);
         d.observer(UnitTracker::<GridUnits>::disabled);
         d.observer(UnitTracker::<GridUnits>::enabled);
-        d.observer(Lifespan::revived);
-        d.observer(TimedDeath::revived);
+        d.observer(Dead::revived::<Lifespan>);
+        d.observer(Dead::revived::<TimedDeath>);
         d.check::<Position>(Self::within_bounds);
         d.host::<Position, UnitEntity>();
         d.check::<Team>(Self::teams_known);

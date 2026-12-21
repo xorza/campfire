@@ -89,7 +89,7 @@ pub use crate::index::unit_grid::{GridBuild, GridUnits, UnitGrid, UnitsNear};
 pub use crate::index::unit_tracker::{TrackedUnit, TrackedUnits, Tracking, UnitTracker};
 pub use crate::kind::aim_only::AimOnly;
 pub use crate::kind::avatar::Avatar;
-pub use crate::kind::dead::Dead;
+pub use crate::kind::dead::{Dead, DueWhileLiving};
 pub use crate::kind::entity_filters::{Acting, Casting, NotCasting, Sighted, UnitFilter};
 pub use crate::kind::entity_kinds::EntityKinds;
 pub use crate::kind::firing_rider::FiringRider;

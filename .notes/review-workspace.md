@@ -158,7 +158,7 @@ Each part's own decisions, with their sources, are in its section of Part 3. The
 
 The batches are those of Part 3, named `P<part>-B<n>`, in the order below. A batch keeps its part's files and items. Each batch ends as AGENTS.md's Workflow says: `cargo xtask check`, the tests of its packages, then `cargo xtask gate` before its commit. Waves go most impactful first. Within a wave, batches are independent unless an arrow says otherwise.
 
-6. **Types and one route:** P02-B4, P02-B5, P04-B3, P08-B7, P09-B2 → P09-B3, P09-B4, P12-B2, P12-B3, P12-B4, P12-B5, P13-B3, P13-B4, P13-B5, P13-B6, P14-B3, P14-B5, P06-B3, P14-B9.
+6. **Types and one route:** P02-B5, P04-B3, P08-B7, P09-B2 → P09-B3, P09-B4, P12-B2, P12-B3, P12-B4, P12-B5, P13-B3, P13-B4, P13-B5, P13-B6, P14-B3, P14-B5, P06-B3, P14-B9.
 7. **Granularity and layout:** P06-B4, P14-B4, P12-B6 → P12-B7, P12-B8, P12-B9, P12-B10, P13-B7, P13-B8, P13-B9, P13-B10, P15-B4 → P15-B5, P02-B6, P07-B6, P05-B4.
 8. **Small items:** P01-B1, P01-B2, P01-B3, P02-B7, P02-B8, P03-B5, P04-B5, P04-B6, P04-B7, P06-B5, P07-B5, P09-B5, P09-B6, P09-B7, P10-B4, P11-B4, P14-B8, P15-B6, P12-B11.
 
@@ -466,19 +466,11 @@ Scope: `source/crates/capabilities/core/actions` (~12.5k lines, 106 files) and `
 Both crates are in good health on the Direction's main axes: each module is one `Module` entry with no default methods, every part is declared once in `declare`, a unit spawns in one write (`units/spawning/spawn_at.rs:56-122`), removals and side changes have one path (`units/units_world/mod.rs:116-150`), per-tick systems keep their buffers in `Local`s and walk due indexes. No `unsafe`, no `Rc`/`RefCell`/`Mutex`/`static`; every `Arc` is an immutable book or name table. Module graphs have no production cycle (the one `units` cycle goes through the `internals`-gated `spawning/spawn.rs` → `units`), and both crates sit in the `capabilities/core/` layer.
 
 Root causes of what remains:
-1. **One concept, two shapes** — two `lives` predicates of different meaning, duplicated `revived` observers, asymmetric callback tables, `bool` mode flags.
-2. **`actions` has no internal layout** — 91 root modules, beside `units`' domain grouping; `Units`' impls in two files.
-3. **Comments and the design overstate the change scans** — "visits only what changed" is false for Bevy's `Changed`, and the change-scan budget's table lacks three of this part's passes.
-4. **Hand-built `Action`/`RankValues` literals in tests and fixtures** (7 copies across the workspace).
+1. **`actions` has no internal layout** — 91 root modules, beside `units`' domain grouping; `Units`' impls in two files.
+2. **Comments and the design overstate the change scans** — "visits only what changed" is false for Bevy's `Changed`, and the change-scan budget's table lacks three of this part's passes.
+3. **Hand-built `Action`/`RankValues` literals in tests and fixtures** (7 copies across the workspace).
 
 #### 2. Findings
-
-##### RC3 — One concept, two shapes
-
-- **F6** `units/contracts/life.rs:72-74` vs `:94-106` — Code (one way, Names). `lives(dead, Option<&Life>)` answers "not dead and not emptied" (absent life ⇒ lives), `UnitLife::lives(dead)` answers "has a life and it lives" (`Lifeless` ⇒ false). Two predicates of one name and two meanings; 25 call sites use the first, 6 the second. Names: "One word, one meaning".
-- **F7** `units/contracts/lifespan.rs:51-61`, `units/contracts/timed_death.rs:43-53` — Code (reuse). Two identical `Remove<Dead>` observers that push a revived unit into its timed index, differing only in the tick read; four more of the same shape live outside the part (Seen outside). Each also fires at every despawn of a dead unit that holds the part, as Bevy triggers `Remove` for each component of a despawned entity ([Bevy `Remove`](https://docs.rs/bevy/latest/bevy/ecs/lifecycle/struct.Remove.html)), pushing a gone entity: harmless, as an entry is "a visit, not a promise".
-- **F8** `actions/player_bars.rs:126-137, 140-…` (`set`, `set_making` take `barred: bool`), `actions/actions_effect.rs:63-67` (`Bar { barred: bool }`), `actions/actions_api.rs:85-91` (`bar(.., barred)`) — Interfaces (Types). A `bool` that selects bar versus allow; `true`/`false` at each call site reads only with the declaration. `PlayerBars::refuse(bars: Option<&Self>, …)` (`player_bars.rs:113-121`) takes an `Option` it returns on (push ifs up); its callers hold the option (`orders/src/unit_orders.rs:229`).
-- **F9** `units/contracts/leave_callbacks.rs:46-55` vs `units/spawning/spawn_callbacks.rs:35-41` — Interfaces (symmetry, Names). `LeaveCallbacks::run` is `pub(crate)` and skips an empty batch; `SpawnCallbacks::run` is `pub` (no caller outside `units`) and calls every capability with an empty slice (`Spawner::spawn_all` with no unit). `SpawnCallbacks` names its engine callbacks `hook` (`spawn_callbacks.rs:26, 37-40`), where Names reserves "hook" for scripts.
 
 ##### RC4 — Layout
 
@@ -518,52 +510,6 @@ Only what changes; every other type stays.
 ##### Data structures
 
 ```rust
-// actions/src/player_bars.rs
-/// Whether a change bars an order or allows it again.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BarChange { Bar, Allow }
-impl PlayerBars {
-    pub(crate) fn set(world: &mut World, player: PlayerSlot, bar: TypeBar, change: BarChange);
-    pub fn set_making(world: &mut World, player: PlayerSlot, bar: MakingBar, change: BarChange);
-    /// Whether these bars refuse an order of `source` of `order` to a unit of `unit_type`.
-    pub fn refuses(&self, source: CommandSource, unit_type: UnitType, order: BarredOrder) -> bool;
-}
-// actions/src/actions_effect.rs: ActionsEffect::Bar { player, bar, change: BarChange }
-```
-
-```rust
-// units/src/contracts/life.rs
-impl UnitLife<'_> {
-    /// Whether the unit has a life and it lives (was `lives`).
-    pub fn holds_living_life(self, dead: bool) -> bool;
-}
-// `pub fn lives(dead: bool, life: Option<&Life>) -> bool` stays the one "lives" predicate.
-
-// units/src/kind/dead.rs
-/// A timed part whose time waits while its unit is dead and comes due again as it lives.
-pub trait DueWhileLiving: TimedProcess + Component {
-    /// The tick it comes due at while its unit lives.
-    fn living_due(&self) -> Tick;
-}
-impl Dead {
-    /// The observer of `Dead`'s removal: pushes the unit into `T`'s index at `living_due`.
-    pub fn revived<T: DueWhileLiving>(
-        removed: On<'_, '_, Remove<Dead>>,
-        parts: Query<'_, '_, (&StableId, &T)>,
-        index: Option<ResMut<'_, DueIndex<T>>>,
-    );
-}
-// Lifespan: living_due = last_tick(); TimedDeath: living_due = at. Each `TimedProcess::due` is
-// `(!dead).then(|| part.living_due())`. `d.observer(Dead::revived::<Lifespan>)`, `::<TimedDeath>`.
-
-// units/src/spawning/spawn_callbacks.rs
-impl SpawnCallbacks {
-    /// Runs each capability's callback once over `entities`; none for no entity.
-    pub(crate) fn run(world: &mut World, entities: &[Entity]);
-}
-// `register(&mut self, capability, callback: SpawnCallback)`.
-```
-
 // units/src/map/region_book.rs
 #[derive(Resource, Debug, Default, PartialEq, Eq)] #[component(immutable)]
 pub struct RegionBook(Box<[MapRegion]>);
@@ -581,7 +527,6 @@ impl RankValues { pub const FREE: Self; }        // range 0 m, no cost, no time,
 impl Action { pub fn test(kind: ActionKind, ranks: Vec<RankValues>) -> Self; }  // mode package, no script, no aim
 ```
 
-`UnitsWorld::kill` and `Spawner::{spawn, spawn_all}` keep their signatures; their preconditions become `assert!`.
 
 ##### Ownership graph (changed edges only)
 
@@ -598,19 +543,9 @@ World
 ```
 Every other `Arc` keeps its row of section 3.
 
-##### Call graph (changed paths)
-
-```
-ActionsEffect::Bar { change } .apply
-└─ PlayerBars::set(world, player, TypeBar, BarChange)
-
-Dead removed (observer)
-└─ Dead::revived::<T: DueWhileLiving>(…) → DueIndex<T>::push(T::living_due, id, entity)
-```
-
 ##### Module layout
 
-`units`: unchanged but for `units_rules.rs`, whose `impl Units` (`state_fields`, `rule`) moves into `units.rs`, and `Units::kinds`, inlined into `declare` with the three rider states beside the other `BodyUnit` states. `DueWhileLiving` and `Dead::revived` live in `kind/dead.rs`.
+`units`: unchanged but for `units_rules.rs`, whose `impl Units` (`state_fields`, `rule`) moves into `units.rs`, and `Units::kinds`, inlined into `declare` with the three rider states beside the other `BodyUnit` states.
 
 `actions`, grouped by domain like `units` (file names kept; each folder a `mod.rs` of `pub(crate) mod`s; `needed_level.rs` and `spawn_level.rs`, which the foundation's review moved in from `units`, join `book/`):
 
@@ -646,23 +581,12 @@ The group graph must keep the crate rule "no sibling modules import each other i
 
 - **Incremental ground, whole rebuild only off the monotone path.** The ground follows its lowered samples by lowering in place the new ones and recomputing the coarse cells that hold them; a list that is not a superset of the applied one rebuilds whole. Refused: the whole rebuild at every change (now), which spikes the placing frame with O(grid) work; a dirty flag rebuilt next tick, which leaves the tick's later readers on a stale ground (the current code's own reason for applying at once). Zero Hour lowers one sample at a time (`W3DTerrainVisual::setRawMapHeight`, cited in 00-overview.md, A building flattens the ground under it); the monotone `min` makes the in-place result equal the whole rebuild, which the batch's cross-check test holds.
 - **The base map shared by `Arc` with its book.** `MapBook::space` becomes `Arc<MapSpace>` and `MatchGround` keeps a clone of the pointer for a restore's or a clear's rebuild, as `Cache::clear` takes no world. Refused: a copy (now, one grid of RAM); `Cache::clear(&mut self, &World)`, a change to every cache of the declarations crate for one reader. Verdict per the user's rule: an immutable value too costly to copy, kept by `Arc`.
-- **`BarChange` for bar/allow.** Refused: `barred: bool` (now). Source: [Rust API Guidelines, C-CUSTOM-TYPE](https://rust-lang.github.io/api-guidelines/type-safety.html#c-custom-type).
-- **One `lives`, a second predicate under its own name.** `UnitLife::lives` becomes `holds_living_life`, as it asks another question. Refused: one predicate for both, which would change what one of the two caller sets means.
-- **One generic revival observer.** `Dead::revived::<T: DueWhileLiving>` in `units`, which owns `Dead`. Refused: `sim` owning it, as `sim` does not know `Dead`; six hand copies (now).
 - **`actions` grouped by domain, as `units` is.** Refused: the flat root (now), which gives no reader a map of the pipeline's 91 parts.
 - **Comments say what the scan visits, and the budget's table lists every change scan.** The grid refresh, `hold_waits` and `PublicTimers::list` join `change-scans.md` by the same profiling method; the design's claim stands. Refused: narrowing the design to the passes measured, which hides a growing cost of ~20 scans a tick. The measurement runs only when the user asks for benches (AGENTS.md, Code).
 
 #### 5. Plan
 
 Batches, most impactful first; each leaves `cargo xtask check` and the touched packages' tests green.
-
-##### Batch 4 — one shape per concept (units, actions)
-Files: `units/contracts/life.rs`, `units/kind/dead.rs`, `units/contracts/lifespan.rs`, `units/contracts/timed_death.rs`, `units/units.rs`, `units/spawning/spawn_callbacks.rs`, `actions/player_bars.rs`, `actions/actions_effect.rs`, `actions/actions_api.rs`, the 6 `UnitLife::lives` callers, `orders/src/unit_orders.rs:229`.
-- [ ] `units/contracts/life.rs:94-106` — `UnitLife::lives` — `holds_living_life`.
-- [ ] `units/contracts/lifespan.rs:51-61`, `units/contracts/timed_death.rs:43-53` — duplicate observers — `DueWhileLiving` impls and `Dead::revived::<T>`; `units.rs:178-179` declares `Dead::revived::<Lifespan>`, `::<TimedDeath>`.
-- [ ] `units/spawning/spawn_callbacks.rs:26, 35-41` — `pub run`, empty batch runs, `hook` — `pub(crate)`, returns on an empty batch, `callback`.
-- [ ] `actions/player_bars.rs:113-137` and `set_making`, `actions/actions_effect.rs:63-67`, `actions/actions_api.rs:85-91` — `barred: bool`, `refuse(Option<&Self>)` — `BarChange`, `refuses(&self, …)`.
-- [ ] Test: `player_bars.rs` test's `refuse(None, …)` case moves to the caller's own `Option` handling; a `Dead::revived` case for both parts in the lifespan and timed-death tests.
 
 ##### Batch 5 — shared ownership and visibility (units, actions)
 Files: `units/map/region_book.rs`, `units/types/tag_book/mod.rs`, `actions/slot_kind_book.rs`, `actions/lib.rs`, `units/lib.rs`, `orders/src/priority_effect.rs`, `capabilities/tests/orders/guard.rs`, the three outside readers of `SlotKindBook.0`.
@@ -690,7 +614,7 @@ Files: `units/index/unit_tracker.rs`, `actions/holds.rs`, `docs/research/change-
 #### 6. Seen outside the part
 
 - `crates/capabilities/orders/src/priority_effect.rs:48` — clones `TagBook`'s `Arc` only to hold `PrioritySets` mutably beside it.
-- `crates/capabilities/combat/src/pulse_times.rs:301`, `combat/src/turret/aiming.rs:25`, `orders/src/next_turn.rs:104`, `production/src/train_queue.rs:79` — four more hand-written `Remove<Dead>` revival observers (F7).
+- `crates/capabilities/combat/src/pulse_times.rs:301`, `combat/src/turret/aiming.rs:25`, `orders/src/next_turn.rs:104`, `production/src/train_queue.rs:79` — four more hand-written `Remove<Dead>` revival observers, each of its own shape, beside `Dead::revived::<T: DueWhileLiving>`.
 - `crates/capabilities/navigation/src/deck_walking.rs:65-69` — chooses `drain_life` or `kill` by whether the unit holds a life, the precondition `kill` asserts.
 - `crates/capabilities/combat/src/pulse_times.rs` — another hand-built full `RankValues` literal (F13).
 
