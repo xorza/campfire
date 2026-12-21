@@ -3,7 +3,7 @@ use core::net::{IpAddr, SocketAddr};
 use bytes::{Bytes, BytesMut};
 use campfire_net_core::Instant;
 use campfire_net_packets::{
-    ConnectionId, Datagram, Established, Establishing, Outbound, Protection,
+    ConnectionId, Datagram, Established, EstablishedRoute, Establishing, Outbound, Protection,
 };
 use rustls::AlertDescription;
 use rustls::quic::{Connection, KeyChange, Keys};
@@ -245,9 +245,7 @@ impl PendingHandshake {
             peer: self.from,
             local: self.local,
             protection: Protection::Sealed(Box::new(seal)),
-            prefix: None,
-            route: Some(self.connection_id),
-            reset_token: None,
+            route: EstablishedRoute::ById(self.connection_id),
             binding: Some(binding(tls)),
             early: self.early,
         });

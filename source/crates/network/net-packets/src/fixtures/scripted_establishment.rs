@@ -10,6 +10,7 @@ use crate::datagram_io::Datagram;
 use crate::establish::{
     ClientEstablish, Establish, Established, Establishing, PathCheck, ReadCost, ServerEstablish,
 };
+use crate::established_route::EstablishedRoute;
 use crate::protection::Protection;
 use crate::stateless_reset;
 
@@ -30,8 +31,8 @@ pub enum Opens {
 /// read of a handshake's datagram costs. Unscripted, it is the plain establishment.
 #[derive(Debug, Default)]
 pub struct ScriptedEstablishment {
-    route: Option<ConnectionId>,
-    reset_token: Option<[u8; stateless_reset::TOKEN_LEN]>,
+    /// The route of each packet session it makes; by address when none.
+    route: Option<EstablishedRoute>,
     binding: Option<ChannelBinding>,
     opens: Opens,
     checks_paths: bool,
@@ -45,17 +46,25 @@ pub struct ScriptedEstablishment {
 }
 
 impl ScriptedEstablishment {
-    /// Routes each packet session it makes by `route`.
+    /// Routes each packet session it makes by `route`, as a server's that checks paths.
     #[must_use]
-    pub const fn with_route(mut self, route: ConnectionId) -> Self {
-        self.route = Some(route);
+    pub fn with_route(mut self, route: ConnectionId) -> Self {
+        self.route = Some(EstablishedRoute::ById(route));
         self
     }
 
-    /// Ends each packet session it makes at a stateless reset that ends in `token`.
+    /// Makes each packet session a client's whose datagrams start with `prefix`, which a
+    /// stateless reset that ends in `token` ends.
     #[must_use]
-    pub const fn with_reset_token(mut self, token: [u8; stateless_reset::TOKEN_LEN]) -> Self {
-        self.reset_token = Some(token);
+    pub fn with_client_route(
+        mut self,
+        prefix: ConnectionId,
+        token: [u8; stateless_reset::TOKEN_LEN],
+    ) -> Self {
+        self.route = Some(EstablishedRoute::Client {
+            prefix,
+            reset_token: Secret::new(token),
+        });
         self
     }
 
@@ -98,9 +107,7 @@ impl ScriptedEstablishment {
             peer,
             local: None,
             protection: Protection::Plain,
-            prefix: None,
-            route: self.route,
-            reset_token: self.reset_token.map(Secret::new),
+            route: self.route.clone().unwrap_or(EstablishedRoute::ByAddress),
             binding: self.binding,
             early,
         }
@@ -128,7 +135,7 @@ impl Establish for ScriptedEstablishment {
         None
     }
 
-    fn ended(&mut self, _: Option<ConnectionId>) {}
+    fn ended(&mut self, _: &EstablishedRoute) {}
 
     fn abandon(&mut self, _: &mut Establishing) {
         self.accepting = false;

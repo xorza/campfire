@@ -134,7 +134,7 @@ impl ReceiveSide {
                     trace!("refused a packet over the receive budget");
                 }
                 Err(error) => {
-                    drop(queues.opened());
+                    queues.drop_opened();
                     return Err(error);
                 }
             }

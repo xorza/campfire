@@ -17,6 +17,7 @@ mod endpoint_setup;
 mod endpoint_vitals;
 mod endpoint_vitals_reader;
 mod establish;
+mod established_route;
 #[cfg(feature = "internals")]
 mod fixtures;
 mod header;
@@ -58,6 +59,7 @@ pub use crate::endpoint_vitals_reader::EndpointVitalsReader;
 pub use crate::establish::{
     ClientEstablish, Establish, Established, Establishing, PathCheck, ReadCost, ServerEstablish,
 };
+pub use crate::established_route::EstablishedRoute;
 pub use crate::io_failed::IoFailed;
 pub use crate::open_error::OpenError;
 pub use crate::packet_session_setup::PacketSessionSetup;

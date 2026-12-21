@@ -571,7 +571,7 @@ fn a_protocol_violation_admits_and_accepts_nothing() {
         let received = linked.receiver.receive(&mut linked.queues, Instant::ZERO);
         assert_eq!(received, Err(expected));
         assert_eq!(linked.queues.take_accepted().count(), 0, "{expected:?}");
-        assert_eq!(linked.queues.opened().count(), 0, "{expected:?}");
+        assert!(linked.queues.pop_opened().is_none(), "{expected:?}");
         assert_eq!(
             (
                 linked.receiver.backlog().partial_fragments,

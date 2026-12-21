@@ -37,8 +37,7 @@ impl Inbox {
     /// Takes, in the frame between its two steps, what each link's packet session handed it.
     fn take(mut links: Query<'_, '_, (Entity, &mut Link)>, mut inbox: ResMut<'_, Self>) {
         for (entity, mut link) in &mut links {
-            let opened: Vec<_> = link.packet_session.opened().collect();
-            for payload in opened {
+            while let Some(payload) = link.packet_session.pop_opened() {
                 if !inbox.refuse {
                     link.packet_session.accept(payload.number);
                 }

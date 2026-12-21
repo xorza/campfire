@@ -110,7 +110,8 @@ fn a_disconnect_lets_the_frames_payload_leave_first() {
                     LinkDirection::ServerToClient => stepper.client_world_mut(0),
                 };
                 if let Some(mut link) = world.get_mut::<Link>(receiver) {
-                    let opened = link.packet_session.opened();
+                    let queues = &mut link.packet_session;
+                    let opened = core::iter::from_fn(|| queues.pop_opened());
                     read.extend(opened.map(|opened| opened.payload.to_vec()));
                 }
             };

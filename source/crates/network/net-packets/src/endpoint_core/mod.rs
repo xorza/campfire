@@ -9,7 +9,7 @@ use core::num::NonZeroUsize;
 use std::collections::{BTreeMap, BinaryHeap, VecDeque};
 
 use bytes::Buf;
-use campfire_common::{ChannelBinding, Secret};
+use campfire_common::ChannelBinding;
 use campfire_net_core::Instant;
 use campfire_net_emulator::LinkConditioner;
 use campfire_net_payload::{AppCode, UnlinkReason};
@@ -22,6 +22,7 @@ use crate::endpoint_core::host::{Host, OpenedSession};
 use crate::endpoint_pieces::EndpointSide;
 use crate::endpoint_vitals::{EndpointSection, EndpointVitals};
 use crate::establish::{Established, Establishing, ReadCost};
+use crate::established_route::EstablishedRoute;
 use crate::header::IO_BIT;
 use crate::packet_session::{PacketSession, PathOutcome, Received};
 use crate::packet_session_setup::PacketSessionSetup;
@@ -81,16 +82,17 @@ enum Routed {
 
 impl PeerRoutes {
     /// Routes the packet session an establishment made with the peer at `address`, routed by
-    /// `route`, to `slot`. An establishment gives a route where it checks paths, and only there.
-    fn insert(&mut self, route: Option<ConnectionId>, address: SocketAddr, slot: usize) {
+    /// `route`, to `slot`. An establishment gives an ID route where it checks paths, and only
+    /// there, as the endpoint's routes were made for it.
+    fn insert(&mut self, route: &EstablishedRoute, address: SocketAddr, slot: usize) {
         let replaced = match (self, route) {
-            (Self::ById(slots), Some(id)) => slots.insert(id, slot),
-            (Self::ByAddress(slots), None) => slots.insert(address, slot),
-            (Self::ById(_), None) => {
-                panic!("an establishment that checks paths routes each packet session by an ID")
-            }
-            (Self::ByAddress(_), Some(_)) => {
-                panic!("an establishment that checks no path routes each packet session by address")
+            (Self::ById(slots), EstablishedRoute::ById(id)) => slots.insert(*id, slot),
+            (
+                Self::ByAddress(slots),
+                EstablishedRoute::Client { .. } | EstablishedRoute::ByAddress,
+            ) => slots.insert(address, slot),
+            (routes, route) => {
+                panic!("an endpoint routing {routes:?} takes a packet session routed {route:?}")
             }
         };
         debug_assert!(replaced.is_none(), "one packet session holds each route");
@@ -123,18 +125,20 @@ impl PeerRoutes {
 
     /// Forgets the route to `slot`, by `route` or by `address`, unless it leads to another slot
     /// by now, as an address does once its peer opened a new packet session from it.
-    fn remove(&mut self, route: Option<ConnectionId>, address: SocketAddr, slot: usize) {
-        match self {
-            Self::ById(slots) => {
-                let id = route.expect("a packet session routed by ID holds its route");
-                if slots.get(&id) == Some(&slot) {
-                    slots.remove(&id);
+    fn remove(&mut self, route: &EstablishedRoute, address: SocketAddr, slot: usize) {
+        match (self, route) {
+            (Self::ById(slots), EstablishedRoute::ById(id)) => {
+                if slots.get(id) == Some(&slot) {
+                    slots.remove(id);
                 }
             }
-            Self::ByAddress(slots) => {
+            (Self::ByAddress(slots), _) => {
                 if slots.get(&address) == Some(&slot) {
                     slots.remove(&address);
                 }
+            }
+            (Self::ById(_), EstablishedRoute::Client { .. } | EstablishedRoute::ByAddress) => {
+                unreachable!("an endpoint routing by ID took only packet sessions routed by ID")
             }
         }
     }
@@ -175,9 +179,6 @@ enum EndWait {
 struct Peer<C> {
     packet_session: PacketSession,
     key: PeerKey,
-    /// The token of the peer's stateless reset, which ends the packet session with no packet it
-    /// opens.
-    reset_token: Option<Secret<{ stateless_reset::TOKEN_LEN }>>,
     address: SocketAddr,
     /// The address the host last heard: the one the packet session opened at, then each that
     /// `Host::moved` told.
@@ -186,7 +187,9 @@ struct Peer<C> {
     local: Option<IpAddr>,
     /// A new address the peer's packets came from, which its packet session checks.
     candidate: Option<SocketAddr>,
-    route: Option<ConnectionId>,
+    /// How its datagrams route; on a client, the token of the server's stateless reset, which
+    /// ends the packet session with no packet it opens.
+    route: EstablishedRoute,
     carry: Carry<C>,
     end_wait: EndWait,
     /// The largest datagram the IO carries to the peer, read as the packet session opened: a
@@ -400,10 +403,10 @@ impl<C: Carrier> EndpointCore<C> {
                 // with it, as its carrier is the new one's.
                 self.free.clear();
                 for peer in self.peers.drain(..).flatten() {
-                    establish.ended(peer.route);
+                    establish.ended(&peer.route);
                 }
                 for established in self.establishing.established.drain(..) {
-                    establish.ended(established.route);
+                    establish.ended(&established.route);
                 }
                 self.establishing.failed = None;
                 self.news.clear();
@@ -441,7 +444,7 @@ impl<C: Carrier> EndpointCore<C> {
     fn abandon(&mut self) {
         let establish = self.side.establish();
         for established in self.establishing.established.drain(..) {
-            establish.ended(established.route);
+            establish.ended(&established.route);
         }
         self.establishing.failed = None;
         establish.abandon(&mut self.establishing);
@@ -581,8 +584,8 @@ impl<C: Carrier> EndpointCore<C> {
                 // It stays while its host has yet to hear its end, and while it drains, routed,
                 // so its peer's repeats of the close find it.
                 if peer.carry == Carry::Released && peer.packet_session.is_over() {
-                    self.side.establish().ended(peer.route);
-                    self.routes.remove(peer.route, peer.address, key.slot);
+                    self.side.establish().ended(&peer.route);
+                    self.routes.remove(&peer.route, peer.address, key.slot);
                     *slot = None;
                     self.free.push(key.slot);
                 } else if !peer.waits_for_frame() {
@@ -681,10 +684,7 @@ impl<C: Carrier> EndpointCore<C> {
         let peer = self.peers[slot]
             .as_mut()
             .expect("a slot that routes holds a peer");
-        if peer
-            .reset_token
-            .as_ref()
-            .is_some_and(|token| stateless_reset::matches(&payload, token))
+        if (peer.route.reset_token()).is_some_and(|token| stateless_reset::matches(&payload, token))
         {
             peer.packet_session.reset();
             Self::schedule(peer, &mut self.timers, now);
@@ -723,9 +723,9 @@ impl<C: Carrier> EndpointCore<C> {
         let held = &mut self.peers[slot];
         let peer = held.as_mut().expect("a slot that routes holds a peer");
         peer.packet_session.end_drain();
-        self.routes.remove(peer.route, peer.address, slot);
+        self.routes.remove(&peer.route, peer.address, slot);
         if peer.carry == Carry::Released {
-            self.side.establish().ended(peer.route);
+            self.side.establish().ended(&peer.route);
             *held = None;
             self.free.push(slot);
         } else if !peer.waits_for_frame() {
@@ -758,9 +758,7 @@ impl<C: Carrier> EndpointCore<C> {
             peer: address,
             local,
             protection,
-            prefix,
             route,
-            reset_token,
             binding,
             early,
         } = established;
@@ -773,14 +771,14 @@ impl<C: Carrier> EndpointCore<C> {
             id: self.next_id,
         };
         self.next_id += 1;
-        let mut packet_session = PacketSession::new(protection, prefix, self.setup, now);
+        let mut packet_session = PacketSession::new(protection, route.prefix(), self.setup, now);
         // Each end's first packet tells its peer the packet session is open: a client's server
         // spawns its link, and a server's client stops sending its handshake's end.
         packet_session.ping(now, &mut self.transmits);
+        self.routes.insert(&route, address, slot);
         let mut peer = Peer {
             packet_session,
             key,
-            reset_token,
             address,
             told: address,
             local,
@@ -798,7 +796,6 @@ impl<C: Carrier> EndpointCore<C> {
             address,
             binding,
         });
-        self.routes.insert(route, address, slot);
         self.peers[slot] = Some(peer);
         for datagram in early {
             self.deliver(now, datagram, mtu);

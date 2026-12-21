@@ -1,13 +1,12 @@
 use core::net::{IpAddr, SocketAddr};
 
-use campfire_common::{ChannelBinding, Secret};
+use campfire_common::ChannelBinding;
 use campfire_net_core::Instant;
 use campfire_net_payload::UnlinkReason;
 
-use crate::connection_id::ConnectionId;
 use crate::datagram_io::{Datagram, Outbound};
+use crate::established_route::EstablishedRoute;
 use crate::protection::Protection;
-use crate::stateless_reset;
 
 /// How an endpoint makes its packet sessions: at once and plain in-process, or by a handshake that
 /// gives the seal over a network. The endpoint calls it with the datagrams that are not a
@@ -25,7 +24,7 @@ pub trait Establish: Send + core::fmt::Debug + 'static {
     fn next_deadline(&self) -> Option<Instant>;
 
     /// The packet session it established, routed by `route`, left the endpoint.
-    fn ended(&mut self, route: Option<ConnectionId>);
+    fn ended(&mut self, route: &EstablishedRoute);
 
     /// Ends every establishment under way, each with a last word to its peer in `out`, and on a
     /// server takes no new peer until it accepts again: none reports `established` or `failed`
@@ -90,13 +89,7 @@ pub struct Established {
     /// The local address the peer's datagrams came to, which the packet session's leave from.
     pub local: Option<IpAddr>,
     pub protection: Protection,
-    /// The connection ID each datagram this end sends starts with, which the peer's IO routes it
-    /// by.
-    pub prefix: Option<ConnectionId>,
-    /// The connection ID that starts each of the peer's datagrams to this end, which routes them.
-    pub route: Option<ConnectionId>,
-    /// The token of the peer's stateless reset.
-    pub reset_token: Option<Secret<{ stateless_reset::TOKEN_LEN }>>,
+    pub route: EstablishedRoute,
     /// The binding of the TLS packet session that made the packet session.
     pub binding: Option<ChannelBinding>,
     /// The peer's datagrams that came before the packet session was made, in the order they came,

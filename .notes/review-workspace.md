@@ -158,7 +158,7 @@ Each part's own decisions, with their sources, are in its section of Part 3. The
 
 The batches are those of Part 3, named `P<part>-B<n>`, in the order below. A batch keeps its part's files and items. Each batch ends as AGENTS.md's Workflow says: `cargo xtask check`, the tests of its packages, then `cargo xtask gate` before its commit. Waves go most impactful first. Within a wave, batches are independent unless an arrow says otherwise.
 
-6. **Types and one route:** P11-B2, P03-B3, P03-B4, P02-B3, P02-B4, P02-B5, P04-B3, P08-B7, P09-B2 → P09-B3, P09-B4, P12-B2, P12-B3, P12-B4, P12-B5, P13-B3, P13-B4, P13-B5, P13-B6, P14-B3, P14-B5, P06-B3, P14-B9.
+6. **Types and one route:** P03-B3, P03-B4, P02-B3, P02-B4, P02-B5, P04-B3, P08-B7, P09-B2 → P09-B3, P09-B4, P12-B2, P12-B3, P12-B4, P12-B5, P13-B3, P13-B4, P13-B5, P13-B6, P14-B3, P14-B5, P06-B3, P14-B9.
 7. **Granularity and layout:** P06-B4, P14-B4, P12-B6 → P12-B7, P12-B8, P12-B9, P12-B10, P13-B7, P13-B8, P13-B9, P13-B10, P15-B4 → P15-B5, P02-B6, P07-B6, P05-B4.
 8. **Small items:** P01-B1, P01-B2, P01-B3, P02-B7, P02-B8, P03-B5, P04-B5, P04-B6, P04-B7, P06-B5, P07-B5, P09-B5, P09-B6, P09-B7, P10-B4, P11-B4, P14-B8, P15-B6, P12-B11.
 
@@ -186,6 +186,7 @@ The user took these, each folded into its part with its options refused; the fir
 
 ## Changed
 
+- **P11-B2, the seams typed.** The established route is one sum type, and a mismatch with the endpoint's routing is one panic, as a type cannot hold that an endpoint and its establishment agree; the queues keep one type, with `opened()` gone for `drop_opened`, as a view each holder of `Link`'s public queues takes for either side holds no seam: both crates reach them through that field, and a lower crate cannot grant a side to one upper crate.
 - **P08-B6, the chain history's window.** `ChainHistory::of` takes its `most`, which `ChainHistory::window` gives of the joined terms and the server pin's rate, as the host knows the rate by its pin and not by a `MatchRate`; nothing is reserved at `of`, as a server's terms bound `most` by nothing; a server copy before the history's start or its last receipt stays rewritten, by `HeadAt::Confirmed`, as the server's word put the chain past it, and only one between that and the window is forgotten; and a forgotten start closes its link with a new `CloseCode::ChainForgotten`.
 - **P08-B5, untrusted Nostr input and relay I/O.** Each relay's worker keeps a `PublishCause`, its URL beside it, as a close's `unwritten` is a function pointer that holds no URL, and the writer's failure is the list of its relays'; `LatestWriter::close_all` closes them all in one wait, as their drops one after another would wait 2 s each; `MOST_RELAYS` is the `relays` crate's, and the server's command line refuses a listing on more relays, as the writer asserts the cap; a delegation checks its keys are points after its signature, as a point's decompression costs more than the id's hash.
 - **P08-B4, a think's buffers and its names.** The map's markers are found by name on the mode's map, as `MapMarkers::named`, since no book holds them; and no allocation audit holds a think, as a think runs Rhai and each order its script gives carries its own names, which allocate apart from the kept buffers.
@@ -2206,31 +2207,11 @@ These crates are in good health. Every parser of untrusted bytes I read is bound
 
 There are no module cycles in production code. The only one is `driven_net ↔ map_io` in port-map, and it is test-only. Every crate dependency respects layering.md: since the foundation's review, `net-stack` takes no IO crate, and the crate that names an IO adds its plugin.
 
-The review's R1, a ready list a hostile peer could grow past its channel's count, is fixed (11-net-stack/transport.md, A channel holds a count of messages). What is left traces to three root causes:
+The review's R1, a ready list a hostile peer could grow past its channel's count, is fixed (11-net-stack/transport.md, A channel holds a count of messages), and R2, the seams' types, by P11-B2. What is left traces to one root cause:
 
-- **R2:** the types at the two seams (`Established` and `PacketSessionQueues`) do not encode which side holds what, so runtime `panic!`/`expect` calls guard shapes a type could hold.
 - **R4:** gaps in the docs and tests: one design line is stale, and the port-map parsers lack the seeded mutation test the design asks of every parser.
 
 #### 2. Findings
-
-##### R2 — Seam types that do not hold their shape
-
-- `net-packets/src/establish.rs:95-99` — **Types.**
-  - **Defect.** `Established` carries `prefix`, `route` and `reset_token` as three independent `Option`s. Only three of the eight combinations are valid:
-    - a sealed client: prefix and reset token;
-    - a server that checks paths: route;
-    - a plain session or an address-routed one: none.
-  - **Where the invalid ones are caught at run time:**
-    - `PeerRoutes::insert` panics on the two mismatches (`net-packets/src/endpoint_core/mod.rs:90`, `:93`).
-    - `PeerRoutes::remove` uses `expect` (`:129`).
-    - `ServerSide::ended` uses `expect` (`net-udp/src/secure_establishment/server_side.rs:285`).
-  - `Establish::ended(route: Option<ConnectionId>)` passes the same untyped `Option` along.
-- `net-payload/src/packet_session_queues.rs:94-160` — **Interfaces.**
-  - **Defect.** `PacketSessionQueues` makes both sides' operations `pub` on one type:
-    - the frame's: `send`, `accept`, `pop_opened`, `fates`, `budget`;
-    - the packet session's: `push_opened`, `push_fate`, `set_room`, `set_rtt_samples`, `set_max_payload`, `take_sends`, `take_accepted`.
-  - So "the frame never sees a packet number before it is sent, and the packet session never calls the transport" (11-net-stack/packet-session.md, The seam is a set of queues on `Link`) is held by review, not by a type, against AGENTS.md "What can be forgotten is a type".
-  - **Two routes for one read.** `opened()` (a drain) and `pop_opened()` both read opened payloads. `opened()` has one production caller, which drops it (`net-channels/src/channels/receive_side.rs:137`).
 
 ##### R4 — Docs and tests
 
@@ -2270,66 +2251,10 @@ No `Rc`, `RefCell`, `OnceLock`, `LazyLock`, `static mut` or `thread_local!` in t
 
 #### 4. Proposal
 
-Root causes removed: R2 (the seams typed), R4 (the document fixed, mutation tests added).
+Root causes removed: R4 (the document fixed, mutation tests added).
 
 ##### Data structures
 
-```rust
-// net-packets/src/established_route.rs (new; re-exported from lib.rs)
-/// How an established packet session's datagrams route, by its side and its IO.
-#[derive(Debug)]
-pub enum EstablishedRoute {
-    /// A sealed client's: the server's connection ID prefixes each datagram it sends, and the
-    /// server's reset token ends it. The client's endpoint routes it by address.
-    Client { prefix: ConnectionId, reset_token: Secret<{ stateless_reset::TOKEN_LEN }> },
-    /// A server's that checks paths: the client's datagrams start with this ID.
-    ById(ConnectionId),
-    /// Routed by the peer's address: a plain session, or a server that checks no path.
-    ByAddress,
-}
-```
-- Replaces `Established::{prefix, route, reset_token}` with `pub route: EstablishedRoute`.
-- **Invariant:** a prefix and a reset token exist only on a client, and an ID route only on a server. The enum holds this.
-- **Panics removed:** `PeerRoutes::insert` keeps one panic, for `ById` on an endpoint without a path check (the endpoint's routing is fixed at construction). The other mismatch panic and both `expect`s go.
-- `Peer` keeps an `EstablishedRoute` in place of `route`/`reset_token`/the session's `prefix`. The packet session's `prefix` becomes `match route { Client { prefix, .. } => Some(prefix), _ => None }`, made once in `open`.
-- `Establish::ended(&mut self, route: &EstablishedRoute)`. `ServerSide::ended` releases on `ById(id)`; `ByAddress` and `Client` do nothing, so no `expect` is needed.
-
-```rust
-// net-payload/src/packet_session_queues.rs
-pub struct PacketSessionQueues { /* fields unchanged, private */ }
-impl PacketSessionQueues {
-    pub fn frame(&mut self) -> FrameQueues<'_>;
-    pub fn session(&mut self) -> SessionQueues<'_>;
-    pub fn clear(&mut self);
-}
-/// The frame's side: what it sends and accepts, and what the session opened and told.
-pub struct FrameQueues<'a>(&'a mut PacketSessionQueues);
-impl FrameQueues<'_> {
-    pub fn send(&mut self, token: PayloadToken, kind: PayloadKind, payload: BytesMut);
-    pub fn accept(&mut self, number: PacketNumber);
-    pub fn pop_opened(&mut self) -> Option<OpenedPayload>;
-    pub fn drop_opened(&mut self);           // replaces the one `opened()` caller
-    pub fn fates(&mut self) -> vec::Drain<'_, PayloadFate>;
-    pub fn rtt_samples(&self) -> &[Duration];
-    pub const fn budget(&self) -> usize;
-    pub const fn max_payload(&self) -> usize;
-}
-/// The packet session's side.
-pub struct SessionQueues<'a>(&'a mut PacketSessionQueues);
-impl SessionQueues<'_> {
-    pub fn push_opened(&mut self, payload: OpenedPayload);
-    pub fn push_fate(&mut self, fate: PayloadFate);
-    pub fn set_rtt_samples(&mut self, samples: impl IntoIterator<Item = Duration>);
-    pub const fn set_room(&mut self, room: usize, overhead: usize, payloads: usize);
-    pub const fn set_max_payload(&mut self, max_payload: usize);
-    pub fn take_sends(&mut self) -> vec_deque::Drain<'_, OutgoingPayload>;
-    pub fn take_accepted(&mut self) -> vec::Drain<'_, PacketNumber>;
-}
-```
-- **Invariant:** each crate reaches only its side. `net-channels` and `net-transport` take `FrameQueues`; `net-packets` takes `SessionQueues`. The view types hold this.
-- `opened()` goes, which removes the second route.
-
-- `PacketSession::hand_over(&mut self, queues: SessionQueues<'_>, ..)` and `take_over(.., queues: SessionQueues<'_>, ..)` change their signatures only. The same goes for `Host::queues` (it returns `&mut PacketSessionQueues`; callers take `.session()` or `.frame()`) and `OpenedSession::carry`.
 - `Reader::read_varint` copies its tail with `copy_to_slice` in place of `split_len`.
 - `RouterHttp::send` keeps the parse position of a chunked body: a `ChunkedBody { body: Vec<u8>, consumed: usize }` that `chunks` resumes, so each read parses only its new bytes.
 - `EndpointRuntime<Io, C>: Clone`; `Endpoint.runtime: EndpointRuntime<Io, Entity>`. `PacketSessionLink.endpoint` holds a `Weak<dyn ClosePacketSession>` made from a closer that holds a `Weak<SharedCore<Entity>>` and the `Io::Handle`.
@@ -2344,31 +2269,11 @@ Endpoint<Io>                                       ownership
 └─ owns Driver::Thread(Worker) ── thread boundary: a clone of EndpointRuntime moves in
 LinkOf entity
 └─ owns PacketSessionLink { weak Weak<SharedCore> closer, PeerKey }
-EndpointCore<C>
-└─ owns Vec<Option<Peer<C>>>
-   └─ Peer owns EstablishedRoute (replaces route + reset_token)
-Link (net-link)
-└─ owns PacketSessionQueues
-   ├─ borrow &mut → FrameQueues   (transport systems, one frame step)
-   └─ borrow &mut → SessionQueues (EndpointCore::frame_start/frame_end, under the core lock)
 ```
 
 ##### Call graph (changed paths)
 
 ```
-ReceiveSide::read(&mut self, queues: FrameQueues<'_>, now) -> Result<Option<TickInstant>, ReceiveError>
-├─ FrameQueues::pop_opened() -> Option<OpenedPayload>
-├─ ReceiveSide::read_packet(kind, Bytes) -> Result<PacketOutcome, ReceiveError>
-├─ FrameQueues::accept(number)                  [only on Admitted]
-└─ FrameQueues::drop_opened()                   [on Err]
-
-EndpointCore::open(now, Established{ route: EstablishedRoute, .. }, mtu)
-├─ PeerRoutes::insert(&EstablishedRoute, address, slot)   [panic only on ById without path check]
-└─ PacketSession::new(protection, route.prefix(), setup, now)
-EndpointCore::poll_due / give_way
-└─ Establish::ended(&EstablishedRoute)
-   └─ ServerSide: ById(id) → Admission::release(id)
-
 UdpIo::wait(timeout) -> ()          [I/O; panics on a poller error]
 EndpointCore::pass(now, mtu, out) -> HoldRest
 └─ LinkConditioner::pop_packet(now)  ≤ room per hold
@@ -2376,29 +2281,14 @@ EndpointCore::pass(now, mtu, out) -> HoldRest
 
 ##### Module layout
 
-- `net-packets/src/established_route.rs`: `EstablishedRoute`, new. `lib.rs` adds `pub use crate::established_route::EstablishedRoute`.
-- `net-payload/src/packet_session_queues.rs` gains `frame_queues.rs` and `session_queues.rs` beside it, one type per file. `lib.rs` exports both views.
 - No new module edges. The cycle check stays empty.
 
 ##### Decisions
 
-- **An established session's route is a sum type.** It makes illegal states unrepresentable (the user's rule) and removes the runtime `panic!`/`expect` guards.
-  - Refused: keeping the `Option`s with a checked constructor. The constructor would only move the same panics.
-- **The queues hand each side a view of its own.** This follows the split-halves pattern of `tokio::sync::mpsc` `Sender`/`Receiver` and quinn-proto's `Endpoint`/`Connection` split, so each crate's compiler holds the seam rule.
-  - Refused: two structs on `Link`, which would split the one buffer of queues that `clear` empties together.
 - **A wait that fails ends the process,** as a wake that fails does (11-net-stack/udp.md). tokio's I/O driver panics on a failed `epoll_wait` (`tokio/src/runtime/io/driver.rs`, "unexpected error when polling the I/O driver").
   - Refused: a retry with backoff. polling already retries `EINTR`, and every other error persists.
 
 #### 5. Plan
-
-##### Batch 2 — Type the seams (R2)
-Files: `net-packets/src/{established_route.rs (new),establish.rs,endpoint_core/mod.rs,endpoint_core/host.rs,packet_session/mod.rs,plain_establishment.rs,lib.rs,fixtures/*}`, `net-udp/src/secure_establishment/{client_side.rs,pending_handshake.rs,server_side.rs}`, `net-payload/src/{packet_session_queues.rs,frame_queues.rs,session_queues.rs,lib.rs}`, `net-channels/src/channels/{mod.rs,receive_side.rs,send_side.rs}`, `net-transport/src/transport/mod.rs`, `net-endpoint/src/endpoint/mod.rs`.
-- [ ] `establish.rs:95-99` — three `Option`s → `route: EstablishedRoute`.
-- [ ] `endpoint_core/mod.rs:84-143` — `PeerRoutes::insert`/`remove` take `&EstablishedRoute`; drop the second panic and the `expect`.
-- [ ] `server_side.rs:285` — `ended(&EstablishedRoute)` matches `ById`.
-- [ ] `packet_session_queues.rs:94-160` — split into `FrameQueues`/`SessionQueues`; remove `opened()` and add `FrameQueues::drop_opened`.
-- [ ] Callers: `receive_side.rs:124,137`, the channels' flush, `PacketSession::hand_over/take_over`, `OpenedSession::carry`, `EndpointHost::queues`.
-- [ ] Tests: the endpoint core's tests construct `EstablishedRoute`. The queues' three tests move onto the views and keep their values.
 
 ##### Batch 4 — Docs, tests and small costs (R4, minor)
 Files: `docs/design/11-net-stack/transport.md`, `net-port-map/{Cargo.toml,src/*/tests.rs}`, `net-port-map/src/router_http/mod.rs`, `net-bytes/src/reader/mod.rs`, `net-packets/src/endpoint_runtime/mod.rs`, `net-endpoint/src/{endpoint/mod.rs,packet_session_link.rs}`.

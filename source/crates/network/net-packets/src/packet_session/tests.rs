@@ -130,9 +130,8 @@ impl Pair {
         let peer = 1 - end;
         let end = &mut self.ends[end];
         end.packet_session.hand_over(&mut end.queues, 1_200, now);
-        let opened: Vec<_> = end.queues.opened().collect();
         let mut data = Vec::new();
-        for payload in opened {
+        while let Some(payload) = end.queues.pop_opened() {
             if accept {
                 end.queues.accept(payload.number);
             }
@@ -490,7 +489,8 @@ fn an_accept_behind_the_window_is_skipped() {
             pair.deliver(1, out, Instant::from_millis(1));
         }
         let end = &mut pair.ends[1];
-        let number = end.queues.opened().next().unwrap().number;
+        let number = end.queues.pop_opened().unwrap().number;
+        end.queues.drop_opened();
         end.queues.accept(number);
         let mut out = Vec::new();
         end.packet_session

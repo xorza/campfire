@@ -9,8 +9,8 @@ use bytes::Bytes;
 use campfire_common::Secret;
 use campfire_net_core::Instant;
 use campfire_net_packets::{
-    ConnectionId, Datagram, Establish, Establishing, MIN_RESET_LEN, Outbound, PathCheck, ReadCost,
-    ServerEstablish,
+    ConnectionId, Datagram, Establish, EstablishedRoute, Establishing, MIN_RESET_LEN, Outbound,
+    PathCheck, ReadCost, ServerEstablish,
 };
 use campfire_random::Random;
 use rustls::quic::{Connection, ServerConnection, Version};
@@ -291,9 +291,13 @@ impl Establish for ServerSide {
     }
 
     /// A packet session left: its ID and its address's count go.
-    fn ended(&mut self, route: Option<ConnectionId>) {
-        let route = route.expect("a server's packet session is routed by its connection ID");
-        self.admission.release(route);
+    fn ended(&mut self, route: &EstablishedRoute) {
+        match route {
+            EstablishedRoute::ById(id) => self.admission.release(*id),
+            EstablishedRoute::Client { .. } | EstablishedRoute::ByAddress => {
+                unreachable!("a server's packet session is routed by its connection ID")
+            }
+        }
     }
 
     /// Refuses each pending handshake, as it refuses a new one from now.

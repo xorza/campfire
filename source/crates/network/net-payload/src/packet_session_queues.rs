@@ -90,14 +90,15 @@ impl PacketSessionQueues {
         self.accepted.push(number);
     }
 
-    /// The payloads the packet session opened since the last drain, in the order they arrived.
-    pub fn opened(&mut self) -> vec_deque::Drain<'_, OpenedPayload> {
-        self.opened.drain(..)
-    }
-
     /// The oldest payload the packet session opened that the frame has not read.
     pub fn pop_opened(&mut self) -> Option<OpenedPayload> {
         self.opened.pop_front()
+    }
+
+    /// Drops the payloads the packet session opened that the frame has not read, as a frame
+    /// whose read of one broke the protocol reads none after it.
+    pub fn drop_opened(&mut self) {
+        self.opened.clear();
     }
 
     /// The fates of sent payloads since the last drain.
@@ -275,26 +276,32 @@ mod tests {
         queues.clear();
         assert_eq!(queues.take_sends().count(), 0);
         assert_eq!(queues.take_accepted().count(), 0);
-        assert_eq!(queues.opened().count(), 0);
+        assert!(queues.pop_opened().is_none());
         assert_eq!(queues.fates().count(), 0);
         assert!(queues.rtt_samples().is_empty());
         assert_eq!([queues.budget(), queues.max_payload()], [0, 1000]);
     }
 
-    /// The opened payloads pop oldest first, then none.
+    /// The opened payloads pop oldest first, then none; a drop leaves none to pop.
     #[test]
     fn the_opened_payloads_pop_in_arrival_order() {
         let mut queues = PacketSessionQueues::default();
-        for number in [4, 2] {
-            queues.push_opened(OpenedPayload {
-                number: PacketNumber(number),
-                kind: PayloadKind::new(0),
-                payload: BytesMut::new(),
-            });
-        }
+        let open = |queues: &mut PacketSessionQueues, numbers: [u64; 2]| {
+            for number in numbers {
+                queues.push_opened(OpenedPayload {
+                    number: PacketNumber(number),
+                    kind: PayloadKind::new(0),
+                    payload: BytesMut::new(),
+                });
+            }
+        };
+        open(&mut queues, [4, 2]);
         let popped = core::iter::from_fn(|| queues.pop_opened())
             .map(|opened| opened.number)
             .collect::<Vec<_>>();
         assert_eq!(popped, [PacketNumber(4), PacketNumber(2)]);
+        open(&mut queues, [7, 8]);
+        queues.drop_opened();
+        assert!(queues.pop_opened().is_none());
     }
 }

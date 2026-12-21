@@ -7,8 +7,8 @@ use bytes::{Bytes, BytesMut};
 use campfire_common::Secret;
 use campfire_net_core::Instant;
 use campfire_net_packets::{
-    ClientEstablish, ConnectionId, Datagram, Establish, Established, Establishing, Outbound,
-    Protection, ReadCost, ServerEstablish,
+    ClientEstablish, ConnectionId, Datagram, Establish, Established, EstablishedRoute,
+    Establishing, Outbound, Protection, ReadCost, ServerEstablish,
 };
 use campfire_net_payload::UnlinkReason;
 use campfire_random::Random;
@@ -72,6 +72,14 @@ fn roomy() -> AdmissionSetup {
         NonZeroU32::MAX,
         Duration::from_secs(1),
     )
+}
+
+/// The connection ID a client's packet session prefixes its datagrams with.
+fn prefix(established: &Established) -> ConnectionId {
+    match established.route {
+        EstablishedRoute::Client { prefix, .. } => prefix,
+        ref route => panic!("a client's packet session is routed as one: {route:?}"),
+    }
 }
 
 fn at(millis: u64) -> Instant {
@@ -305,11 +313,18 @@ fn a_first_handshake_takes_a_retry_then_seals_a_packet_session_both_ends_bind() 
     let [server] = &*server else {
         panic!("the server holds one packet session: {server:?}");
     };
-    let id = server.route.unwrap();
-    assert_eq!(client.prefix, Some(id));
+    let EstablishedRoute::ById(id) = server.route else {
+        panic!(
+            "a server's packet session is routed by its ID: {:?}",
+            server.route
+        );
+    };
     assert_eq!(
-        client.reset_token,
-        Some(Secret::new(identity().reset_key().token(id)))
+        client.route,
+        EstablishedRoute::Client {
+            prefix: id,
+            reset_token: Secret::new(identity().reset_key().token(id)),
+        }
     );
     assert_eq!(client.peer, exchange.server_address);
     assert_eq!(server.peer, exchange.client_address);
@@ -498,7 +513,7 @@ fn a_connection_past_its_admission_is_refused() {
         );
         assert_eq!(second.client_out.failed, Some(UnlinkReason::Refused));
         // The first packet session left: the second takes one again.
-        second.server.ended(server[0].route);
+        second.server.ended(&server[0].route);
         second.client_out.failed = None;
         second.sent = [Vec::new(), Vec::new()];
         second.connect(at(20));
@@ -576,7 +591,7 @@ fn a_pending_handshake_holds_its_early_datagrams() {
     exchange.connect(at(0));
     let [client, server] = exchange.run(at(0));
     assert!(server.is_empty(), "the server waits for the client's end");
-    let id = client[0].prefix.unwrap();
+    let id = prefix(&client[0]);
     let from = exchange.client_address;
     for fill in 0..9 {
         let mut early = id.to_bytes().to_vec();
@@ -606,7 +621,7 @@ fn a_pending_handshake_holds_its_early_datagrams() {
     let [server] = &*exchange.server_out.established else {
         panic!("the client's end establishes the server's packet session");
     };
-    assert_eq!(server.route, Some(id));
+    assert_eq!(server.route, EstablishedRoute::ById(id));
     let fills: Vec<u8> = server.early.iter().map(|early| early.payload[39]).collect();
     assert_eq!(fills, [0, 1, 2, 3, 4, 5, 6, 7]);
 }
@@ -1098,7 +1113,7 @@ fn an_abandoned_server_refuses_its_pending_handshakes_and_frees_their_ids() {
     };
     assert_eq!(exchange.give_server(at(1), own, &end), nothing);
     assert!(exchange.server_out.established.is_empty());
-    let mut sealed = client[0].prefix.unwrap().to_bytes().to_vec();
+    let mut sealed = prefix(&client[0]).to_bytes().to_vec();
     sealed.resize(40, 0x55);
     exchange.server.unknown(
         at(1),

@@ -164,8 +164,7 @@ fn a_packet_session_reads_the_datagrams_that_came_before_it() {
     core.frame_start(Instant::from_millis(0), &mut host);
     let opened = |host: &mut HostLinks| -> Vec<Vec<u8>> {
         let queues = &mut host.get_mut(1).unwrap().queues;
-        queues
-            .opened()
+        core::iter::from_fn(|| queues.pop_opened())
             .map(|opened| opened.payload.freeze().to_vec())
             .collect()
     };
@@ -209,7 +208,7 @@ fn a_server_routed_by_address_takes_a_new_address_as_a_new_peer_and_challenges_n
 /// checks none: the endpoint routes by the one or by the address, and a packet session it could
 /// route by neither is refused as it opens.
 #[test]
-#[should_panic(expected = "an establishment that checks paths routes each packet session by an ID")]
+#[should_panic(expected = "an endpoint routing ById({}) takes a packet session routed ByAddress")]
 fn a_checked_path_needs_a_route() {
     let mut core = EndpointCore::server(ScriptedEstablishment::default().with_path_check());
     core.start(Instant::from_millis(0), 9);
@@ -219,9 +218,7 @@ fn a_checked_path_needs_a_route() {
 }
 
 #[test]
-#[should_panic(
-    expected = "an establishment that checks no path routes each packet session by address"
-)]
+#[should_panic(expected = "an endpoint routing ByAddress({}) takes a packet session routed ById(")]
 fn an_unchecked_path_takes_no_route() {
     let mut core = EndpointCore::server(ScriptedEstablishment::default().with_route(ID));
     core.start(Instant::from_millis(0), 9);
@@ -309,10 +306,10 @@ fn a_peer_that_moves_is_checked_at_its_new_address_and_then_followed() {
 /// The token a server's resets end in, for the test's client.
 const TOKEN: [u8; stateless_reset::TOKEN_LEN] = [9; stateless_reset::TOKEN_LEN];
 
-/// A client's establishment that opens a plain packet session at its connect, whose server's
-/// resets end in `TOKEN`.
+/// A client's establishment that opens a plain packet session at its connect, whose datagrams
+/// start with `ID` and whose server's resets end in `TOKEN`.
 fn reset() -> ScriptedEstablishment {
-    ScriptedEstablishment::default().with_reset_token(TOKEN)
+    ScriptedEstablishment::default().with_client_route(ID, TOKEN)
 }
 
 /// A datagram from the client's server that ends in the reset token ends its packet session as

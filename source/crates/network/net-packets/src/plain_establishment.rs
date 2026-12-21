@@ -2,11 +2,11 @@ use core::net::SocketAddr;
 
 use campfire_net_core::Instant;
 
-use crate::connection_id::ConnectionId;
 use crate::datagram_io::Datagram;
 use crate::establish::{
     ClientEstablish, Establish, Established, Establishing, PathCheck, ReadCost, ServerEstablish,
 };
+use crate::established_route::EstablishedRoute;
 use crate::protection::Protection;
 
 /// Plain packet sessions with no handshake, for an IO in one process: a client's packet session
@@ -22,9 +22,7 @@ impl PlainEstablishment {
             peer,
             local: None,
             protection: Protection::Plain,
-            prefix: None,
-            route: None,
-            reset_token: None,
+            route: EstablishedRoute::ByAddress,
             binding: None,
             early: Vec::new(),
         }
@@ -42,7 +40,7 @@ impl Establish for PlainEstablishment {
         None
     }
 
-    fn ended(&mut self, _: Option<ConnectionId>) {}
+    fn ended(&mut self, _: &EstablishedRoute) {}
 
     /// A plain packet session opens at once, so none is under way.
     fn abandon(&mut self, _: &mut Establishing) {

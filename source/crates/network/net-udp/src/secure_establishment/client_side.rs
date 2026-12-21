@@ -9,7 +9,7 @@ use bytes::Bytes;
 use campfire_common::{ChannelBinding, Secret};
 use campfire_net_core::Instant;
 use campfire_net_packets::{
-    ClientEstablish, ConnectionId, Datagram, Establish, Established, Establishing, Outbound,
+    ClientEstablish, Datagram, Establish, Established, EstablishedRoute, Establishing, Outbound,
     Protection, ReadCost,
 };
 use campfire_net_payload::UnlinkReason;
@@ -232,9 +232,10 @@ impl ClientSide {
                     local: None,
                     peer: attempt.server,
                     protection: Protection::Sealed(Box::new(done.seal)),
-                    prefix: Some(done.params.id),
-                    route: None,
-                    reset_token: Some(Secret::new(done.params.reset_token)),
+                    route: EstablishedRoute::Client {
+                        prefix: done.params.id,
+                        reset_token: Secret::new(done.params.reset_token),
+                    },
                     binding: Some(done.binding),
                     early: Vec::new(),
                 });
@@ -290,7 +291,7 @@ impl Establish for ClientSide {
         attempt.into_iter().chain(finished).min()
     }
 
-    fn ended(&mut self, _: Option<ConnectionId>) {}
+    fn ended(&mut self, _: &EstablishedRoute) {}
 
     /// Ends the handshake under way and tells its server `user_canceled`, which drops its side;
     /// the end of a handshake that completed still answers a server that sends its flight again.
