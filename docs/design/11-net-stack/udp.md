@@ -153,3 +153,8 @@ socket: its handshake, its trust, and how a server guards itself. The packet ses
   loses a wake that came during the send and found the flag set, so an idle wait of no timeout
   stalls; the flag kept set after a failure, as `polling`'s `Poller::notify` keeps it, which stalls
   the thread the same way. Source: [UDP research](../../research/udp.md#a-wake-that-fails).
+- **A wait that fails ends the process.** The IO thread's wait panics at a failure, as `polling`
+  waits again itself after a signal, and what fails past that, a poller closed or broken, fails
+  at every wait, which a loop that logged it would spin on at a core's whole speed; a shipped
+  build aborts at the panic, as at a failed wake. Refused: a logged failure and a wait again, that
+  spin.

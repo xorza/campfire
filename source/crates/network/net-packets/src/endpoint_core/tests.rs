@@ -4,6 +4,7 @@ use core::time::Duration;
 
 use bytes::BytesMut;
 use campfire_math::SplitMix64;
+use campfire_net_emulator::LinkModel;
 use campfire_net_payload::{OutgoingPayload, PacketSessionQueues, PayloadKind, PayloadToken};
 
 use super::*;
@@ -763,4 +764,42 @@ fn an_end_follows_what_was_opened_and_a_drain_takes_the_closes_repeats() {
         core.pass_over(at(now), vec![datagram(address(1), close.clone())]);
         assert_eq!(core.take_linked().len(), peers, "at {now} ms");
     }
+}
+
+/// A conditioner that holds more due datagrams than a hold routes gives a hold its room of them,
+/// `HOLD_BATCH - DUE_SHARE`, 120, and keeps the rest due for the next hold: of 170 empty
+/// datagrams, each routed as no packet session's, the first hold routes 120, takes none it does
+/// not route and leaves work due, the conditioner's 50, which the second routes.
+#[test]
+fn a_pass_takes_from_its_conditioner_no_more_than_a_hold_routes() {
+    let side = EndpointSide::Server {
+        establish: Box::new(routed()),
+    };
+    let conditioner = LinkConditioner::new(LinkModel::perfect());
+    let mut core = EndpointCore::<u32>::new(PacketSessionSetup::default(), side, Some(conditioner));
+    let now = Instant::from_millis(5);
+    let mut datagrams = vec![datagram(address(2), BytesMut::new()); HOLD_BATCH + 10];
+    core.intake(now, &mut datagrams);
+    let mut out = Vec::new();
+    let rest = core.pass(now, &|_| MTU, &mut out);
+    assert_eq!(
+        rest,
+        HoldRest {
+            datagrams: 0,
+            due: true,
+            host_due: false,
+        }
+    );
+    assert_eq!(core.next_deadline(), Some(now));
+    let held = |core: &EndpointCore<u32>| core.conditioner.clone().unwrap();
+    let mut left = held(&core);
+    let mut count = 0;
+    while left.pop_packet(now).is_some() {
+        count += 1;
+    }
+    assert_eq!(count, HOLD_BATCH + 10 - (HOLD_BATCH - DUE_SHARE));
+    let rest = core.pass(now, &|_| MTU, &mut out);
+    assert_eq!(rest, HoldRest::default());
+    assert_eq!(core.next_deadline(), None);
+    assert!(out.is_empty());
 }

@@ -67,6 +67,11 @@ struct FirstPacket {
 }
 
 impl ServerSide {
+    /// The draws of a new connection ID at most: each of 63 random bits hits one of the at most
+    /// `u32::MAX` that live packet sessions and handshakes hold at odds below 2^-31, so all 16 at
+    /// odds below 2^-496.
+    const ID_DRAWS: u32 = 16;
+
     pub(crate) fn new(
         tls: Arc<rustls::ServerConfig>,
         reset_key: ResetKey,
@@ -141,14 +146,19 @@ impl ServerSide {
         self.pending.insert(pending);
     }
 
-    /// A random connection ID no live packet session or pending handshake holds.
+    /// A random connection ID no live packet session or pending handshake holds, of at most
+    /// `ID_DRAWS` draws.
     fn connection_id(&mut self) -> ConnectionId {
-        loop {
+        for _ in 0..Self::ID_DRAWS {
             let id = ConnectionId::from_random(self.random.array());
             if !self.admission.holds(id) {
                 return id;
             }
         }
+        unreachable!(
+            "{} draws of a connection ID each hit a held one, at odds below 2^-496",
+            Self::ID_DRAWS
+        );
     }
 
     fn send(out: &mut Establishing, to: SocketAddr, from_ip: Option<IpAddr>, datagram: Bytes) {

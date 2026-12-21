@@ -230,7 +230,8 @@ pub(crate) const HOLD_BATCH: usize = 160;
 const DUE_SHARE: usize = HOLD_BATCH / 4;
 
 /// What a hold left: for its pass's next, the datagrams it took and did not route, and whether a
-/// packet session it did not poll is due; and whether it left the host work.
+/// packet session it did not poll, or a datagram its conditioner holds, is due; and whether it
+/// left the host work.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct HoldRest {
     pub(crate) datagrams: usize,
@@ -482,12 +483,17 @@ impl<C: Carrier> EndpointCore<C> {
         out: &mut Vec<Outbound>,
     ) -> HoldRest {
         let now = self.at(now);
+        let mut room = HOLD_BATCH - DUE_SHARE;
+        // The conditioner gives the backlog no more than a hold routes; what it holds due waits
+        // for the pass's next hold.
         if let Some(conditioner) = &mut self.conditioner {
-            while let Some(datagram) = conditioner.pop_packet(now) {
+            for _ in self.backlog.len()..room {
+                let Some(datagram) = conditioner.pop_packet(now) else {
+                    break;
+                };
                 self.backlog.push_back(datagram);
             }
         }
-        let mut room = HOLD_BATCH - DUE_SHARE;
         while room > 0
             && let Some(datagram) = self.backlog.pop_front()
         {
@@ -517,7 +523,12 @@ impl<C: Carrier> EndpointCore<C> {
             due: self
                 .timers
                 .peek()
-                .is_some_and(|&Reverse(timer)| timer.at <= now),
+                .is_some_and(|&Reverse(timer)| timer.at <= now)
+                || self
+                    .conditioner
+                    .as_ref()
+                    .and_then(LinkConditioner::next_due)
+                    .is_some_and(|at| at <= now),
             host_due: core::mem::take(&mut self.opened) || !self.news.is_empty(),
         }
     }

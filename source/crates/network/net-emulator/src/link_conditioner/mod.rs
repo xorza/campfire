@@ -11,7 +11,9 @@ use crate::stream_seed::StreamSeed;
 /// goes into the endpoint, before the packet sessions).
 ///
 /// `LinkConditioner` delays, drops and duplicates payloads according to a [`LinkModel`], so a
-/// developer plays over a real IO with an emulated network in front of it.
+/// developer plays over a real IO with an emulated network in front of it. It holds each payload
+/// it delays: a model's rate bounds them by its queue, and with no rate they are the traffic of
+/// one latency, a development tool's, which the endpoint takes a hold's room of at a time.
 #[derive(Debug, Clone)]
 pub struct LinkConditioner<P> {
     model: LinkModel,

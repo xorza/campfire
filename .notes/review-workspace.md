@@ -186,7 +186,6 @@ Each part's own decisions, with their sources, are in its section of Part 3. The
 
 The batches are those of Part 3, named `P<part>-B<n>`, in the order below. A batch keeps its part's files and items. Each batch ends as AGENTS.md's Workflow says: `cargo xtask check`, the tests of its packages, then `cargo xtask gate` before its commit. Waves go most impactful first. Within a wave, batches are independent unless an arrow says otherwise.
 
-3. **Bounds:** P11-B3.
 4. **Checks that prove they ran:** P15-B1, P15-B2, P15-B3, P07-B2.
 5. **Deltas instead of rebuilds:** P02-B2 → P02-B2b, P05-B2, P05-B3, P07-B3, P07-B4, P04-B4, P10-B2, P14-B6, P14-B7, P09-B1, P08-B4, P08-B5, P08-B6.
 6. **Types and one route:** P11-B2, P03-B3, P03-B4, P02-B3, P02-B4, P02-B5, P04-B3, P08-B7, P09-B2 → P09-B3, P09-B4, P12-B2, P12-B3, P12-B4, P12-B5, P13-B3, P13-B4, P13-B5, P13-B6, P14-B3, P14-B5, P06-B3, P14-B9.
@@ -244,6 +243,8 @@ The user took these, each folded into its part with its options refused; the fir
 - **P10-B3, `SharedPace`'s readers and the load's frames.** The replay's hold at its log's end and the client's local keys read `SharedPace` too, as each held a clone of the `Arc` in a world beside the plan's three; the console reads its pace from the world now, local by the server's `Hosting`, as a dedicated server's world holds a pace it shares with nothing, ahead of P08-B3's rewrite of the console. A frame of no OS start, a driven clock's, joins no window, in place of a work of zero beside a real time of the driven frame's, which counted a driven window as idle.
 
 - **P08-B3, the console's output.** An event is serialized into a line of its own, one buffer, and put as bytes, in place of `put_with`, which would run a caller's serializer under the stream's lock, as `put`'s contract refuses; the kept lines go into the one buffer in their order among the events, in place of a lane the worker drains first, which would write a run's reply before the event it waited for. The console takes no request past the room its output keeps for the replies it owes, so `put_kept` refuses none, where the proposal took `LINES_MAX` requests as the bound, which a parent that reads no reply but writes on would pass. The stream outlives the console, kept by the game to the end of its log, as a client that does not start says why after its console's drop. An event's line reads as the record's `ConsoleEvent`, not byte for byte, as its fields go in the record's order and JSON's object is unordered (RFC 8259).
+
+- **P11-B3, the conditioner's drain.** A pass takes from the conditioner no more than a hold routes, `HOLD_BATCH - DUE_SHARE` less what the backlog holds, and the rest waits in the conditioner, a hold's `due` work, so the IO's next hold takes it with no wait between, and `HoldRest.datagrams` stays the datagrams taken and not routed, none in the test, where the plan's test counted the rest there. A failed wait has no test: `polling` offers no poller that fails on demand.
 
 - **P13-B2, `ScriptKind`'s table.** A kind's parameter types and heals are two `const fn` matches on the kind, `params` whole and `heals` of the few kinds the game heals, in place of a `KindSpec` row indexed by `index()`, so no second order stands beside the enum's; a heal takes the types it adds from `params`, so the two cannot differ. The mode's and the bot's kinds stay lists of the kind in their conversions, the camera's move is `CallEntryKind::Camera` of the mode's entries, and the heal and the entry's kind are `CallHeal` and `CallEntryKind`, as `Heal` and `EntryKind` name other types of the workspace.
 
@@ -2978,7 +2979,6 @@ There are no module cycles in production code. The only one is `driven_net ↔ m
 The review's R1, a ready list a hostile peer could grow past its channel's count, is fixed (11-net-stack/transport.md, A channel holds a count of messages). What is left traces to three root causes:
 
 - **R2:** the types at the two seams (`Established` and `PacketSessionQueues`) do not encode which side holds what, so runtime `panic!`/`expect` calls guard shapes a type could hold.
-- **R3:** a few loops and queues have no stated bound.
 - **R4:** gaps in the docs and tests: one design line is stale, and the port-map parsers lack the seeded mutation test the design asks of every parser.
 
 #### 2. Findings
@@ -3002,18 +3002,6 @@ The review's R1, a ready list a hostile peer could grow past its channel's count
   - So "the frame never sees a packet number before it is sent, and the packet session never calls the transport" (11-net-stack/packet-session.md, The seam is a set of queues on `Link`) is held by review, not by a type, against AGENTS.md "What can be forgotten is a type".
   - **Two routes for one read.** `opened()` (a drain) and `pop_opened()` both read opened payloads. `opened()` has one production caller, which drops it (`net-channels/src/channels/receive_side.rs:137`).
 
-##### R3 — Loops and queues without a stated bound
-
-- `net-udp/src/secure_establishment/server_side.rs:145` — **Code.** `connection_id()` redraws in a `loop` with no bound or assert until the admission holds no such id. A collision of 63 random bits against at most `most` holders is negligible, but the rule "a loop that must never end asserts so; every retry loop states its limit" is broken.
-- `net-packets/src/endpoint_core/mod.rs:486` — **Resources.**
-  - **Defect.** `pass` drains every due datagram of the link conditioner into `backlog` before the batch bound applies, so a backlog can pass `HOLD_BATCH`.
-  - The conditioner's `ReadyBuffer` (`net-emulator/src/ready_buffer.rs`) has no bound when the model has no `rate`.
-  - Only a development conditioner reaches this path. Its peak is traffic × latency.
-- `net-socket/src/udp_io.rs:181-185` — **Correctness.**
-  - **Defect.** A `Poller::wait` that fails is logged at `warn` and returns, and `EndpointRuntime::run` (`net-packets/src/endpoint_runtime/mod.rs`) loops straight back into `wait`. polling 3.12 retries `EINTR` itself, so any error that reaches here persists, for example `EBADF` after a poller breaks. The IO thread then spins at 100 % CPU and logs a warning each iteration.
-  - The wake already panics on a failed send (11-net-stack/udp.md, A wake that fails ends the process); a failed wait has no rule.
-  - **PLAUSIBLE.** Confirm by injecting a closed poller fd in a test.
-
 ##### R4 — Docs and tests
 
 - `docs/design/11-net-stack/transport.md:79` — **Design vs code.**
@@ -3031,7 +3019,7 @@ The review's R1, a ready list a hostile peer could grow past its channel's count
 - `net-bytes/src/reader/mod.rs:98` — **Resources.** `read_varint` takes its 1–7 tail bytes through `split_len`, a `Bytes::split_to`. That costs an atomic refcount increment and decrement for every multi-byte varint on the receive path: each message length ≥ 64, each fragment field. A copy straight out of the buffer (`copy_to_slice`) does the same job with no refcount traffic.
 - `net-endpoint/src/endpoint/mod.rs:60` — **Structure.** `Endpoint` holds `Arc<EndpointRuntime>`, and `EndpointRuntime` holds `Arc<SharedCore>` (`net-packets/src/endpoint_runtime/mod.rs:26`). That is two shared layers for one shared core: the runtime is only the core's `Arc`, a `Clone` IO handle and a `bool`.
 
-**Count by lens:** Correctness 1 (R3 wait spin), Resources 3 (R3 conditioner, chunked reparse, varint refcount), Types 1, Interfaces 1, Code 1, Structure 1, Design-vs-code 1, Tests 1.
+**Count by lens:** Resources 2 (chunked reparse, varint refcount), Types 1, Interfaces 1, Code 1, Structure 1, Design-vs-code 1, Tests 1.
 
 #### 3. Shared ownership
 
@@ -3052,7 +3040,7 @@ No `Rc`, `RefCell`, `OnceLock`, `LazyLock`, `static mut` or `thread_local!` in t
 
 #### 4. Proposal
 
-Root causes removed: R2 (the seams typed), R3 (bounds stated), R4 (the document fixed, mutation tests added).
+Root causes removed: R2 (the seams typed), R4 (the document fixed, mutation tests added).
 
 ##### Data structures
 
@@ -3112,9 +3100,6 @@ impl SessionQueues<'_> {
 - `opened()` goes, which removes the second route.
 
 - `PacketSession::hand_over(&mut self, queues: SessionQueues<'_>, ..)` and `take_over(.., queues: SessionQueues<'_>, ..)` change their signatures only. The same goes for `Host::queues` (it returns `&mut PacketSessionQueues`; callers take `.session()` or `.frame()`) and `OpenedSession::carry`.
-- `ServerSide::connection_id` becomes a draw of at most 16 tries, with an `unreachable!` past them that names the 2^-63 odds.
-- `UdpIo::wait`: a failed wait panics with its `ErrorReport`, as a failed wake does (udp.md gains the decision *A wait that fails ends the process*). The IO thread's panic then reaches `Endpoint::drive` through `worker.check()`.
-- `EndpointCore::pass` pops at most `room` datagrams from the conditioner into the backlog (`room` = batch room left), and the rest stay in its queue. `LinkConditioner` documents its bound: the model's `rate` queue, or traffic × latency without one, as a development tool.
 - `Reader::read_varint` copies its tail with `copy_to_slice` in place of `split_len`.
 - `RouterHttp::send` keeps the parse position of a chunked body: a `ChunkedBody { body: Vec<u8>, consumed: usize }` that `chunks` resumes, so each read parses only its new bytes.
 - `EndpointRuntime<Io, C>: Clone`; `Endpoint.runtime: EndpointRuntime<Io, Entity>`. `PacketSessionLink.endpoint` holds a `Weak<dyn ClosePacketSession>` made from a closer that holds a `Weak<SharedCore<Entity>>` and the `Io::Handle`.
@@ -3184,12 +3169,6 @@ Files: `net-packets/src/{established_route.rs (new),establish.rs,endpoint_core/m
 - [ ] `packet_session_queues.rs:94-160` — split into `FrameQueues`/`SessionQueues`; remove `opened()` and add `FrameQueues::drop_opened`.
 - [ ] Callers: `receive_side.rs:124,137`, the channels' flush, `PacketSession::hand_over/take_over`, `OpenedSession::carry`, `EndpointHost::queues`.
 - [ ] Tests: the endpoint core's tests construct `EstablishedRoute`. The queues' three tests move onto the views and keep their values.
-
-##### Batch 3 — State the bounds (R3)
-Files: `net-udp/src/secure_establishment/server_side.rs`, `net-socket/src/udp_io.rs`, `net-packets/src/endpoint_core/mod.rs`, `net-emulator/src/link_conditioner/mod.rs`, `docs/design/11-net-stack/udp.md`.
-- [ ] `server_side.rs:145` — unbounded redraw → 16 tries, then `unreachable!` with the odds.
-- [ ] `udp_io.rs:181` — a failed wait spins → panic; udp.md gains *A wait that fails ends the process*.
-- [ ] `endpoint_core/mod.rs:486` — conditioner drain bypasses `HOLD_BATCH` → pop at most the batch's room. Test: a conditioner holding `HOLD_BATCH + 10` due datagrams leaves `HoldRest.datagrams == 10` after one hold.
 
 ##### Batch 4 — Docs, tests and small costs (R4, minor)
 Files: `docs/design/11-net-stack/transport.md`, `net-port-map/{Cargo.toml,src/*/tests.rs}`, `net-port-map/src/router_http/mod.rs`, `net-bytes/src/reader/mod.rs`, `net-packets/src/endpoint_runtime/mod.rs`, `net-endpoint/src/{endpoint/mod.rs,packet_session_link.rs}`.

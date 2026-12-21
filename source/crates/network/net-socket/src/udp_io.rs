@@ -178,9 +178,12 @@ impl DatagramIo for UdpIo {
         outbound.clear();
     }
 
+    /// Waits on the socket and the wake, for `timeout` at most; a failure panics, as `polling`
+    /// waits again after a signal, and what fails then fails at every wait, which a loop would
+    /// spin on (11-net-stack/udp.md, A wait that fails ends the process).
     fn wait(&mut self, timeout: Option<Duration>) {
         if let Err(error) = self.port.wait(&mut self.events, timeout) {
-            warn!(error = %ErrorReport::of(&error), "the socket's wait failed");
+            panic!("the socket's wait failed: {}", ErrorReport::of(&error));
         }
     }
 
