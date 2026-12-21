@@ -20,8 +20,6 @@ use bevy_replicon::shared::replication::diff::Diffable;
 use bevy_replicon::shared::replication::storage::ReplicationStorage;
 use campfire_log::LogEvent;
 use campfire_net_core::NetTick;
-use campfire_net_replication::ComponentRegistry;
-use campfire_net_replication::ComponentTypeId;
 use campfire_net_replication::ConfirmedHistory;
 use campfire_net_replication::ConfirmedTickMap;
 use campfire_net_replication::HistoryComponent;
@@ -158,9 +156,8 @@ impl RollbackCheck {
     }
 
     /// Reports whether an entity is a check target through `C`, a component a network replicates,
-    /// when this frame's policy rolls back on each new state.
+    /// as its install asserts, when this frame's policy rolls back on each new state.
     pub(crate) fn survey_check_targets<C: Component>(
-        component_registry: Res<'_, ComponentRegistry>,
         targets: Query<'_, '_, (), (With<PredictionHistory<C>>, CheckTarget)>,
         mut check: ResMut<'_, Self>,
     ) {
@@ -168,7 +165,6 @@ impl RollbackCheck {
             && inputs.mode == RollbackMode::Always
             && inputs.surveyed().is_some()
             && !report.has_check_entities
-            && component_registry.contains(&ComponentTypeId::of::<C>())
             && !targets.is_empty()
         {
             report.has_check_entities = true;
@@ -249,7 +245,6 @@ impl RollbackCheck {
     /// snaps to, as it snaps only to exact confirmed states. The anchor does not mark the history
     /// changed, as [`ConfirmedHistory`] defines.
     pub(crate) fn scan_mismatches<C: HistoryComponent>(
-        component_registry: Res<'_, ComponentRegistry>,
         registry: Res<'_, PredictionRegistry>,
         mut histories: Query<
             '_,
@@ -262,7 +257,7 @@ impl RollbackCheck {
         let Self::Scan { at, mismatch, .. } = &mut *check else {
             return;
         };
-        if mismatch.is_some() || !component_registry.contains(&ComponentTypeId::of::<C>()) {
+        if mismatch.is_some() {
             return;
         }
         let mismatch_fn = registry.mismatch::<C>();

@@ -3,6 +3,7 @@ use bevy_ecs::component::Mutable;
 use bevy_ecs::entity_disabling::DefaultQueryFilters;
 use bevy_ecs::prelude::*;
 use bevy_replicon::shared::replication::diff::Diffable;
+use campfire_net_replication::ComponentRegistry;
 use campfire_net_replication::HistoryComponent;
 use campfire_net_replication::ReplicationSystems;
 use campfire_net_timeline::Rollback;
@@ -50,8 +51,15 @@ pub(crate) fn add_non_networked_rollback_systems<C: Component<Mutability = Mutab
 }
 
 /// The systems that predict a replicated component: its local rollback's, and the confirmed
-/// history's that it checks the prediction against.
+/// history's that it checks the prediction against, each frame's check comparing `C` as a network
+/// replicates it, which its registration's mode holds.
 pub(crate) fn add_prediction_systems<C: HistoryComponent>(app: &mut App) {
+    let registry = app.world().get_resource::<ComponentRegistry>();
+    assert!(
+        registry.is_some_and(ComponentRegistry::is_registered::<C>),
+        "{} is predicted, so a network replicates it",
+        core::any::type_name::<C>()
+    );
     add_non_networked_rollback_systems::<C>(app);
     app.add_observer(PredictionHistory::<C>::seed_absence);
     app.add_observer(PredictionHistory::<C>::backfill_confirmed);
@@ -172,8 +180,8 @@ mod tests {
     use campfire_net_connection::NetworkTopology;
 
     use crate::fixtures::prediction_layer::PredictionStack;
+    use crate::fixtures::protocol::CompNotNetworked;
     use campfire_net_core::NetTick;
-    use campfire_net_replication::ComponentRegistry;
     use campfire_net_stepper::{Stepper, StepperSetup};
 
     use crate::prediction_plugins::PredictionPlugins;
@@ -214,6 +222,16 @@ mod tests {
         app.insert_resource(Rollback::within(NetTick::new(0), NetTick::new(0), 0).unwrap());
         app.world_mut().run_schedule(FixedPreUpdate);
         assert_eq!(app.world().resource::<SnapRuns>().0, 1);
+    }
+
+    /// A component no network replicates holds no confirmed value to check its prediction
+    /// against, so its install refuses it, where each frame's check skipped it.
+    #[test]
+    #[should_panic(expected = "is predicted, so a network replicates it")]
+    fn a_predicted_component_no_network_replicates_fails_its_install() {
+        let mut app = App::new();
+        app.init_resource::<ComponentRegistry>();
+        add_prediction_systems::<CompNotNetworked>(&mut app);
     }
 
     /// A diff component's receiver is pruned after prediction cuts its history, so the receiver

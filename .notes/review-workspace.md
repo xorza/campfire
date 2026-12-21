@@ -160,7 +160,7 @@ Each part's own decisions, with their sources, are in its section of Part 3. The
 
 The batches are those of Part 3, named `P<part>-B<n>`, in the order below. A batch keeps its part's files and items. Each batch ends as AGENTS.md's Workflow says: `cargo xtask check`, the tests of its packages, then `cargo xtask gate` before its commit. Waves go most impactful first. Within a wave, batches are independent unless an arrow says otherwise.
 
-5. **Deltas instead of rebuilds:** P10-B2, P14-B6, P14-B7, P09-B1, P08-B4, P08-B5, P08-B6.
+5. **Deltas instead of rebuilds:** P14-B6, P14-B7, P09-B1, P08-B4, P08-B5, P08-B6.
 6. **Types and one route:** P11-B2, P03-B3, P03-B4, P02-B3, P02-B4, P02-B5, P04-B3, P08-B7, P09-B2 → P09-B3, P09-B4, P12-B2, P12-B3, P12-B4, P12-B5, P13-B3, P13-B4, P13-B5, P13-B6, P14-B3, P14-B5, P06-B3, P14-B9.
 7. **Granularity and layout:** P06-B4, P14-B4, P12-B6 → P12-B7, P12-B8, P12-B9, P12-B10, P13-B7, P13-B8, P13-B9, P13-B10, P15-B4 → P15-B5, P02-B6, P07-B6, P05-B4.
 8. **Small items:** P01-B1, P01-B2, P01-B3, P02-B7, P02-B8, P03-B5, P04-B5, P04-B6, P04-B7, P06-B5, P07-B5, P09-B5, P09-B6, P09-B7, P10-B4, P11-B4, P14-B8, P15-B6, P12-B11.
@@ -189,6 +189,7 @@ The user took these, each folded into its part with its options refused; the fir
 
 ## Changed
 
+- **P10-B2, install-time facts.** The install asserts that the component registry holds the predicted component, rather than that the registry is sealed and adding its systems only where it holds it: `predict` takes a registration whose mode only a replication gives, so the component is always held, and one that is not is a logic error; the test is of that assert, as the stack's rollback tests already run the survey and the scan of each replicated component.
 - **P04-B4, income as a timed process.** The clock no longer keeps its own copy of the unit's owner, which only a poll needed and which its spawn always made empty, as a part is made before its unit holds its owner, so a snapshot of a unit spawned or changed after the tick's incomes failed its restore; the snapshots' data version rises with it. The capture's bonus is paid as the side changes, not in the tick's pass of incomes, and its test changes sides by `change_side`, the one route, whose existing case already holds a capture between two periods.
 - **P07-B4, one fog key per look kind.** The guard pins the sizes of the three keys, 48, 56 and 56 bytes against 80, as `Taken` is the run cache's own; and the spied seer's test takes the 64th team where it took the 101st, past the most teams the book lets a grid hold, which a set of 64 groups no longer serves.
 - **P05-B3, the order scans.** The beacons' count is a `Local<Vec<usize>>` by player slot, filled at the tick's first beacon order, with no type of its own; and the path lengths are found once a waypoint order, in one pass over the checked orders against the group's movers sorted by entity, rather than kept as each order is checked, as eight sites of two crates push checked orders.
@@ -2389,17 +2390,9 @@ Scope: `source/crates/network/{net-prediction,net-replication,net-interpolation,
 
 The upper stack is in good health: careful, well-documented, design-cited code, with bounded buffers, scratch reuse, no allocation in the per-frame paths I read, and decisions that follow established practice: GGPO's prediction barrier, Netcode for Entities' command slack, RFC 5905 step/slew, RFC 9002 ACK delay. Every `Cargo.toml` edge agrees with `11-net-stack/layering.md`, and no crate depends on a layer above its own. The one real bug the review found, a confirmed history that stored a received value equal to its predecessor as an unchanged anchor, is fixed: a received state is stored as sent, with its message's Replicon tick (11-net-stack/replication.md, A confirmed history keeps each state as the server sent it). The root causes left are small:
 
-- one fact fixed at install is checked every frame;
 - a handful of breaches of the Rust code rules.
 
 #### 2. Findings
-
-##### B. A fact fixed at install is checked on every frame
-
-- **B1** `crates/network/net-prediction/src/rollback_check/mod.rs:171` and `:265`.
-  - **Lens:** Structure (Direction: "a fact fixed at install or load is a fact of the schedule").
-  - **Defect:** `survey_check_targets::<C>` and `scan_mismatches::<C>` ask `ComponentRegistry::contains(ComponentTypeId::of::<C>())` on every frame. The registry is sealed at `finish`, and `prediction_registry::install` (`prediction_registry/mod.rs:80-87`) runs the deferred installs at `PredictionPlugin::finish`. Whether C is replicated is known there.
-  - **Cost:** two hash lookups per predicted component per frame. The cost is small; the breach is of the rule.
 
 ##### E. Breaches of the Rust code rules (`rust.md`, AGENTS.md Code)
 
@@ -2489,24 +2482,11 @@ PredictionPlugin::finish → prediction_registry::install(app)                 n
 
 ##### Decisions
 
-- **Whether a predicted component is replicated is decided at install.** The deferred install reads the sealed `ComponentRegistry` once and adds the survey and the scan only for replicated components (AGENTS.md Direction, "a fact fixed at install or load is a fact of the schedule"). Refused: the run-time check, which re-asks a sealed fact on every frame.
+- **A predicted component is a replicated one, asserted at its install.** Its registration's mode, which only a replication gives, already holds it; the install asserts it once (AGENTS.md Direction, "a fact fixed at install or load is a fact of the schedule"). Refused: the run-time check, which re-asked the fact each frame; and systems added only for a component the registry holds, which would leave a component that broke the rule unchecked in silence.
 - **`net-frame-interpolation` keeps its edge to `net-replication`.** This matches `lightyear_frame_interpolation` 0.31 (https://docs.rs/crate/lightyear_frame_interpolation/latest/source/Cargo.toml.orig). Splitting out the five shared mechanical pieces would add a crate for no caller that needs frame interpolation without replication.
 - **`DisabledDuringRollback` stays table-stored.** Bevy warns that a disabling component makes every query of the world mix storages when it is sparse (`bevy_ecs` 0.20.1, `entity_disabling.rs`, Warnings). A rollback's two archetype moves per `DisableRollback` entity are the cheaper side.
 
 #### 5. Plan
-
-##### Batch 2: install-time facts (B1)
-
-Files:
-
-- `crates/network/net-prediction/src/prediction_plugin.rs`
-- `crates/network/net-prediction/src/rollback_check/mod.rs`
-- `crates/network/net-prediction/src/prediction_registration*.rs`
-
-Items:
-
-- [ ] `rollback_check/mod.rs:171,265` — per-frame `ComponentRegistry::contains`. Target: the deferred install adds `survey_check_targets::<C>` and `scan_mismatches::<C>` only when the sealed registry contains C. Drop `Res<ComponentRegistry>` from both systems. Assert in `prediction_registry::install` that the component registry is sealed, which needs the replication plugins' `finish` to run before it; a missing seal fails at `finish`, not quietly.
-- [ ] Test: a non-replicated predicted component has no survey or scan system in `PreUpdate`, and a replicated one does. Read the schedule as `the_diff_receiver_prune_follows_the_history_cut` does.
 
 ##### Batch 4: code rules (E1–E6, F1)
 
