@@ -1,12 +1,12 @@
-use std::sync::Arc;
 use std::time::Duration;
 
 use bevy_app::{App, First, Plugin};
 use bevy_ecs::resource::Resource;
 use bevy_ecs::schedule::{IntoScheduleConfigs, SystemSet};
+use bevy_ecs::system::{Res, ResMut};
 use bevy_ecs::world::World;
 use bevy_time::{Time, TimeSystems, Virtual};
-use campfire_host::Pace;
+use campfire_host::SharedPace;
 use campfire_math::TickRate;
 use campfire_net_timeline::SetTickRate;
 use campfire_sim::SimTick;
@@ -14,21 +14,18 @@ use campfire_sim::SimTick;
 /// Applies a local match's pause to an app's clock, its client's or its local server's, at the
 /// start of each frame, before the frame's time advances: a pause stops `Time<Virtual>`, so no
 /// fixed tick runs. Its rate is its server's, which the client follows as any client does
-/// (08-sessions.md, The pace sets the tick rate).
+/// (08-sessions.md, The pace sets the tick rate). Its pace is the app's `SharedPace`.
 #[derive(Debug)]
-pub struct LocalPacePlugin {
-    pub pace: Arc<Pace>,
-}
+pub struct LocalPacePlugin;
 
 /// The pace's application to the app's clock in `First`, which a system that holds the pace goes
 /// before.
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct PaceSystems;
 
-/// The pace an app follows, and the pause it applied last.
-#[derive(Resource, Debug)]
+/// The pause an app applied last of its pace.
+#[derive(Resource, Debug, Default)]
 struct Paced {
-    pace: Arc<Pace>,
     paused: bool,
 }
 
@@ -57,28 +54,27 @@ impl ClockRate {
 
 impl Plugin for LocalPacePlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(Paced {
-            pace: Arc::clone(&self.pace),
-            paused: false,
-        });
+        app.init_resource::<Paced>();
         app.add_systems(First, Paced::apply.in_set(PaceSystems).before(TimeSystems));
     }
 }
 
 impl Paced {
-    fn apply(world: &mut World) {
-        let paced = world.resource::<Self>();
-        let paused = paced.pace.is_paused();
+    fn apply(
+        mut paced: ResMut<'_, Self>,
+        pace: Res<'_, SharedPace>,
+        mut time: ResMut<'_, Time<Virtual>>,
+    ) {
+        let paused = pace.0.is_paused();
         if paused == paced.paused {
             return;
         }
-        let mut time = world.resource_mut::<Time<Virtual>>();
         if paused {
             time.pause();
         } else {
             time.unpause();
         }
-        world.resource_mut::<Self>().paused = paused;
+        paced.paused = paused;
     }
 }
 

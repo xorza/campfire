@@ -1,5 +1,4 @@
 use std::num::NonZeroU32;
-use std::sync::Arc;
 
 use bevy_app::{App, First, Plugin, Update};
 use bevy_ecs::change_detection::DetectChanges;
@@ -9,7 +8,7 @@ use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::system::{Query, ResMut};
 use bevy_ecs::world::{Ref, World};
 use bevy_time::TimeSystems;
-use campfire_host::{Pace, ServerRate};
+use campfire_host::{Pace, ServerRate, SharedPace};
 use campfire_math::TickRate;
 use campfire_net_messages::MessageSender;
 
@@ -22,10 +21,9 @@ use crate::sim_server::server_session::replay_match::ReplayMatch;
 /// A server's rate: its pace's, the session's `tick_rate` times a local match's speed at most
 /// what the server sustains, as its app's load measures it. The server ticks at it and tells each
 /// client, which follows it (08-sessions.md, A server plays at the rate it sustains, and its
-/// clients at its rate).
+/// clients at its rate). Its pace is the app's `SharedPace`.
 #[derive(Debug)]
 pub struct ServerPacePlugin {
-    pub pace: Arc<Pace>,
     pub tick_rate: TickRate,
 }
 
@@ -33,7 +31,6 @@ pub struct ServerPacePlugin {
 /// measures and no client reads, the rate it ticks at and the rate it last told its links.
 #[derive(Resource, Debug)]
 pub(super) struct ServerPace {
-    pace: Arc<Pace>,
     session: TickRate,
     /// None until its load measured one.
     sustained_hz: Option<NonZeroU32>,
@@ -44,7 +41,6 @@ pub(super) struct ServerPace {
 impl Plugin for ServerPacePlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(ServerPace {
-            pace: Arc::clone(&self.pace),
             session: self.tick_rate,
             sustained_hz: None,
             rate: self.tick_rate,
@@ -69,18 +65,19 @@ impl ServerPace {
         self.sustained_hz = Some(hz);
     }
 
-    /// The rate its pace asks of the server's timelines: its speed's of the session's, at most the
+    /// The rate `pace` asks of the server's timelines: its speed's of the session's, at most the
     /// rate the server sustains.
-    fn asked_rate(&self) -> TickRate {
-        let speed = self.pace.speed().rate(self.session);
+    fn asked_rate(&self, pace: &Pace) -> TickRate {
+        let speed = pace.speed().rate(self.session);
         self.sustained_hz
             .map_or(speed, |hz| speed.min(TickRate::hertz(hz)))
     }
 
     /// Ticks at its rate, once it moved, from the frame that starts on.
     fn apply(world: &mut World) {
+        let shared = world.resource::<SharedPace>();
         let pace = world.resource::<Self>();
-        let rate = pace.asked_rate();
+        let rate = pace.asked_rate(&shared.0);
         if rate != pace.rate {
             ClockRate::set(world, rate);
             world.resource_mut::<Self>().rate = rate;

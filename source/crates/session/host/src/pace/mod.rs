@@ -5,6 +5,8 @@ use campfire_common::EnumAll;
 use campfire_console::GameSpeed;
 use campfire_math::TickRate;
 
+pub(crate) mod shared_pace;
+
 /// The pause and the speed of a match, which a local match's player asks for: every server holds
 /// one, whose speed its rate follows at most what it sustains, and a local match's client shares
 /// its server's, whose pause it applies to its own clock every frame (08-sessions.md, A server

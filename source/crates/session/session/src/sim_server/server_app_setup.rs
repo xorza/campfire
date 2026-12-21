@@ -16,6 +16,7 @@ use campfire_host::Listening;
 use campfire_host::Pace;
 use campfire_host::Reports;
 use campfire_host::ServerDir;
+use campfire_host::SharedPace;
 use campfire_host::{ConsoleStdio, LogSeen, MatchConsole, VitalsSampler};
 use campfire_log::LogEvent;
 use campfire_net_connection::Start;
@@ -112,14 +113,14 @@ impl<Io: DatagramIo> ServerAppSetup<Io> {
         ));
         // A dedicated or hosted server's pace stays at the session's speed, which its load caps.
         let pace = match &run {
-            ServerRun::Local { pace, .. } => Arc::clone(pace),
-            ServerRun::Dedicated { .. } | ServerRun::Hosted { .. } => Arc::new(Pace::default()),
+            ServerRun::Local { pace, .. } => SharedPace(Arc::clone(pace)),
+            ServerRun::Dedicated { .. } | ServerRun::Hosted { .. } => SharedPace::default(),
         };
+        app.insert_resource(pace);
         app.init_resource::<ServerLoad>();
         app.add_systems(First, ServerLoad::start.before(PaceSystems));
         app.add_systems(Last, ServerLoad::end);
         app.add_plugins(ServerPacePlugin {
-            pace,
             tick_rate: MatchRate::new(tick_hz).rate(),
         });
         match run {
@@ -143,7 +144,7 @@ impl<Io: DatagramIo> ServerAppSetup<Io> {
                     },
                 );
                 if let Some(stdio) = console {
-                    app.insert_resource(MatchConsole::new(None, Arc::clone(stdio.seen())));
+                    app.insert_resource(MatchConsole::new(Arc::clone(stdio.seen())));
                     app.insert_resource(*stdio);
                 }
                 app.add_systems(
@@ -169,16 +170,15 @@ impl<Io: DatagramIo> ServerAppSetup<Io> {
             }
             ServerRun::Local {
                 stop,
-                pace,
+                pace: _,
                 reports,
                 console,
             } => {
                 if let Some(seen) = console {
-                    let console = MatchConsole::new(Some(Arc::clone(&pace)), seen);
-                    console.hold_first_tick();
-                    app.insert_resource(console);
+                    app.insert_resource(MatchConsole::new(seen));
+                    MatchConsole::hold_first_tick(app.world());
                 }
-                app.add_plugins(LocalPacePlugin { pace });
+                app.add_plugins(LocalPacePlugin);
                 app.insert_resource(ClientStop(stop));
                 app.insert_resource(Reports::new(reports));
                 app.add_systems(

@@ -6,7 +6,7 @@ use bevy_state::app::StatesPlugin;
 use bevy_time::TimePlugin;
 use campfire_app_threads::OneThreadPlugins;
 use campfire_host::internals::TickHashes;
-use campfire_host::{Hosting, JoinRole, Os, Pace, ServerPin, UnixClock};
+use campfire_host::{Hosting, JoinRole, Os, Pace, ServerPin, SharedPace, UnixClock};
 use campfire_math::TickRate;
 use campfire_net_endpoint::EndpointPlugin;
 use campfire_net_packets::EmulatedWires;
@@ -92,9 +92,8 @@ impl StackLayer for MatchStack {
         };
         app.add_plugins((OneThreadPlugins, TimePlugin, StatesPlugin));
         sim_client.install(app);
-        app.add_plugins(LocalPacePlugin {
-            pace: Arc::clone(&self.pace),
-        });
+        app.insert_resource(SharedPace(Arc::clone(&self.pace)));
+        app.add_plugins(LocalPacePlugin);
         let world = app.world_mut();
         world.resource_mut::<PredictionSetup>().rollback_setup.mode = rollback;
     }
@@ -108,14 +107,12 @@ impl StackLayer for MatchStack {
             capabilities: manifest.capabilities,
             hosting: Hosting::Local,
         });
+        app.insert_resource(SharedPace(Arc::clone(&self.pace)));
         app.add_plugins((
             ServerPacePlugin {
-                pace: Arc::clone(&self.pace),
                 tick_rate: InProcessMatch::rate(&self.packages).rate(),
             },
-            LocalPacePlugin {
-                pace: Arc::clone(&self.pace),
-            },
+            LocalPacePlugin,
         ));
         app.init_resource::<TickHashes>();
         if self.links == LinkLayout::Reversed {

@@ -49,8 +49,9 @@ fn auto_follows_a_driven_time_and_reads_the_os_otherwise() {
         driven.world().resource::<Clock>().now(),
         Instant::from_millis(32)
     );
-    // A driven clock has no OS origin for a thread to read by.
+    // A driven clock has no OS origin for a thread to read by, and no OS time.
     assert_eq!(driven.world().resource::<Clock>().os_origin(), None);
+    assert_eq!(driven.world().resource::<Clock>().os_now(), None);
     // Real time: the OS read comes at or after the frame's start, and a thread that reads the
     // OS time since the origin reads no earlier.
     let mut real = app(ClockSource::Auto, TimeUpdateStrategy::Automatic);
@@ -62,6 +63,10 @@ fn auto_follows_a_driven_time_and_reads_the_os_otherwise() {
     let origin = clock.os_origin().unwrap();
     let before = clock.now();
     assert!(Instant::from_elapsed(origin.elapsed()) >= before);
+    assert!(clock.os_now().unwrap() >= clock.frame());
+    // Before the first update, an OS clock has no origin and reads no OS time.
+    let unstarted = app(ClockSource::Os, TimeUpdateStrategy::Automatic);
+    assert_eq!(unstarted.world().resource::<Clock>().os_now(), None);
 }
 
 /// `Default` is `new` of the default source, `Auto`, which reads the OS before any frame.

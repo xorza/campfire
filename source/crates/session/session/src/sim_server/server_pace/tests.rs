@@ -28,7 +28,7 @@ fn a_server_ticks_at_its_paces_rate_and_tells_each_seated_link_as_it_is_seated_a
     // told nothing.
     let hz = |hz| TickRate::hertz(NonZeroU32::new(hz).unwrap());
     let session = hz(30);
-    let pace = Arc::new(Pace::default());
+    let pace = SharedPace::default();
     let mut app = App::new();
     app.add_plugins((TransportPlugin, MessagePlugin));
     app.add_plugins(TestTimelinePlugins { tick_rate: session });
@@ -37,10 +37,9 @@ fn a_server_ticks_at_its_paces_rate_and_tells_each_seated_link_as_it_is_seated_a
     app.init_resource::<EntityIndex>();
     let rooms = TeamRooms::new(&mut RoomAllocator::default());
     app.insert_resource(rooms);
-    app.add_plugins(ServerPacePlugin {
-        pace: Arc::clone(&pace),
-        tick_rate: session,
-    });
+    app.insert_resource(pace.clone());
+    app.add_plugins(ServerPacePlugin { tick_rate: session });
+    let pace = pace.0;
     let world = app.world_mut();
     let seats = [
         Seat::Player {
@@ -132,19 +131,19 @@ fn a_servers_rate_is_its_speeds_at_most_what_it_sustains() {
         )
     };
     let session = rate(21, 1);
+    let pace = Pace::default();
     let mut server = ServerPace {
-        pace: Arc::new(Pace::default()),
         session,
         sustained_hz: None,
         rate: session,
         told: session,
     };
-    server.pace.set_speed(PaceSpeed::Fastest);
-    assert_eq!(server.asked_rate(), rate(336, 1));
+    pace.set_speed(PaceSpeed::Fastest);
+    assert_eq!(server.asked_rate(&pace), rate(336, 1));
     server.sustain(NonZeroU32::new(100).unwrap());
     let rates = PaceSpeed::ALL.map(|speed| {
-        server.pace.set_speed(speed);
-        server.asked_rate()
+        pace.set_speed(speed);
+        server.asked_rate(&pace)
     });
     assert_eq!(
         rates,
@@ -157,6 +156,6 @@ fn a_servers_rate_is_its_speeds_at_most_what_it_sustains() {
         ]
     );
     server.sustain(NonZeroU32::new(10).unwrap());
-    server.pace.set_speed(PaceSpeed::Half);
-    assert_eq!(server.asked_rate(), rate(10, 1));
+    pace.set_speed(PaceSpeed::Half);
+    assert_eq!(server.asked_rate(&pace), rate(10, 1));
 }

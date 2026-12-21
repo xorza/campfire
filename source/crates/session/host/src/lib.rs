@@ -99,6 +99,7 @@ pub use crate::messages::watch_start::WatchStart;
 pub use crate::messages::watch_teams::WatchTeams;
 pub use crate::order_file::OrderFile;
 pub use crate::os::Os;
+pub use crate::pace::shared_pace::SharedPace;
 pub use crate::pace::{Pace, PaceSpeed};
 pub use crate::process_exit::exit_code;
 pub use crate::server::bot_driver::BotDriver;

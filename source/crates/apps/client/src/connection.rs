@@ -5,7 +5,9 @@ use std::sync::Arc;
 use bevy::app::App;
 use bevy::ecs::entity::Entity;
 use campfire_common::PlayerSlot;
-use campfire_host::{ClientDir, Hosting, JoinRole, LogSeen, Os, Pace, PlayerSlotBotArg, ServerPin};
+use campfire_host::{
+    ClientDir, Hosting, JoinRole, LogSeen, Os, Pace, PlayerSlotBotArg, ServerPin, SharedPace,
+};
 use campfire_net_endpoint::{Endpoint, EndpointPlugin};
 use campfire_net_port_map::PortMap;
 use campfire_net_socket::{BindError, ClientSocket, UdpIo};
@@ -276,9 +278,8 @@ impl Connection {
             }
             Self::Local { server, pace, .. } => {
                 server.take_link().link(app, client);
-                app.add_plugins(LocalPacePlugin {
-                    pace: Arc::clone(pace),
-                });
+                app.insert_resource(SharedPace(Arc::clone(pace)));
+                app.add_plugins(LocalPacePlugin);
             }
         }
         Ok(())

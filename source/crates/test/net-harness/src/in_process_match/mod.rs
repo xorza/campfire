@@ -744,7 +744,7 @@ impl InProcessMatch {
     /// Opens a console on the match: its server's answers what the console of `client`
     /// forwards, which a test queues and reads through the client's `ClientConsole`.
     pub fn open_console(&mut self, client: usize) {
-        let console = MatchConsole::new(Some(Arc::clone(&self.pace)), Arc::default());
+        let console = MatchConsole::new(Arc::default());
         self.stepper.server_world_mut().insert_resource(console);
         self.stepper
             .client_world_mut(client)

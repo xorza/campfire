@@ -398,10 +398,11 @@ impl ClientModule {
                 ));
             }
             Self::LocalKeys => {
-                let pace = (cx.keeps.pace()).expect("the local keys join a local match alone");
-                app.add_plugins(LocalKeysPlugin {
-                    pace: Arc::clone(pace),
-                });
+                assert!(
+                    cx.keeps.pace().is_some(),
+                    "the local keys join a local match alone"
+                );
+                app.add_plugins(LocalKeysPlugin);
             }
             Self::Report => {
                 let data = (cx.keeps.data())

@@ -195,7 +195,6 @@ impl LocalServer {
             packages: Arc::clone(packages),
             server: server.clone(),
             checked,
-            pace: Arc::clone(pace),
         })
     }
 

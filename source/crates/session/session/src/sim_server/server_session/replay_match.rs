@@ -1,6 +1,5 @@
 use std::convert::Infallible;
 use std::path::PathBuf;
-use std::sync::Arc;
 
 use bevy_ecs::entity::Entity;
 use bevy_ecs::system::{Query, Res, ResMut};
@@ -13,8 +12,8 @@ use campfire_host::JournalRefusal;
 use campfire_host::JournalRefused;
 use campfire_host::MatchBeginError;
 use campfire_host::MatchClock;
-use campfire_host::Pace;
 use campfire_host::Reports;
+use campfire_host::SharedPace;
 use campfire_host::WatchStart;
 use campfire_log::LogEvent;
 use campfire_net_messages::MessageReceiver;
@@ -38,8 +37,6 @@ use crate::sim_server::viewer::Watching;
 pub(crate) struct ReplayMatch {
     offering: Offering,
     clock: MatchClock,
-    /// The pace the replay holds paused at its log's end.
-    pace: Arc<Pace>,
     /// The published log's file, which a report the spectator takes copies.
     source: PathBuf,
     /// The session ran its log's last tick, which the replay told once.
@@ -61,7 +58,6 @@ impl ReplayMatch {
             packages,
             server,
             checked,
-            pace,
         } = replay;
         assert!(
             through < log.next_tick(),
@@ -86,7 +82,6 @@ impl ReplayMatch {
         *world.resource_mut::<ServerSession>() = ServerSession::Replay(Box::new(Self {
             offering,
             clock,
-            pace,
             source: log_file,
             ended: false,
         }));
@@ -173,9 +168,9 @@ impl ReplayMatch {
         let mut fixed = world.resource_mut::<Time<Fixed>>();
         let held = fixed.overstep();
         fixed.discard_overstep(held);
+        world.resource::<SharedPace>().0.set_paused(true);
         let mut server = world.resource_mut::<ServerSession>();
         let replay = server.replay_mut();
-        replay.pace.set_paused(true);
         if !replay.ended {
             replay.ended = true;
             info!(%tick, "the replay ran its log's last tick");

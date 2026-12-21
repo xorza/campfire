@@ -26,6 +26,7 @@ use campfire_host::ReportKey;
 use campfire_host::ServerDir;
 use campfire_host::ServerPin;
 use campfire_host::SessionDir;
+use campfire_host::SharedPace;
 use campfire_host::UnixClock;
 use campfire_host::{ReceivedTick, ShownTick};
 use campfire_net_connection::Connect;
@@ -119,7 +120,8 @@ fn a_client_plays_a_local_server_which_publishes_the_log_as_it_drops() {
     };
     assert_eq!(at_20.check(), Err(TermsError::TickRate(elsewhere.tick_hz)));
     setup.install(&mut client);
-    client.add_plugins(LocalPacePlugin { pace });
+    client.insert_resource(SharedPace(pace));
+    client.add_plugins(LocalPacePlugin);
     let entity = SimClientSetup::spawn(client.world_mut());
     server.take_link().link(&mut client, entity);
     client.finish();
@@ -305,9 +307,8 @@ fn a_client_plays_a_local_server_which_publishes_the_log_as_it_drops() {
         bot: None,
     }
     .install(&mut watcher);
-    watcher.add_plugins(LocalPacePlugin {
-        pace: Arc::clone(&pace),
-    });
+    watcher.insert_resource(SharedPace(Arc::clone(&pace)));
+    watcher.add_plugins(LocalPacePlugin);
     let entity = SimClientSetup::spawn(watcher.world_mut());
     server.take_link().link(&mut watcher, entity);
     watcher.finish();

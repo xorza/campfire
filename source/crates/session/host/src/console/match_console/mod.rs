@@ -24,17 +24,18 @@ use campfire_units::UnitTypeBook;
 use campfire_values::{Team, TypeScope};
 
 use crate::console::log_seen::LogSeen;
+use crate::hosting::Hosting;
+use crate::pace::shared_pace::SharedPace;
 use crate::pace::{Pace, PaceSpeed};
 
 /// A match's console: the requests its transport queued, which the frame answers between two
 /// ticks as the world stands, and the replies the transport sends; and a local match's run, which
 /// plays at the pace's fastest speed and pauses after the tick it ends at, as the local server
-/// holds it after each tick (08-sessions.md, A console's local match starts paused). Its transport,
-/// the standard streams or the client's link, fills and drains its queues.
+/// holds it after each tick (08-sessions.md, A console's local match starts paused); a server
+/// that is not local runs no run and sets no pace. Its transport, the standard streams or the
+/// client's link, fills and drains its queues.
 #[derive(Resource, Debug)]
 pub struct MatchConsole {
-    /// A local match's pace; none on a dedicated server, which runs no run.
-    pace: Option<Arc<Pace>>,
     seen: Arc<LogSeen>,
     queues: Mutex<ConsoleQueues>,
 }
@@ -80,11 +81,9 @@ enum RunStart {
 }
 
 impl MatchConsole {
-    /// A match's console, of the local match's `pace`, none on a dedicated server, reading what
-    /// the log's tap saw from `seen`.
-    pub const fn new(pace: Option<Arc<Pace>>, seen: Arc<LogSeen>) -> Self {
+    /// A match's console, reading what the log's tap saw from `seen`.
+    pub const fn new(seen: Arc<LogSeen>) -> Self {
         Self {
-            pace,
             seen,
             queues: Mutex::new(ConsoleQueues {
                 requests: Vec::new(),
@@ -96,13 +95,10 @@ impl MatchConsole {
 
     /// Holds the match paused after its first tick, as a console's local match starts
     /// (08-sessions.md, A console's local match starts paused); a run asked before replaces the
-    /// hold.
-    pub fn hold_first_tick(&self) {
-        let pace = self
-            .pace
-            .as_ref()
-            .expect("a local match's console holds its first tick");
-        self.queues().run = Some(ConsoleRun {
+    /// hold. The console is `world`'s.
+    pub fn hold_first_tick(world: &World) {
+        let pace = Self::local_pace(world).expect("a local match's console holds its first tick");
+        world.resource::<Self>().queues().run = Some(ConsoleRun {
             id: None,
             until: RunUntil::Tick(0),
             deadline: None,
@@ -145,7 +141,7 @@ impl MatchConsole {
                     }
                     Some(ConsoleAnswer::Cancelled)
                 }
-                ConsoleAsk::Pace(ask) => Some(console.pace(&mut queues.run, ask)),
+                ConsoleAsk::Pace(ask) => Some(Self::pace(world, &mut queues.run, ask)),
                 ConsoleAsk::Vitals(ask) => Some(ConsoleAnswer::Vitals(vitals(&ask))),
                 ConsoleAsk::Screenshot(_) | ConsoleAsk::Camera(_) => {
                     Some(ConsoleAnswer::Refused(ConsoleRefusal::NotClient))
@@ -180,9 +176,7 @@ impl MatchConsole {
         let mut queues = console.queues();
         let run = queues.run.take().expect("a run under way stops");
         console.seen.unwatch();
-        console
-            .pace
-            .as_ref()
+        Self::local_pace(world)
             .expect("a run is a local match's")
             .end_run(run.before);
         if let Some(id) = run.id {
@@ -249,10 +243,16 @@ impl MatchConsole {
             state_hash: world
                 .contains_resource::<StateRegistry>()
                 .then(|| world.state_hash().to_string()),
-            pace: self.pace.as_deref().map(Self::pace_status),
+            pace: Self::local_pace(world).map(Self::pace_status),
             players,
             script_failures: self.seen.failures(),
         }
+    }
+
+    /// The pace of `world`'s match when the server is local, whose player sets it; none on one
+    /// that is not.
+    fn local_pace(world: &World) -> Option<&Pace> {
+        (*world.resource::<Hosting>() == Hosting::Local).then(|| &*world.resource::<SharedPace>().0)
     }
 
     fn pace_status(pace: &Pace) -> PaceStatus {
@@ -266,8 +266,8 @@ impl MatchConsole {
     /// that is not local, or while a run is under way, whose end sets the pace. Of the first
     /// tick's hold, a pause it names ends the hold, and a speed is the one the hold pauses at, so
     /// the hold's end undoes neither.
-    fn pace(&self, run: &mut Option<ConsoleRun>, ask: PaceAsk) -> ConsoleAnswer {
-        let Some(pace) = &self.pace else {
+    fn pace(world: &World, run: &mut Option<ConsoleRun>, ask: PaceAsk) -> ConsoleAnswer {
+        let Some(pace) = Self::local_pace(world) else {
             return ConsoleAnswer::Refused(ConsoleRefusal::NotLocal);
         };
         if let Some(run) = run.as_ref().and_then(|run| run.id) {
@@ -297,7 +297,7 @@ impl MatchConsole {
         id: RequestId,
         ask: &RunAsk,
     ) -> Option<ConsoleAnswer> {
-        let Some(pace) = &self.pace else {
+        let Some(pace) = Self::local_pace(world) else {
             return Some(ConsoleAnswer::Refused(ConsoleRefusal::NotLocal));
         };
         if let Some(run) = run.as_ref().and_then(|run| run.id) {

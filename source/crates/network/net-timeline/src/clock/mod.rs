@@ -50,10 +50,14 @@ impl Clock {
     /// The current moment: the OS time since the first update on [`ClockSource::Os`], the frame's
     /// start on [`ClockSource::Frame`], and [`Instant::ZERO`] before the first update.
     pub fn now(&self) -> Instant {
-        match (self.reads, self.first_update) {
-            (TimeSource::Os, Some(first_update)) => Instant::from_elapsed(first_update.elapsed()),
-            (TimeSource::Driven, _) | (TimeSource::Os, None) => self.frame,
-        }
+        self.os_now().unwrap_or(self.frame)
+    }
+
+    /// The OS time since the first update, read now, when the clock reads the OS and the app ran
+    /// its first update: what measures real work, which a driven clock has none of.
+    pub fn os_now(&self) -> Option<Instant> {
+        self.os_origin()
+            .map(|origin| Instant::from_elapsed(origin.elapsed()))
     }
 
     /// The OS moment every [`Instant`] counts from, when the clock reads the OS and the app ran

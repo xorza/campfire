@@ -112,7 +112,6 @@ Rated as described under [Scope and method](#scope-and-method). Each part's sect
 
 | Part | Where (from `source/`) | Defect |
 | --- | --- | --- |
-| 08 | `crates/session/host/src/server/checkpoints/mod.rs:190` | `Checkpoints::load` reads the snapshot on the tick thread. |
 | 08 | `crates/session/host/src/console/console_stdio.rs:58-64,253-260` | The log tap does a blocking `write_all` and `flush` to stdout on the logging thread, the tick thread included. A parent that stops reading stops the match. It also allocates 3 + 2 × fields times per event. |
 | 02 | `crates/capabilities/core/units/src/map/lowered_samples.rs:36-41,83-86` *(checked at review)* | `LoweredSamples` is re-sorted whole on each placement and, `SentOnChange`, resent whole to every client: `net-replication`'s `replicate()` sends a whole component, and only `replicate_diff()` sends changes. About 30 KB a placement late in a match. |
 | 02 | `crates/capabilities/core/units/src/map/match_ground.rs:78-83` | Each building placed copies the whole height grid and rescans every coarse cell: 256 KiB and 262k samples on a 512² grid, all in one frame. |
@@ -183,14 +182,14 @@ Each part's own decisions, with their sources, are in its section of Part 3. The
 - **A restored part is checked by what its use relies on.** `SimComponent::check` calls the same predicate the systems that read the part assume, such as a region the map has, a book the mode has, or an amount of zero or more. Refused: guarding the reads with `Option`, because a restore errors and never panics, and a live match never needs the guard (07-determinism-core.md). The first batches carried it out in parts 03 and 05; a check that passes before its book is set, as `MatchNames`' team predicates, is in the issue log.
 - **Every bound is stated and its end is a handled case.** The first batches carried it out for the ready lists, `ScriptLimits`' ceilings and the slot grants; the chain history and the connection id's redraw remain. A peer's excess is refused or dropped and counted, as renet's `ReceiveChannelUnreliable` and yojimbo's `messageReceiveQueueSize` do. A package's excess is refused at the load. Parts 08 and 11 carry out what remains.
 - **One close protocol for the buffer writers.** `threads::ClosingWorker` waits `EXIT_WAIT`, then leaves the worker; `LatestWriter`, `AppendWriter` and `StreamWriter` move onto it (part 01). Refused: a bounded drop written by hand in each writer, a protocol each new writer must remember. `Exchange` keeps its own bounded wait, `wait_within`, and its holder's `leave` (02-engine-core.md, An exit waits two seconds for a disk).
-- **No thread that hands out work waits on a disk or terminal.** Report publishing, a replay's report and the snapshot read at a load move onto the checkpoint and report workers. The console tap becomes a `store` worker stream that drops an event line when its buffer is full and keeps up to `LINES_MAX` replies on a lane of its own (part 08, which gives `store`'s `StreamWriter` its `standard_output`, `put_with` and `put_kept`).
+- **No thread that hands out work waits on a disk or terminal.** Report publishing and a replay's report moved onto the report worker. The console tap becomes a `store` worker stream that drops an event line when its buffer is full and keeps up to `LINES_MAX` replies on a lane of its own (part 08, which gives `store`'s `StreamWriter` its `standard_output`, `put_with` and `put_kept`).
 - **Script order is stable-id order.** A consumer that runs scripts in the order of a queue sorts the queue by stable id before it runs it, so every producer, present or future, is covered at one point; a producer that feeds several consumers walks `Ordered`, as 02-engine-core.md, Structural rules, asks of a system that takes ids or runs scripts. Refused: `Ordered` in each of the eight grant pushers, eight places a new pusher must remember. Part 06 carried it out for the modifiers' cues and the mines (02-engine-core.md, The archetype shuffle; 04-capabilities/stats.md, A run of the starts or the expiries casts by instance); part 15 carries it out for its own; the source is Bevy's own statement that query order is unspecified ([Query](https://docs.rs/bevy/latest/bevy/ecs/system/struct.Query.html)).
 
 ## Part 2 — Plan
 
 The batches are those of Part 3, named `P<part>-B<n>`, in the order below. A batch keeps its part's files and items. Each batch ends as AGENTS.md's Workflow says: `cargo xtask check`, the tests of its packages, then `cargo xtask gate` before its commit. Waves go most impactful first. Within a wave, batches are independent unless an arrow says otherwise.
 
-3. **Threads that must not wait:** P08-B2; P10-B3 → P08-B3; P11-B3.
+3. **Threads that must not wait:** P08-B3; P11-B3.
 4. **Checks that prove they ran:** P15-B1, P15-B2, P15-B3, P07-B2.
 5. **Deltas instead of rebuilds:** P02-B2 → P02-B2b, P05-B2, P05-B3, P07-B3, P07-B4, P04-B4, P10-B2, P14-B6, P14-B7, P09-B1, P08-B4, P08-B5, P08-B6.
 6. **Types and one route:** P11-B2, P03-B3, P03-B4, P02-B3, P02-B4, P02-B5, P04-B3, P08-B7, P09-B2 → P09-B3, P09-B4, P12-B2, P12-B3, P12-B4, P12-B5, P13-B3, P13-B4, P13-B5, P13-B6, P14-B3, P14-B5, P06-B3, P14-B9.
@@ -245,9 +244,13 @@ The user took these, each folded into its part with its options refused; the fir
 
 - **P08-B1, `ReportThread`, its owner and its system.** `Reports` owns the thread, and its system is `Reports::publish`, in place of a `ReportThread` resource beside it and `SessionDir::publish_reports`; the load's drop of the asked reports moves from `Checkpoints::load` to `JournalCommands::take`: `session_dir` and `checkpoints` then reach no report, which the thread's jobs would make a cycle of modules. A report the exit did not write is logged, not the exit's failure, as the report is a player's aid and not the session's record. The planned check that the frame writes nothing, through a `ServerDir` that panics on its thread, has no seam to stand on: the thread's test checks its order, its refusal at `QUEUE` and its errors, and the reports' test the journal's report the thread writes.
 
+- **P10-B3, `SharedPace`'s readers and the load's frames.** The replay's hold at its log's end and the client's local keys read `SharedPace` too, as each held a clone of the `Arc` in a world beside the plan's three; the console reads its pace from the world now, local by the server's `Hosting`, as a dedicated server's world holds a pace it shares with nothing, ahead of P08-B3's rewrite of the console. A frame of no OS start, a driven clock's, joins no window, in place of a work of zero beside a real time of the driven frame's, which counted a driven window as idle.
+
 - **P13-B2, `ScriptKind`'s table.** A kind's parameter types and heals are two `const fn` matches on the kind, `params` whole and `heals` of the few kinds the game heals, in place of a `KindSpec` row indexed by `index()`, so no second order stands beside the enum's; a heal takes the types it adds from `params`, so the two cannot differ. The mode's and the bot's kinds stay lists of the kind in their conversions, the camera's move is `CallEntryKind::Camera` of the mode's entries, and the heal and the entry's kind are `CallHeal` and `CallEntryKind`, as `Heal` and `EntryKind` name other types of the workspace.
 
 ## Declined
+
+- **P08-B2, `checkpoints/mod.rs:186`, the snapshot read of a load on the checkpoint thread (F3).** A load is a command only a singleplayer's own server takes, and it stops the match whole: the frame already waits for the checkpoints to settle before it, as a journal's sync runs, and the read is one file of at most `StateRegistry::MAX_SNAPSHOT_LEN` that the load replaces the world with, as a loading screen holds the game. Two frames, the ask and the answer, would need a held match and a state between them that saves, reports and a second load must each meet, for a wait no other player shares; the design's refusal of a file read on the tick's thread is of the journal read again, which the carry spares (08-sessions.md, What reads the past reads the carry).
 
 - **P13-B1, `IniLine::real_of` refusing non-finite reals (F14).** Each field checks its range where its meaning is known, a value that is not finite among those it refuses: an object's scale, a placement's view angle and a game data factor refuse their file with their own errors, and a tower's radius, a chassis's stiffness and a pitch bound drop as losses of that value, which six tests pin; a refusal at the read repeats each check and turns those losses into a whole file's failure, against the importer's repair of broken data (AGENTS.md, Direction).
 
@@ -2129,7 +2132,6 @@ Scope: `crates/session/{protocol,runner,host,relays,console,bots}`, about 44,000
   - Player packets are checked cheapest first.
   - No defect in the log's format or in verification.
 - **Main defect: blocking I/O on the server's frame.** The runtime around the core still does disk and terminal I/O on that thread, against 02-engine-core "Every thread is a job of one list" and 08-sessions "What reads the past reads the carry":
-  - A load reads its snapshot file on the tick thread.
   - The console writes every log event to stdout, blocking, on whichever thread logged it.
 - **Smaller groups:**
   - Bots allocate on every think.
@@ -2143,14 +2145,7 @@ Scope: `crates/session/{protocol,runner,host,relays,console,bots}`, about 44,000
 
 ##### RC1: The frame thread does disk and terminal I/O instead of handing it to a worker
 
-The design says: "No thread that hands a worker its work waits for it, for the disk, the terminal or room: the log file and the terminal are each a worker's stream, whose buffer, full, drops a line" (02-engine-core.md, Every thread is a job of one list). Journal appends, checkpoints and reports already follow it, through `Journal`'s worker, `CheckpointThread` and `ReportThread`. Two paths do not.
-
-**F3. A load reads its snapshot file on the tick thread.**
-- Lens: Correctness (a design breach).
-- Rating: **CONFIRMED** (by reading the code).
-- Where: `crates/session/host/src/server/checkpoints/mod.rs:190`, `snapshots.read(fingerprint)` inside `Checkpoints::load`, which runs in the frame's systems.
-- 08-sessions.md, What reads the past reads the carry: "Refused: … a file read on the tick's thread".
-- `CheckpointThread` already owns the snapshot folder's writes. The read is the one snapshot access not on it.
+The design says: "No thread that hands a worker its work waits for it, for the disk, the terminal or room: the log file and the terminal are each a worker's stream, whose buffer, full, drops a line" (02-engine-core.md, Every thread is a job of one list). Journal appends, checkpoints and reports already follow it, through `Journal`'s worker, `CheckpointThread` and `ReportThread`. The console does not.
 
 **F4. The console tap writes each log event to stdout synchronously, on the thread that logged it.**
 - Lens: Resources, Correctness.
@@ -2264,7 +2259,7 @@ The design says: "No thread that hands a worker its work waits for it, for the d
 
 **Tests: other notes.**
 - Protocol, journal, checkpoint-thread and pace tests use exact hand-computed values and cover the boundaries. No finding.
-- F3 and F4 have no test that shows the frame is free of the I/O. The redesign makes that testable: a job is handed off, and the frame's systems touch no `store` file.
+- F4 has no test that shows the frame is free of the I/O. The redesign makes that testable: a job is handed off, and the frame's systems touch no `store` file.
 
 ##### Dropped after checking
 
@@ -2303,20 +2298,6 @@ Nothing in these crates matches `Rc`, `RefCell`, `RwLock`, `OnceLock`, `LazyLock
 #### 4 Proposal
 
 ##### 4.1 Data structures
-
-```rust
-// host/src/server/checkpoint_thread.rs — the snapshot read moves to the worker that writes snapshots.
-pub(crate) enum CheckpointJob {
-    // existing variants …
-    ReadSave { segment: u32, fingerprint: SnapshotFingerprint },
-}
-pub(crate) enum CheckpointAnswer {
-    // existing variants …
-    SaveRead { segment: u32, snapshot: Result<Snapshot, SnapshotReadError> },
-}
-```
-
-A load becomes two frames: the ask, then `load_save` at the frame its answer comes in. The match is already held still for a load, so no tick runs between them.
 
 ```rust
 // host/src/console/console_stdio.rs
@@ -2465,7 +2446,6 @@ App (server)
 ##### 4.3 Call graph (the changed paths)
 
 ```
-load:  Checkpoints::load(ask) → CheckpointThread::send(ReadSave) ; next frame: SaveRead → world.load_save
 log:   any thread → LogTap → ConsoleStdio tap → StreamSender::put_with(serialize ConsoleEventRef)  ⟶ stdout worker
 frame: MatchConsole::answer(&mut World) → StreamSender::put_kept (never KeptFull: ≤ LINES_MAX requests; `expect`)
 bots:  ThinkingBot::think → buffers.orders/inputs (cleared, refilled) → ActionsNamed from ActionBook
@@ -2508,14 +2488,10 @@ relays: RelayWriter::give → each relay's LatestWriter (parallel), RelayTls sha
 
 Batches go in order. Each ends with `cargo xtask gate`.
 
-**B2: The snapshot read at a load moves to `CheckpointThread` (F3).**
-- [ ] `CheckpointJob::ReadSave` and `CheckpointAnswer::SaveRead`; `Checkpoints::load` becomes ask, then finish.
-- [ ] Test: a load answered one frame later restores the same state hash as today's in-frame load. The unreadable and fingerprint cases still fault.
-
 **B3: The console's output becomes a worker stream (F4, F5).** This needs `store` to gain `StreamWriter::standard_output` and `StreamSender::put_with`, outside the part.
 - [ ] `store`'s `StreamWriter::standard_output(kept_most)`, `StreamSender::put_with` and `put_kept`, with tests: a full buffer drops and counts a `put_with` and still takes `kept_most` kept lines; the worker writes kept lines before buffered bytes.
 - [ ] `ConsoleEventRef`. The tap serializes straight into the stream's buffer through `put_with`; replies go through `put_kept`.
-- [ ] `MatchConsole`: drop the `Mutex` and the `pace` field; `answer(&mut World, …)` through `resource_scope`, reading `SharedPace` (after P10-B3, which moves `SharedPace` into `host`).
+- [ ] `MatchConsole`: drop the `Mutex` and the `pace` field; `answer(&mut World, …)` through `resource_scope`, reading `SharedPace` (`host/src/pace/shared_pace.rs`), as the console reads its local pace since P10-B3.
 - [ ] Tests: a stdout that never drains loses events, which are counted; the tick thread never waits; replies are all delivered. Event JSON is byte-identical to today's for a fixed record.
 
 **B4: Bots keep their buffers and resolve slots to handles (F6, F7, F8).**
@@ -2952,8 +2928,6 @@ Scope: `source/crates/network/{net-prediction,net-replication,net-interpolation,
 The upper stack is in good health: careful, well-documented, design-cited code, with bounded buffers, scratch reuse, no allocation in the per-frame paths I read, and decisions that follow established practice: GGPO's prediction barrier, Netcode for Entities' command slack, RFC 5905 step/slew, RFC 9002 ACK delay. Every `Cargo.toml` edge agrees with `11-net-stack/layering.md`, and no crate depends on a layer above its own. The one real bug the review found, a confirmed history that stored a received value equal to its predecessor as an unchanged anchor, is fixed: a received state is stored as sent, with its message's Replicon tick (11-net-stack/replication.md, A confirmed history keeps each state as the server sent it). The root causes left are small:
 
 - one fact fixed at install is checked every frame;
-- one `Arc` is shared between several resources of one world;
-- one hidden OS clock reads time in the session layer;
 - a handful of breaches of the Rust code rules.
 
 #### 2. Findings
@@ -2964,18 +2938,6 @@ The upper stack is in good health: careful, well-documented, design-cited code, 
   - **Lens:** Structure (Direction: "a fact fixed at install or load is a fact of the schedule").
   - **Defect:** `survey_check_targets::<C>` and `scan_mismatches::<C>` ask `ComponentRegistry::contains(ComponentTypeId::of::<C>())` on every frame. The registry is sealed at `finish`, and `prediction_registry::install` (`prediction_registry/mod.rs:80-87`) runs the deferred installs at `PredictionPlugin::finish`. Whether C is replicated is known there.
   - **Cost:** two hash lookups per predicted component per frame. The cost is small; the breach is of the rule.
-
-##### C. Shared ownership inside one world (`session`)
-
-- **C1** `crates/session/session/src/sim_server/server_app_setup.rs:113-122`, `:177`, `server_pace/mod.rs:27-44`, `local_pace/mod.rs:20-31`.
-  - **Lens:** Shared ownership.
-  - **Defect:** one `Arc<Pace>` is cloned into `ServerPace`, `Paced` and `MatchConsole`, three resources of one `World`; `ServerLoad` held a fourth until the foundation's review moved the sustained rate into `ServerPace`. On a dedicated or hosted server it is created there (`Arc::new(Pace::default())`, `:116`) and never leaves the world. The cross-thread share only exists for a local server, between the client's app and the server's thread. Inside one world, the shared handle is a second route to one state; it should be one resource that the three systems read.
-
-##### D. A hidden OS clock in the session layer
-
-- **D1** `crates/session/session/src/sim_server/server_load.rs:35`.
-  - **Lens:** Testability.
-  - **Defect:** `ServerLoad::start` reads `std::time::Instant::now()`. The stack owns time through `Clock` (11-net-stack/time.md, One clock per app, owned by the stack). The work a frame costs is legitimately OS time, but read this way it cannot be driven. On a stepper or harness whose clock is driven, a run's measured sustained rate, and so its pace (`ServerPace::apply`), depends on the host's speed. That is non-determinism in a run that is otherwise seeded.
 
 ##### E. Breaches of the Rust code rules (`rust.md`, AGENTS.md Code)
 
@@ -3005,8 +2967,6 @@ The upper stack is in good health: careful, well-documented, design-cited code, 
 
 ##### G. Tests
 
-- **G2** `crates/session/session/src/sim_server/server_load.rs`: the work measurement reads the OS clock (finding D1 above), so its windowing is tested only through the pure parts. It goes with D1.
-
 The lead's run reports no slow test in these crates (`test-run.log`: 4,170 tests passed, none named past 5 s).
 
 ##### Layering: every edge checked, no breach
@@ -3033,7 +2993,7 @@ The workspace's `no_crates_modules_import_each_other_in_a_cycle` rule holds them
 | Location | Kind | Verdict | Replacement |
 | --- | --- | --- | --- |
 | `session/src/local/server_thread.rs:13`, `sim_server/server_app_setup.rs:69,77,86` | `Arc<AtomicBool>` stop flag | Kept: the client thread sets it and the server thread reads it; two threads with overlapping lifetimes. | — |
-| `session/src/sim_server/server_app_setup.rs:113-122,177`, `server_pace/mod.rs:28,36`, `local_pace/mod.rs:20,31` | `Arc<Pace>` (atomics) | Across threads (client ↔ local server): kept. Inside one world (three resources): replaced (C1). | One resource `SharedPace(Arc<Pace>)` per app, read by `ServerPace::apply`, `Paced::apply` and `MatchConsole`; a dedicated or hosted server holds the only `Arc`. |
+| `host/src/pace/shared_pace.rs` | `SharedPace(Arc<Pace>)` (atomics) | Kept: the one handle of each world, its `Arc` crossing only between a local match's client and its server's thread. | — |
 | `session/src/sim_client/mod.rs:83`, `sim_server/lobby/mod.rs:43,60,109`, `pending_replay.rs:19`, `local/local_server/mod.rs:55` | `Arc<ModePackages>` | Kept: an immutable value too large to copy, shared by a client app and the local server thread it starts. | — |
 | `session/src/sim_client/mod.rs:72`, `session_lister/mod.rs:25` | `Arc<Signer>` | Kept: an immutable key shared by the server app and its lister's relay worker, and by `SessionSource`. | — |
 | `session/src/sim_client/mod.rs:88` | `Arc<ClientDir>` | Kept: the client and the `ReceiptWriter` worker both hold the directory lock, which lives as long as the longer of the two. | — |
@@ -3049,43 +3009,7 @@ There is no `Rc`, `RefCell`, `RwLock`, `OnceLock`, `LazyLock`, `static mut` or `
 Root causes the target removes:
 
 1. A fact fixed at install is checked on every frame.
-2. An `Arc` is shared inside one world.
-3. A session-layer clock reads the OS directly.
-4. Code-rule breaches.
-
-##### Data structures
-
-```rust
-// host/src/pace/shared_pace.rs   (new file, one type; beside `Pace`, so `host`'s console reads it too)
-/// The pace of an app's match, shared with the thread that runs its client or its local server.
-#[derive(Resource, Debug, Clone)]
-pub struct SharedPace(pub Arc<Pace>);
-```
-
-The `pace: Arc<Pace>` fields of `ServerPace`, `Paced` and `MatchConsole` go. Their systems take `Res<SharedPace>`, and `MatchConsole::answer`, which holds `&mut World` (part 08), reads it there. `ServerPacePlugin` and `LocalPacePlugin` take no `Arc` field, and `ServerAppSetup::build` inserts `SharedPace` once. `SharedPace` lives in `host` because `session` sits above it and the console, a `host` type, reads it; a type of `session` would leave the console its own `Arc`, a second holder in one world.
-
-```rust
-// net-timeline/src/clock/mod.rs   (changed: one method)
-impl Clock {
-    /// The OS time since the app's first update, read now, when the clock reads the OS;
-    /// `None` on a driven clock, where no OS read is made.
-    pub fn os_now(&self) -> Option<Instant>;
-}
-```
-
-`ServerLoad` gets `frame_started: Option<Instant>` (the stack's `Instant`) from `Clock::os_now()` in `start` and in `end`. On a driven clock both are `None`, the frame's work counts as zero, and no sustained rate is taken from it. The pace then stays at the session's rate, which is deterministic.
-
-##### Ownership graph (changed parts only)
-
-```
-Server App (World)                                    ownership
-├─ owns SharedPace ── shared Arc<Pace> ──┐            (kept across threads only for ServerRun::Local)
-├─ owns ServerLoad { frame_started: Option<net_core::Instant>, next_tick, window }
-├─ owns ServerPace { session, sustained_hz: Option<NonZeroU32>, rate, told }
-├─ owns Paced { paused }                 (Local only)
-└─ owns MatchConsole                     (reads SharedPace in `answer`; holds no Arc<Pace>)
-Client App (World) ── owns SharedPace ───┘  thread boundary: Arc<Pace> (atomics) crosses
-```
+2. Code-rule breaches.
 
 ##### Call graph (changed paths)
 
@@ -3095,26 +3019,15 @@ PredictionPlugin::finish → prediction_registry::install(app)                 n
    ├─ add_prediction_systems::<C>(app)
    └─ if app.world().resource::<ComponentRegistry>().contains(&ComponentTypeId::of::<C>()):
         add survey_check_targets::<C>, scan_mismatches::<C> (and survey_pending_diffs::<C> for diffs)
-
-ServerLoad::start(Res<Clock>, ResMut<ServerLoad>)    First                   session
-└─ Clock::os_now() -> Option<Instant>                                         net-timeline
-ServerLoad::end(Res<Clock>, Res<Time<Real>>, Option<Res<Session>>, ResMut<ServerPace>, ResMut<ServerLoad>)  Last
-└─ ServerPace::sustain(..)                                                    session
 ```
 
 ##### Module layout
 
-- `host/src/pace/shared_pace.rs`: `SharedPace`, published from `host`'s `lib.rs`. `session/src/local_pace/mod.rs` keeps `LocalPacePlugin`, `Paced`, `ClockRate` and `frame_most`.
-- `net-timeline/src/clock/mod.rs`: `Clock::os_now`.
-- No other module moves. No module dependency changes direction, and no cycle is added.
+- No module moves. No module dependency changes direction, and no cycle is added.
 
 ##### Decisions
 
 - **Whether a predicted component is replicated is decided at install.** The deferred install reads the sealed `ComponentRegistry` once and adds the survey and the scan only for replicated components (AGENTS.md Direction, "a fact fixed at install or load is a fact of the schedule"). Refused: the run-time check, which re-asks a sealed fact on every frame.
-- **One owner of the pace per world.** `SharedPace` is the world's one handle; the `Arc` exists for the thread boundary alone. Refused: an `Arc` clone per resource, which spreads one state across three owners in one world (Rust API Guidelines favour clear single ownership; the user rules, "Shared ownership … stands only when no single owner can exist").
-- **The session layer reads OS time through the stack's `Clock`.** `Clock::os_now` gives the OS read on an OS clock and none on a driven one, so a stepper or harness run is deterministic (11-net-stack/time.md, One clock per app, owned by the stack; 11-net-stack/testing.md, Deterministic simulation from one seed). Refused:
-  - `Time<Real>`, which only gives the frame's start, not the end of its work.
-  - A raw `Instant::now()`, which no driver controls.
 - **`net-frame-interpolation` keeps its edge to `net-replication`.** This matches `lightyear_frame_interpolation` 0.31 (https://docs.rs/crate/lightyear_frame_interpolation/latest/source/Cargo.toml.orig). Splitting out the five shared mechanical pieces would add a crate for no caller that needs frame interpolation without replication.
 - **`DisabledDuringRollback` stays table-stored.** Bevy warns that a disabling component makes every query of the world mix storages when it is sparse (`bevy_ecs` 0.20.1, `entity_disabling.rs`, Warnings). A rollback's two archetype moves per `DisableRollback` entity are the cheaper side.
 
@@ -3132,21 +3045,6 @@ Items:
 
 - [ ] `rollback_check/mod.rs:171,265` — per-frame `ComponentRegistry::contains`. Target: the deferred install adds `survey_check_targets::<C>` and `scan_mismatches::<C>` only when the sealed registry contains C. Drop `Res<ComponentRegistry>` from both systems. Assert in `prediction_registry::install` that the component registry is sealed, which needs the replication plugins' `finish` to run before it; a missing seal fails at `finish`, not quietly.
 - [ ] Test: a non-replicated predicted component has no survey or scan system in `PreUpdate`, and a replicated one does. Read the schedule as `the_diff_receiver_prune_follows_the_history_cut` does.
-
-##### Batch 3: the pace and the clock (C1, D1, G2)
-
-Files:
-
-- `crates/session/host/src/{pace/shared_pace.rs, lib.rs}`, `crates/session/session/src/local_pace/mod.rs`
-- `crates/session/session/src/sim_server/{server_app_setup.rs, server_load.rs, server_pace/mod.rs}`
-- `crates/network/net-timeline/src/clock/{mod.rs, tests.rs}`
-
-Items:
-
-- [ ] `server_app_setup.rs:113-122,177` — three `Arc` clones in one world. Target: insert `SharedPace` once; `ServerPace` and `Paced` drop their `pace` field and read `Res<SharedPace>`; `ServerPacePlugin` and `LocalPacePlugin` lose their `pace` field. `MatchConsole::new` loses its pace parameter (its read moves into `answer` with P08-B3; until then it reads `SharedPace` from the world it is given).
-- [ ] `server_load.rs:35` — `Instant::now()`. Target: `Clock::os_now()`; `frame_started: Option<campfire_net_core::Instant>`; on a driven clock no window closes with a rate.
-- [ ] `clock/tests.rs` — `os_now` is `None` on `Frame` and a value at or after `frame()` on `Os`.
-- [ ] `server_load` tests — a driven clock takes no sustained rate after a window, and an OS clock takes one (the existing window math, with exact expectations).
 
 ##### Batch 4: code rules (E1–E6, F1)
 

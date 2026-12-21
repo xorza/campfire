@@ -1,10 +1,11 @@
 use core::num::{NonZeroU32, NonZeroU64};
 use core::time::Duration;
-use std::time::Instant;
 
 use bevy_ecs::resource::Resource;
 use bevy_ecs::system::{Res, ResMut};
 use bevy_time::{Real, Time};
+use campfire_net_core::Instant;
+use campfire_net_timeline::Clock;
 use campfire_runner::Session;
 
 use crate::sim_server::server_pace::ServerPace;
@@ -13,7 +14,8 @@ use crate::sim_server::server_pace::ServerPace;
 /// (08-sessions.md, A server plays at the rate it sustains, and its clients at its rate).
 #[derive(Resource, Debug, Default)]
 pub(super) struct ServerLoad {
-    /// When the frame that runs started, by the OS's clock, as its cost is real time.
+    /// When the frame that runs started, by the OS's clock, as its cost is real time; none on a
+    /// driven clock, whose frames cost no time it measures, and before the first update.
     frame_started: Option<Instant>,
     /// The session's next tick as the last frame ended.
     next_tick: Option<u64>,
@@ -31,29 +33,30 @@ struct LoadWindow {
 
 impl ServerLoad {
     /// A frame starts, first in `First`.
-    pub(super) fn start(mut load: ResMut<'_, Self>) {
-        load.frame_started = Some(Instant::now());
+    pub(super) fn start(mut load: ResMut<'_, Self>, clock: Res<'_, Clock>) {
+        load.frame_started = clock.os_now();
     }
 
     /// The frame ends, in `Last`: its work and its ticks join the window, and a window's end
-    /// that moved the rate the server sustains gives it to the pace.
+    /// that moved the rate the server sustains gives it to the pace; a frame of no OS start, a
+    /// driven clock's, joins none, so a driven run's rate is the pace's alone.
     pub(super) fn end(
         mut load: ResMut<'_, Self>,
         mut pace: ResMut<'_, ServerPace>,
         real: Res<'_, Time<Real>>,
+        clock: Res<'_, Clock>,
         session: Option<Res<'_, Session>>,
     ) {
-        let started = load
-            .frame_started
-            .take()
-            .expect("a frame ends after it starts");
         let next = session.map(|session| session.next_tick().get());
         // A load of a save winds the session back: its frame ran no tick.
         let ticks = next
             .zip(load.next_tick)
             .map_or(0, |(next, last)| next.saturating_sub(last));
         load.next_tick = next;
-        if let Some(hz) = load.window.take(real.delta(), started.elapsed(), ticks) {
+        let Some((started, now)) = load.frame_started.take().zip(clock.os_now()) else {
+            return;
+        };
+        if let Some(hz) = load.window.take(real.delta(), now - started, ticks) {
             pace.sustain(hz);
         }
     }
@@ -102,30 +105,4 @@ impl LoadWindow {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// 25 ticks that took 250 ms of work, 10 ms each, are 100 Hz at a full load and 75 Hz at
-    /// three quarters, given at the window's end, 500 ms of real time, and not before. The next
-    /// window's 80 Hz is within an eighth of 75, 65.6 to 84.4, so the rate stands, and 90 Hz
-    /// moves it; a window that ran no tick, a paused match's, moves nothing; and a tick of 2 s
-    /// is 1 Hz at the least.
-    #[test]
-    fn a_window_gives_the_rate_its_work_sustains_once_it_moved_past_an_eighth() {
-        let ms = Duration::from_millis;
-        let hz = |hz| NonZeroU32::new(hz).unwrap();
-        let mut window = LoadWindow::default();
-        assert_eq!(window.take(ms(250), ms(125), 12), None);
-        assert_eq!(window.take(ms(250), ms(125), 13), Some(hz(75)));
-        // 32 ticks in 300 ms: 32 · 3 / (4 · 0.3) = 80 Hz.
-        assert_eq!(window.take(ms(500), ms(300), 32), None);
-        // 36 ticks in 300 ms: 90 Hz.
-        assert_eq!(window.take(ms(500), ms(300), 36), Some(hz(90)));
-        assert_eq!(window.take(ms(500), ms(0), 0), None);
-        assert_eq!(window.take(ms(2_000), ms(2_000), 1), Some(hz(1)));
-        // 65 Hz past 75 Hz's band below: 26 ticks in 300 ms.
-        let mut window = LoadWindow::default();
-        window.take(ms(500), ms(250), 25);
-        assert_eq!(window.take(ms(500), ms(300), 26), Some(hz(65)));
-    }
-}
+mod tests;

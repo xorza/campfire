@@ -21,16 +21,18 @@ fn failed_call(tick: u64) -> LogRecord {
     }
 }
 
-/// A server in its lobby with no match, its console's pace `pace`, its tap having seen a call
-/// fail.
-fn lobby(pace: Option<Arc<Pace>>) -> World {
+/// A server of `hosting` in its lobby with no match, of the pace `pace`, its tap having seen a
+/// call fail.
+fn lobby(hosting: Hosting, pace: &Arc<Pace>) -> World {
     let mut world = World::new();
+    world.insert_resource(hosting);
+    world.insert_resource(SharedPace(Arc::clone(pace)));
     world.init_resource::<Time<Real>>();
     world.init_resource::<Time<Fixed>>();
     let seen = Arc::new(LogSeen::default());
     let failed = failed_call(3);
     seen.see(&failed);
-    world.insert_resource(MatchConsole::new(pace, seen));
+    world.insert_resource(MatchConsole::new(seen));
     world
 }
 
@@ -65,7 +67,7 @@ fn a_console_answers_its_requests_and_refuses_what_it_cannot() {
     let pace = Arc::new(Pace::default());
     pace.set_paused(true);
     pace.set_speed(PaceSpeed::Double);
-    let world = lobby(Some(Arc::clone(&pace)));
+    let world = lobby(Hosting::Local, &pace);
     let units = ConsoleAsk::Units(UnitsAsk {
         units: UnitSelection::All,
         detail: Detail::Concise,
@@ -135,7 +137,7 @@ fn a_console_answers_its_requests_and_refuses_what_it_cannot() {
     assert!(!pace.is_paused());
 
     // A dedicated server's console runs no run and sets no pace.
-    let dedicated = lobby(None);
+    let dedicated = lobby(Hosting::Remote, &pace);
     let pace_ask = ConsoleAsk::Pace(PaceAsk {
         paused: Some(true),
         speed: None,
@@ -147,6 +149,15 @@ fn a_console_answers_its_requests_and_refuses_what_it_cannot() {
             ConsoleAnswer::Refused(ConsoleRefusal::NotLocal)
         ]
     );
+    // The pace it shares with nothing stands as it was, and its status shows none.
+    assert!(!pace.is_paused());
+    let status: [ConsoleAnswer; 1] = answered(answers(&dedicated, [ConsoleAsk::Status]))
+        .try_into()
+        .unwrap();
+    let [ConsoleAnswer::Status(status)] = status else {
+        panic!("a status answers a status");
+    };
+    assert_eq!(status.pace, None);
 }
 
 #[test]
@@ -154,7 +165,7 @@ fn a_run_plays_until_its_end_and_pauses_there() {
     let pace = Arc::new(Pace::default());
     pace.set_paused(true);
     pace.set_speed(PaceSpeed::Half);
-    let mut world = lobby(Some(Arc::clone(&pace)));
+    let mut world = lobby(Hosting::Local, &pace);
     world.init_resource::<EntityIndex>();
     // Tick 2 ran: the next is 3.
     world.insert_resource(SimTick::new(Tick::new(3)));
@@ -256,13 +267,13 @@ fn a_run_plays_until_its_end_and_pauses_there() {
         answered(held(&mut world)),
         [ConsoleAnswer::Ran(RunStop::Held)]
     );
-    world.resource::<MatchConsole>().hold_first_tick();
+    MatchConsole::hold_first_tick(&world);
     assert_eq!(held(&mut world), []);
     assert!(world.resource::<MatchConsole>().queues().run.is_none());
     // A speed asked while the first tick's hold waits is the one the hold pauses at; a pause
     // asked ends the hold, so its end undoes neither.
     let pace_ask = |paused, speed| ConsoleAsk::Pace(PaceAsk { paused, speed });
-    world.resource::<MatchConsole>().hold_first_tick();
+    MatchConsole::hold_first_tick(&world);
     answers(&world, [pace_ask(None, Some(GameSpeed::Double))]);
     let before = |world: &World| {
         let queues = world.resource::<MatchConsole>().queues();

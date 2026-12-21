@@ -1,12 +1,9 @@
-use std::sync::Arc;
-
 use bevy::app::{App, Plugin, Update};
 use bevy::ecs::observer::On;
-use bevy::ecs::resource::Resource;
 use bevy::ecs::system::{Res, ResMut};
 use bevy::input::ButtonInput;
 use bevy::input::keyboard::KeyCode;
-use campfire_host::{JournalCommand, Pace, PaceSpeed};
+use campfire_host::{JournalCommand, PaceSpeed, SharedPace};
 use campfire_session::PendingJournalCommands;
 
 use crate::input_map::{Act, InputMap};
@@ -17,17 +14,10 @@ use crate::report::ReportTaken;
 /// chord saves it, its load chord loads its latest save, and a report the report chord took asks
 /// the server for its log so far.
 #[derive(Debug)]
-pub(crate) struct LocalKeysPlugin {
-    pub(crate) pace: Arc<Pace>,
-}
-
-/// The pace the keys set.
-#[derive(Resource, Debug)]
-struct Keyed(Arc<Pace>);
+pub(crate) struct LocalKeysPlugin;
 
 impl Plugin for LocalKeysPlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(Keyed(Arc::clone(&self.pace)));
         app.add_systems(Update, Self::press);
         app.add_observer(Self::report);
     }
@@ -36,10 +26,10 @@ impl Plugin for LocalKeysPlugin {
 impl LocalKeysPlugin {
     fn press(
         (keys, input): (Res<'_, ButtonInput<KeyCode>>, Res<'_, InputMap>),
-        keyed: Res<'_, Keyed>,
+        pace: Res<'_, SharedPace>,
         mut saves: ResMut<'_, PendingJournalCommands>,
     ) {
-        let pace = &keyed.0;
+        let pace = &pace.0;
         if input.pressed(Act::Pause, &keys) {
             pace.set_paused(!pace.is_paused());
         }
