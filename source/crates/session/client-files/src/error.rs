@@ -3,7 +3,6 @@ use std::str::Utf8Error;
 
 use campfire_codec::{BinaryError, TomlError};
 use campfire_common::DeclaredName;
-use campfire_protocol::RelayUrl;
 use thiserror::Error;
 
 use crate::player_setting::PlayerSetting;
@@ -351,20 +350,6 @@ pub enum LobbyMenuError {
     /// The lobby binds this window twice.
     #[error("the lobby binds the window {0} twice")]
     WindowTwice(DeclaredName),
-}
-
-/// Why a share of a player's setting is refused.
-#[derive(Debug, Clone, PartialEq, Error)]
-pub enum SettingsFileError {
-    /// The share is not a number from 0 to the most a share is.
-    #[error("the share {share} of `{}` is not a number from 0 to 10", setting.name())]
-    Share { setting: PlayerSetting, share: f32 },
-    /// The file names this many relays, past the 16 a lobby reads.
-    #[error("{0} relays, past the 16 a lobby reads")]
-    Relays(usize),
-    /// The file names this relay twice.
-    #[error("the relay {0} is named twice")]
-    RelayTwice(RelayUrl),
 }
 
 /// Why a shell file's options menu is refused.

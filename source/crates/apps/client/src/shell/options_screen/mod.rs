@@ -12,8 +12,8 @@ use bevy::picking::events::PointerClick;
 use bevy::picking::pointer::PointerButton;
 use bevy::ui::InteractionDisabled;
 use bevy::ui_widgets::{SliderRange, SliderValue};
-use campfire_client_files::SettingsFile;
 
+use crate::player_settings::settings_file::SettingsFile;
 use crate::shell::ShellMode;
 use crate::shell::options_binding::{OptionsBinding, OptionsButton};
 use crate::shell::shell_screen::ShellScreen;

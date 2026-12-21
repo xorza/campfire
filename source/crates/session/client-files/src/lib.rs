@@ -71,7 +71,6 @@ mod scorch_marks;
 mod score_picks;
 mod selecting_file;
 mod set_match;
-mod settings_file;
 mod setup_menu;
 mod shake_carry;
 mod shell_campaign;
@@ -134,9 +133,8 @@ pub use crate::end_file::{Banners, EndFile, ScoreCell, ScoreRow, ScoreScreen};
 pub use crate::error::{
     ClientFileError, ColorsFileError, CrowdedPlace, EffectsError, EmptyUpgrade, EndFileError,
     FogFileError, LayoutError, LobbyMenuError, MapPreviewError, MapWeatherError, NotPositive,
-    OptionsMenuError, RadiusDecalError, SettingsFileError, SetupMenuError, ShellFileError,
-    SoundFileError, SpanError, SwayLookError, TerrainFileError, TextureLevelsError,
-    UntestedCondition,
+    OptionsMenuError, RadiusDecalError, SetupMenuError, ShellFileError, SoundFileError, SpanError,
+    SwayLookError, TerrainFileError, TextureLevelsError, UntestedCondition,
 };
 pub use crate::fire_sound::FireSound;
 pub use crate::fog_file::{FogFile, FogLevel};
@@ -201,7 +199,6 @@ pub use crate::scorch_marks::{ScorchCell, ScorchMarks};
 pub use crate::score_picks::{ScorePicks, ScoreSides, SideBackdrop, SideGroup};
 pub use crate::selecting_file::SelectingFile;
 pub use crate::set_match::SetMatch;
-pub use crate::settings_file::SettingsFile;
 pub use crate::setup_menu::{
     NamedRow, OptionValues, SetupMap, SetupMapList, SetupMenu, SetupMenuFields, SetupOption,
     SetupPick, SetupPlayer, SetupSeat, SetupSlot, SetupTeams, ValueRow,

@@ -1,9 +1,10 @@
 use bevy::math::Vec2;
-use campfire_client_files::{CameraFile, CameraHeight, PlayerSetting, SettingsFile, SoundVolumes};
+use campfire_client_files::{CameraFile, CameraHeight, PlayerSetting, SoundVolumes};
 use campfire_host::ClientLayout;
 use campfire_store::internals::TestDir;
 
 use crate::player_settings;
+use crate::player_settings::settings_file::SettingsFile;
 
 #[test]
 fn the_settings_read_as_the_options_write_them_and_as_the_mode_s_own_of_no_file_or_a_broken_one() {

@@ -158,7 +158,7 @@ Each part's own decisions, with their sources, are in its section of Part 3. The
 
 The batches are those of Part 3, named `P<part>-B<n>`, in the order below. A batch keeps its part's files and items. Each batch ends as AGENTS.md's Workflow says: `cargo xtask check`, the tests of its packages, then `cargo xtask gate` before its commit. Waves go most impactful first. Within a wave, batches are independent unless an arrow says otherwise.
 
-6. **Types and one route:** P09-B4, P12-B2, P12-B3, P12-B4, P12-B5, P13-B3, P13-B4, P13-B5, P13-B6, P14-B3, P14-B5, P06-B3, P14-B9.
+6. **Types and one route:** P12-B2, P12-B3, P12-B4, P12-B5, P13-B3, P13-B4, P13-B5, P13-B6, P14-B3, P14-B5, P06-B3, P14-B9.
 7. **Granularity and layout:** P06-B4, P14-B4, P12-B6 → P12-B7, P12-B8, P12-B9, P12-B10, P13-B7, P13-B8, P13-B9, P13-B10, P15-B4 → P15-B5, P02-B6, P07-B6, P05-B4.
 8. **Small items:** P01-B1, P01-B2, P01-B3, P02-B7, P02-B8, P03-B5, P04-B5, P04-B6, P04-B7, P06-B5, P07-B5, P09-B5, P09-B6, P09-B7, P10-B4, P11-B4, P14-B8, P15-B6, P12-B11.
 
@@ -1521,16 +1521,11 @@ KeptSource::read(&PackagePath, size) → Kept.index.sha256(path) → Kept.files[
 
 ##### Module layout (changed)
 
-- `client-files/src/error.rs`: `SettingsFileError` leaves.
-- `client-files/src/settings_file/` leaves for `apps/client/src/player_settings/settings_file.rs`.
 - `package-disk/src/package_store.rs` becomes `package_store/{mod.rs, tests.rs}`, taking the store's tests from `package_dir/tests.rs:131-250`; `holds` is gated `#[cfg(test)]` there.
 - No module cycle is added.
 
 ##### Decisions
 
-- **`SettingsFile` belongs to the client.**
-  - Choice: the crate's remit is "the client's files of a package" (02-engine-core.md:45), and only the client touches the player's settings. Moving it drops `campfire-protocol` from `client-files`, and with it from every import build.
-  - Refused: widening the crate's remit in the design, which keeps a dependency the importer never uses.
 - **The writer's kept rows derive from its index.**
   - Choice: `PackageWriter` derives the kept rows from its index instead of a second map.
 - **D6 — an MCP handle lives until `game_stop`, and the design says so** (the user's, taken at review).
@@ -1544,9 +1539,6 @@ KeptSource::read(&PackagePath, size) → Kept.index.sha256(path) → Kept.files[
   - Refused: `now_unix_s: u64`, which keeps the conversion of `modified`.
 
 #### 5. Plan
-
-##### Batch 4 — `SettingsFile` to the client (client-files, client)
-- [ ] `client-files/src/settings_file/`, `error.rs:338-347`, `Cargo.toml`: the data-directory file in a package-files crate → `apps/client/src/player_settings/settings_file.rs` with its error. Drop `campfire-protocol` from `client-files`.
 
 ##### Batch 5 — package-disk tidy (package-format, package-disk)
 - [ ] `package_writer/mod.rs:30`, `:322`: `written` duplicates the walk → `KeptSource` keeps the `FileIndex`; add `FileIndex::sha256(&self, &PackagePath)`.

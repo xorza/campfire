@@ -8,7 +8,6 @@ use std::sync::Arc;
 
 use bevy::app::App;
 use campfire_bots::{BotNames, BotScript};
-use campfire_client_files::SettingsFile;
 use campfire_common::{ErrorReport, ExitStatus};
 use campfire_console::GameRole;
 use campfire_host::{
@@ -27,6 +26,8 @@ use campfire_store::{SecretFile, StreamWriter};
 use campfire_threads::JoinOutcome;
 use campfire_vitals::CountingAllocator;
 use tracing::error;
+
+use crate::player_settings::settings_file::SettingsFile;
 
 pub use crate::client_vitals::ClientVitals;
 pub use crate::window_vitals::WindowSection;

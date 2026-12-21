@@ -8,7 +8,7 @@ use bevy::ecs::system::Commands;
 use campfire_client_files::{
     CameraFile, ClientFile, ClientObjects, ClientUnits, ColorsFile, EffectsFile, EndFile, FogFile,
     HudFile, KeysFile, LayoutFile, MapColors, MapConditions, MapLights, MapSky, MapWeather,
-    PerksFile, PickingFile, SelectingFile, SettingsFile, SoundFile, TerrainFile,
+    PerksFile, PickingFile, SelectingFile, SoundFile, TerrainFile,
 };
 use campfire_common::{DeclaredName, ErrorReport, MapName};
 use campfire_package::ModePackages;
@@ -19,6 +19,7 @@ use tracing::error;
 
 use crate::client_packages::ClientPackages;
 use crate::input_map::InputMap;
+use crate::player_settings::settings_file::SettingsFile;
 use crate::view::client_data::bar_binding::BarBinding;
 use crate::view::client_data::chat_binding::ChatBinding;
 use crate::view::client_data::diplomacy_binding::DiplomacyBinding;

@@ -4,15 +4,17 @@
 use std::error::Error;
 use std::path::Path;
 
-use campfire_client_files::{CameraFile, ClientFile, PlayerSetting, SettingsFile, SoundVolumes};
+use campfire_client_files::{CameraFile, ClientFile, PlayerSetting, SoundVolumes};
 use campfire_common::ErrorReport;
 use campfire_host::{ClientDir, ClientLayout};
 use campfire_store::{DurableFile, InputFile, PathError, ReadError};
 use tracing::error;
 
 use crate::player_settings::error::SettingsWriteError;
+use crate::player_settings::settings_file::SettingsFile;
 
 mod error;
+pub(crate) mod settings_file;
 
 /// The most bytes a settings file holds: a line of each setting, and room for a hand's edits.
 const MOST_BYTES: usize = 4 << 10;

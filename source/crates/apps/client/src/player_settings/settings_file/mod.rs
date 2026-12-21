@@ -2,9 +2,9 @@ use campfire_protocol::{PlayerName, RelayUrl};
 use serde::de::Error;
 use serde::{Deserialize, Deserializer, Serialize};
 
-use crate::client_file::{ClientFile, ClientFormat};
-use crate::error::SettingsFileError;
-use crate::player_setting::PlayerSetting;
+use campfire_client_files::{ClientFile, ClientFormat, PlayerSetting};
+
+use crate::player_settings::error::SettingsFileError;
 
 /// The player's settings, the data directory's `settings.toml`, which the options menu writes and
 /// the shell and each match read: each setting a share of what the mode's own files give, 1 for
@@ -13,7 +13,7 @@ use crate::player_setting::PlayerSetting;
 /// the mode's own; 12-client.md, The relays are the player's settings; 12-client.md, The
 /// name is a setting).
 #[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct SettingsFile {
+pub(crate) struct SettingsFile {
     sounds: f32,
     speech: f32,
     music: f32,
@@ -26,30 +26,30 @@ pub struct SettingsFile {
 impl SettingsFile {
     /// The most a share may be, ten times the mode's own, so a file no menu wrote neither deafens
     /// the player nor throws the camera off the map.
-    pub const MOST_SHARE: f32 = 10.0;
+    pub(crate) const MOST_SHARE: f32 = 10.0;
 
     /// The relays of a file that names none: public relays that Nostr's clients start from.
-    pub const DEFAULT_RELAYS: [&str; 3] = [
+    pub(crate) const DEFAULT_RELAYS: [&str; 3] = [
         "wss://relay.damus.io",
         "wss://nos.lol",
         "wss://relay.primal.net",
     ];
 
     /// The most relays a player names: as many as a lobby reads.
-    pub const MOST_RELAYS: usize = 16;
+    pub(crate) const MOST_RELAYS: usize = 16;
 
     /// The relays the lobby reads, none of a player who reads none.
-    pub fn relays(&self) -> &[RelayUrl] {
+    pub(crate) fn relays(&self) -> &[RelayUrl] {
         &self.relays
     }
 
     /// The player's name, none of a player who set none.
-    pub const fn name(&self) -> Option<&PlayerName> {
+    pub(crate) const fn name(&self) -> Option<&PlayerName> {
         self.name.as_ref()
     }
 
     /// Sets the player's name, none taking it back.
-    pub fn set_name(&mut self, name: Option<PlayerName>) {
+    pub(crate) fn set_name(&mut self, name: Option<PlayerName>) {
         self.name = name;
     }
 
@@ -67,7 +67,7 @@ impl SettingsFile {
     }
 
     /// Its share of `setting`.
-    pub const fn share(&self, setting: PlayerSetting) -> f32 {
+    pub(crate) const fn share(&self, setting: PlayerSetting) -> f32 {
         match setting {
             PlayerSetting::Sounds => self.sounds,
             PlayerSetting::Speech => self.speech,
@@ -78,7 +78,11 @@ impl SettingsFile {
 
     /// Sets its share of `setting` to `share`; an error for one that is not a number from 0 to
     /// `MOST_SHARE`.
-    pub fn set(&mut self, setting: PlayerSetting, share: f32) -> Result<(), SettingsFileError> {
+    pub(crate) fn set(
+        &mut self,
+        setting: PlayerSetting,
+        share: f32,
+    ) -> Result<(), SettingsFileError> {
         if !(0.0..=Self::MOST_SHARE).contains(&share) {
             return Err(SettingsFileError::Share { setting, share });
         }

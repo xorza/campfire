@@ -2302,7 +2302,6 @@ dependencies = [
  "campfire-codec",
  "campfire-common",
  "campfire-math",
- "campfire-protocol",
  "campfire-values",
  "serde",
  "thiserror 2.0.21",

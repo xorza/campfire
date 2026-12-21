@@ -1,9 +1,10 @@
 use bevy::ecs::component::Component;
 use bevy::ecs::resource::Resource;
-use campfire_client_files::{LayoutFile, OptionsMenu, PlayerSetting, SettingsFile, WindowKind};
+use campfire_client_files::{LayoutFile, OptionsMenu, PlayerSetting, WindowKind};
 
 use crate::error::ShellLoadError;
 use crate::layout_bind_error::LayoutBindError;
+use crate::player_settings::settings_file::SettingsFile;
 use crate::shell::layout_places::{BoundKind, LayoutPlaces};
 use crate::shell::shell_binding::ShellBinding;
 
@@ -190,10 +191,11 @@ pub(crate) mod samples {
 
 #[cfg(test)]
 mod tests {
-    use campfire_client_files::{OptionsMenu, PlayerSetting, SettingSlider, SettingsFile};
+    use campfire_client_files::{OptionsMenu, PlayerSetting, SettingSlider};
 
     use crate::error::ShellLoadError;
     use crate::layout_bind_error::LayoutBindError;
+    use crate::player_settings::settings_file::SettingsFile;
     use crate::shell::options_binding::samples::{layout, menu, name};
     use crate::shell::options_binding::{
         BoundOptionsButton, BoundSlider, OptionsBinding, OptionsButton,

@@ -18,7 +18,6 @@ use bevy::picking::events::PointerClick;
 use bevy::picking::pointer::PointerButton;
 use bevy::time::{Real, Time};
 use bevy::ui::InteractionDisabled;
-use campfire_client_files::SettingsFile;
 use campfire_common::{ErrorReport, PackageFingerprint};
 use campfire_host::{ClientLayout, Os};
 use campfire_protocol::{
@@ -30,6 +29,7 @@ use campfire_relays::{MOST_RELAYS, NostrFilter, RelayReader, RelayWriter, TagFil
 use tracing::warn;
 
 use crate::command_line::ShellArgs;
+use crate::player_settings::settings_file::SettingsFile;
 use crate::shell::ShellMode;
 use crate::shell::lobby_binding::{LobbyBinding, LobbyControl};
 use crate::shell::lobby_lines::LobbyLines;

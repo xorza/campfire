@@ -1,11 +1,11 @@
 use std::path::PathBuf;
 
 use bevy::ecs::resource::Resource;
-use campfire_client_files::SettingsFile;
 use campfire_common::ErrorReport;
 use tracing::error;
 
 use crate::player_settings;
+use crate::player_settings::settings_file::SettingsFile;
 
 /// The player's settings as the shell holds them, read as it opens, and the data directory it
 /// writes them into, as its options menu and its lobby change them (12-client.md, The
