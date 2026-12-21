@@ -30,6 +30,18 @@ struct ThreadEnd {
     raised: Condvar,
 }
 
+impl ThreadEnd {
+    /// An end not raised yet. Where the OS has no futex, as on macOS, std boxes a mutex and a
+    /// condition variable at their first use: the start uses both once, so the thread's end
+    /// allocates nothing on the thread, whose job an allocation audit counts alone.
+    fn new() -> Self {
+        let end = Self::default();
+        drop(end.ended.lock());
+        end.raised.notify_all();
+        end
+    }
+}
+
 /// Raises a worker's end as its job returns or unwinds.
 struct RaiseEnded(Arc<ThreadEnd>);
 
@@ -86,7 +98,7 @@ impl Worker {
     }
 
     fn spawn(name: ThreadName, run: Box<dyn FnOnce() + Send>, end: WorkerEnd) -> Self {
-        let thread_end = Arc::new(ThreadEnd::default());
+        let thread_end = Arc::new(ThreadEnd::new());
         let raise = RaiseEnded(Arc::clone(&thread_end));
         let thread = thread::Builder::new()
             .name(name.as_str().to_owned())
