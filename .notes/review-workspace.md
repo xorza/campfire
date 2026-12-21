@@ -39,7 +39,6 @@ The defects sit around these cores: in who may write what, in how deeply restore
 Each root cause shows across several parts, and the target removes each one structurally rather than finding by finding.
 
 1. **An invariant's owner has a public side door.** The route that keeps an invariant sits beside a public lower-level one that does not, and callers take the short one. Examples:
-   - `HeldPlaces::release` is `pub` beside `ProducerPlaces::release`, which also lets the door close. All three airfields bugs follow from this (07).
    - A staggered turn reaches its due index both by an insert hook and by a direct push (05).
    - `PacketSessionQueues` has two drains and both layers' operations public (11).
    - Client files are checked three ways (09).
@@ -116,9 +115,6 @@ Rated as described under [Scope and method](#scope-and-method). Each part's sect
 
 | Part | Where (from `source/`) | Defect |
 | --- | --- | --- |
-| 07 | `crates/capabilities/airfields/src/sorties.rs:315` *(lead-checked)* | A jet that docks at another airfield frees its old place by `HeldPlaces::release` and not `Doors::release`, so the old door stays held open for the rest of the match. |
-| 07 | `crates/capabilities/airfields/src/sorties.rs:641` *(lead-checked)* | The same door leak happens on capture, in `Sorties::defect`. |
-| 07 | `crates/capabilities/airfields/src/sorties.rs:300-338` *(lead-checked)* | A jet whose living airfield turns unfriendly rehomes, and `Rehome::apply` overwrites `MadeAt` without releasing the old place. The old place stays held all match. |
 | 08 | `crates/session/host/src/server/session_dir/mod.rs:283-327` | `publish_reports` streams the whole journal and fsyncs on the server's frame, in `Last`. A stalled disk freezes the match. |
 | 08 | `crates/session/host/src/server/reports/mod.rs:62-68` | `write_replayed` encodes the whole log into a new `Vec` and writes it durably on the frame. |
 | 08 | `crates/session/host/src/server/checkpoints/mod.rs:190` | `Checkpoints::load` reads the snapshot on the tick thread. |
@@ -192,7 +188,7 @@ Each part's table lists every `Rc`, `Arc`, `RefCell`, `Mutex`, `RwLock`, `Cell`,
 Each part's own decisions, with their sources, are in its section of Part 3. These hold across parts:
 
 - **One route per invariant.** The writer that keeps an invariant is the only one: its low-level parts are `pub(crate)`, and another capability calls the owner's contract. Refused:
-  - a public raw mutator with a documented "also call X", which is how the airfields bugs happened;
+  - a public raw mutator with a documented "also call X", which is how the airfields bugs happened, which P07-B1 fixed;
   - a lint or review rule alone, because the type can hold it.
 
   Sources: AGENTS.md Direction, "What can be forgotten is a type"; Rust API Guidelines, [future-proofing](https://rust-lang.github.io/api-guidelines/future-proofing.html).
@@ -206,7 +202,7 @@ Each part's own decisions, with their sources, are in its section of Part 3. The
 
 The batches are those of Part 3, named `P<part>-B<n>`, in the order below. A batch keeps its part's files and items. Each batch ends as AGENTS.md's Workflow says: `cargo xtask check`, the tests of its packages, then `cargo xtask gate` before its commit. Waves go most impactful first. Within a wave, batches are independent unless an arrow says otherwise.
 
-2. **Wrong results in play:** P07-B1, P06-B1, P06-B2, P04-B1, P14-B1, P14-B2, P12-B1, P13-B1, P13-B2.
+2. **Wrong results in play:** P06-B1, P06-B2, P04-B1, P14-B1, P14-B2, P12-B1, P13-B1, P13-B2.
 3. **Threads that must not wait:** P08-B1, P08-B2; P10-B3 → P08-B3; P11-B3.
 4. **Checks that prove they ran:** P15-B1, P15-B2, P15-B3, P07-B2.
 5. **Deltas instead of rebuilds:** P02-B2 → P02-B2b, P05-B2, P05-B3, P07-B3, P07-B4, P04-B4, P10-B2, P14-B6, P14-B7, P09-B1, P08-B4, P08-B5, P08-B6.
@@ -2061,20 +2057,13 @@ Scope: `source/crates/capabilities/{production,airfields,progression,interaction
 
 The part is in good health. The vision fog is already the established incremental design: per-cell look counts, as Zero Hour's `PartitionCell` and Spring's LOS maps keep them, but cheaper per moving unit than either, since only the cells a row gains or loses are counted. Queues are bounded (train queue by its type's `u8` capacity, reveals by `Reveals::MOST`, riders by capacity). Placement tests bounds, walls, sight, static bodies and seen walkers, and its rules are right. No capability names a game or one game's constant. No module cycle exists in any of the five crates: I built the graphs from `crate::` paths (115/29/27/29/40 modules, no strongly connected component). The defects trace to these root causes:
 
-1. **Airfields writes production's places directly.** `HeldPlaces::release` is `pub`, so airfields bypasses `ProducerPlaces::release`, the one route that also lets a door close. This gives two confirmed bugs (a door held open forever, a place leaked), and it breaks the design's own rule (04-capabilities/airfields.md, Airfields asks the owners of what it changes).
+1. **Airfields wrote production's places directly** (fixed by P07-B1, and the airfields design holds it: 04-capabilities/airfields.md, Airfields asks the owners of what it changes). `HeldPlaces::release` is `pub`, so airfields bypasses `ProducerPlaces::release`, the one route that also lets a door close. This gives two confirmed bugs (a door held open forever, a place leaked), and it breaks the design's own rule (04-capabilities/airfields.md, Airfields asks the owners of what it changes).
 2. **Some whole-map work runs each tick where a change set would serve.** Each player's cell bitmap is compared and ORed whole every Vision stage. One fog key type is used for four kinds of look and carries every kind's fields.
 3. **The fog test's oracle checks every cell, one at a time.** The test checks 30 k cells per tick through `Fog::sees` on a grid larger than its seers reach, so it runs 1.14 s.
 4. **Some lists are kept by hand where a type could hold them.** `AirfieldsSystems::ALL` is written by hand, and `VisionEffect::own_sight`/`own_watch` are twins.
 5. **The production crate has a flat 115-module root and a public surface wider than its users.**
 
 #### 2. Findings
-
-##### Root cause 1: airfields writes production's places
-
-- `crates/capabilities/airfields/src/sorties.rs:312-316` — Correctness — A jet ordered to dock at another airfield frees its old place with the bare `HeldPlaces::release(made.place(), id)`, never `Doors::release`. `Rehome` held that place's door open (`made_at.rs:43-50` → `Doors::hold`), and `held: true` clears only in `Doors::release` (`production/src/doors.rs:139-150`). So the old airfield's door of that place stays `Open` forever (`OpenedDoor::phase`, `doors.rs:47-57`). The next unit through it leaves at once, with no opening time (`Doors::pass`, `doors.rs:119-121`), and every client draws it open. — **CONFIRMED** by reading the path. It shows whenever the old airfield's type has `doors`.
-- `crates/capabilities/airfields/src/sorties.rs:638-645` — Correctness — Same defect in `Sorties::defect`: a flying jet of a captured airfield frees its place by `HeldPlaces::release` and leaves its door held open. — **CONFIRMED** by reading.
-- `crates/capabilities/airfields/src/sorties.rs:300-338` — Correctness — **A place leaks when a living airfield's team turns unfriendly.** `gone` is true for a living airfield whose team the jet no longer regards as friendly (`fields.contains(producer) && !ours(producer)`, line 301). The jet then takes a place at another field through `take_place` → `Rehome::apply`, which overwrites `MadeAt` without releasing the old place. Every later release reads `MadeAt` only: `Trains::free_places` (`production/src/trains.rs:377-393`) and `Production::leave` (`production/src/lib.rs:522-541`). So the old airfield's place stays held by a unit that is no longer its own, for the rest of the match, and that airfield can park one jet less. `defect` covers a change of owner, not a change of relation. — **CONFIRMED** by reading every path that frees a place. A test that turns two friendly teams hostile while the jet flies would show it.
-- `crates/capabilities/production/src/held_places.rs:80` (`pub fn release`), with its callers `sorties.rs:315,641` — Structure (Direction: a capability asks another through a contract, never writes its state) — Production has the one correct release, `ProducerPlaces::release` (`held_places.rs:102`), but keeps it `pub(crate)` and leaves the doorless `HeldPlaces::release` `pub`. Airfields therefore writes production's part and repeats half of its rule. The code is wrong here: the design already says "airfields writes neither's parts" (04-capabilities/airfields.md, Airfields asks the owners of what it changes). The three bugs above follow from this one cause.
 
 ##### Root cause 2: whole-map work each tick, and a key wider than each look needs
 
@@ -2122,14 +2111,6 @@ The part is in good health. The vision fog is already the established incrementa
 
 - `crates/capabilities/vision/src/stealths.rs:66` — Correctness — `index.get(rider).expect("a rider of a container lives")` reads `StealthRider`. Interaction refreshes `StealthRider` only in `Containers::lead`, in the gap after Resolve (`interaction/src/lib.rs:173-175`). Its leave callback drops the rider from `Riders` (`containers.rs:1168-1185`) but leaves `StealthRider` naming it. A rider that leaves the match after `Lead` and before `VisionSystems::Hide` (Mode stage) makes the stealth pass panic. — **PLAUSIBLE**. In Mode, only systems ordered after `Hide` run (`mode/src/lib.rs:281-287`, `production/src/lib.rs:312`), so the window is the gap after Resolve. To confirm, find any system in that gap ordered after `InteractionSystems::Lead` that removes a unit, or write a test that removes a stealth container's rider there. Either way, a part kept in step at one point of the tick and read at another is fragile: the stealth pass should take a rider it cannot find as no rider.
 
-##### Tests (gap)
-
-- `crates/capabilities/capabilities/tests/production/places.rs:240-278` (`a_captured_airfield_keeps_its_grounded_jets_and_lets_its_flying_ones_go`) — Tests (gap) — It asserts the places after a capture on an airfield of no doors, so the door left held is never seen. No test covers:
-  - a jet that docks at another airfield;
-  - a living airfield turned unfriendly.
-
-  The door tests (`places.rs:433-520`) cover a unit's death alone. The three bugs of root cause 1 pass the suite because of this gap.
-
 #### 3. Shared ownership
 
 | Location | Kind | Verdict | Replacement |
@@ -2143,48 +2124,6 @@ The part is in good health. The vision fog is already the established incrementa
 #### 4. Proposal
 
 ##### Data structures
-
-```rust
-// production/src/held_places.rs — one route frees a place, and it lets the door close
-pub struct HeldPlaces(Box<[Option<StableId>]>);           // unchanged layout
-impl HeldPlaces {
-    pub(crate) fn release(&mut self, place: u8, unit: StableId) -> bool; // was pub
-}
-
-/// A producer's places and doors, as whoever frees a place holds them.
-#[derive(Debug)]
-pub struct ProducerPlaces<'a> {                          // was pub(crate)
-    held: &'a mut HeldPlaces,
-    doors: Option<&'a mut Doors>,
-}
-impl<'a> ProducerPlaces<'a> {
-    pub fn new(held: &'a mut HeldPlaces, doors: Option<&'a mut Doors>) -> Self;
-    /// Frees `place` of `unit`, lets its door close from `at`; whether it held it.
-    pub fn release(&mut self, place: u8, unit: StableId, at: Tick) -> bool;
-}
-```
-
-Invariant: no code outside production clears a place. A held door goes unheld exactly when the last place behind it frees. The private fields and the one `pub` release enforce both.
-
-```rust
-// production/src/made_at.rs — the airfield's contract also frees the old home
-pub struct Rehome<'a, 'w> {
-    pub unit: StableId,
-    pub made: &'a mut Mut<'w, MadeAt>,
-    pub producer: StableId,
-    pub place: u8,
-    pub held: &'a mut HeldPlaces,
-    pub doors: Option<(&'a mut Doors, DoorTimes)>,
-    pub now: Tick,
-}
-impl Rehome<'_, '_> {
-    /// Holds the new place and door and makes the unit the new producer's; `left`, the old
-    /// producer's places when it still stands, frees the old place first.
-    pub fn apply(self, left: Option<ProducerPlaces<'_>>);
-}
-```
-
-Invariant: a unit holds at most one place in the match. `apply` takes the old home's release by its type, so no call site can forget it. Borrowing two airfields from one query uses `Query::get_many_mut([old, new])`.
 
 ```rust
 // vision/src/sight_maps/counted_maps.rs — what changed since the last take
@@ -2225,16 +2164,6 @@ Unchanged and only named: `Fog`, `RunCache`, `SightMaps`, `Doors`, `MadeAt` (who
 ##### Ownership graph (changed edges only)
 
 ```
-World
-├─ owns airfield entity
-│  ├─ owns HeldPlaces            (production's)
-│  └─ owns Option<Doors>         (production's)
-├─ owns jet entity
-│  └─ owns MadeAt                (production's)
-└─ Sorties::step (system)
-   └─ borrows &mut HeldPlaces, &mut Doors of two airfields at once via
-      Query::get_many_mut → ProducerPlaces (old) + Rehome (new), for one call
-
 Res<Fog>
 ├─ owns SightMaps
 │  └─ owns CountedMaps ×3 (each owns flipped: Vec<Range<u32>>, one per map)
@@ -2245,17 +2174,6 @@ Res<Fog>
 ##### Call graph
 
 ```
-Sorties::step                                          airfields/sorties.rs
-└─ (dock elsewhere | living field turned unfriendly)
-   ├─ Query::get_many_mut([old, new])                  bevy
-   ├─ ProducerPlaces::new(&mut held_old, doors_old)    production/held_places.rs
-   └─ Rehome::apply(self, Some(old_places))            production/made_at.rs
-      ├─ ProducerPlaces::release(place, unit, now)     → HeldPlaces::release + Doors::release
-      ├─ HeldPlaces::hold
-      └─ Doors::hold
-Sorties::defect
-└─ ProducerPlaces::release(place, id, now)             (was HeldPlaces::release)
-
 Seeing::share (per Vision stage)                       vision/seeing.rs
 └─ Fog::seen_changed(team, &mut both) -> (&[u64], Range<usize>)   fog/mod.rs
    └─ SightMaps::flipped(group | alone)                → CountedMaps::take_flipped
@@ -2295,10 +2213,6 @@ The module graph stays acyclic. The grep-built graph has no cycle today, and a m
 
 ##### Decisions
 
-- **One route frees a place: `ProducerPlaces::release`, public; `HeldPlaces::release` crate-private.** This is the shape the design already states (04-capabilities/airfields.md, Airfields asks the owners of what it changes). Refused:
-  - Events that production observes, which the design refused already, as they move the writes out of the sortie pass's order.
-  - A second "release with doors" method on `HeldPlaces`, which would be two routes.
-- **`Rehome::apply` takes the old home's places.** A rehome is a release plus a hold. Making the release a parameter of the one contract is the type that makes the right way the short one (AGENTS.md, Direction). The two airfields borrow together with `Query::get_many_mut` (https://docs.rs/bevy_ecs/latest/bevy_ecs/system/struct.Query.html#method.get_many_mut). Refused: a separate `Unhome` the caller must remember to call, which the leak above shows gets forgotten.
 - **Changed-word spans on the counted maps.** OpenRA's `Shroud` keeps a `touched` layer and an `anyCellTouched` flag, and its tick visits only the touched cells (https://github.com/OpenRA/OpenRA/blob/bleed/OpenRA.Game/Traits/Player/Shroud.cs, lines 96-97, 161-186). A `lo..hi` word span per map is the cheapest form for a reader that copies words. Refused:
   - A per-cell touched layer, which costs a byte per cell and a scan of it.
   - Keeping the whole-map compare, whose cost is paid by a still match on a large grid every tick.
@@ -2309,21 +2223,6 @@ The module graph stays acyclic. The grep-built graph has no cycle today, and a m
 - **The writer of `StealthRider` keeps it true on the leave path.** Interaction, which sets the part in `Containers::lead`, clears it in the rider's leave callback, the path every removal runs (02-engine-core.md, A removal runs its callbacks on the remover's path), so vision's `expect` reads an invariant. Refused (the review's first pick): vision taking a rider it cannot find as no rider, which hides a stale part behind a guess, against CLAUDE.md's "define errors out of existence, never by hiding them".
 
 #### 5. Plan
-
-##### Batch 1 — airfields asks production to free a place (bugs first)
-Files: `production/src/held_places.rs`, `production/src/made_at.rs`, `production/src/lib.rs` (pub use), `airfields/src/sorties.rs`, `airfields/src/sortie/tests.rs` or `capabilities/tests/production/*`.
-- [ ] `held_places.rs:94-110` — `ProducerPlaces` is `pub(crate)` with `pub(crate)` fields → `pub` struct with private fields, `ProducerPlaces::new`, and `release` returning `bool`.
-- [ ] `held_places.rs:80` — `HeldPlaces::release` is `pub` → `pub(crate)`.
-- [ ] `made_at.rs:43-50` — `Rehome::apply(self)` frees nothing → `apply(self, left: Option<ProducerPlaces<'_>>)` releases the old place, with its door, first.
-- [ ] `sorties.rs:312-325` — bare `held.release` → `get_many_mut([old, entity])`, then `Rehome::apply(Some(old places))`.
-- [ ] `sorties.rs:326-338` — a living, unfriendly old field leaks its place → pass that field's `ProducerPlaces` to `Rehome::apply` when `fields.get_mut(producer)` finds it.
-- [ ] `sorties.rs:638-645` — bare `held.release` in `defect` → `ProducerPlaces::new(held, doors).release(place, id, now)`.
-- [ ] Tests:
-  - A jet that docks elsewhere leaves its old airfield's door unheld and closing at `now + open`.
-  - A captured airfield's flying jet does the same.
-  - A jet whose airfield's team turns hostile frees its place there (`HeldPlaces::holder(place) == None`).
-
-  Exact tick values come from the door times of the fixture's airfield.
 
 ##### Batch 2 — the fog test under its bound
 Files: `vision/src/fog/tests.rs`.

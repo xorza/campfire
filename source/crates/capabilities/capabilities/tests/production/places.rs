@@ -232,17 +232,29 @@ fn a_unit_that_goes_with_no_death_frees_its_place() {
 
 #[test]
 fn a_captured_airfield_keeps_its_grounded_jets_and_lets_its_flying_ones_go() {
-    // The barracks of two places, of no player, makes two jets in tick 0, parked; the second is
-    // then in the air. Player 1's team 1 takes the barracks: the parked jet takes its side and
+    // The barracks of two places, each of its own door, of no player, makes two jets by tick 2,
+    // each as its door opened, parked; the second is then in the air. Player 1's team 1 takes the barracks: the parked jet takes its side and
     // keeps its place; the flying one keeps its side, of no player, and lets its place go, so a
     // step finds it no airfield of its team, and it holds none (04-capabilities/airfields.md, A
     // captured airfield keeps its grounded jets).
     let (mut game, shop) = airfield_match();
+    let mut spec = (game
+        .resource::<ById<UnitType, ProducerSpec>>()
+        .get(shop.barracks))
+    .unwrap()
+    .clone();
+    spec.doors = Some(DoorTimes {
+        count: 2,
+        ..ONE_DOOR
+    });
+    Shop::regive(&mut game, shop.barracks, spec);
     let train = Production::add_train_at_place(&mut game, shop.grunt, Ticks::ZERO);
     let barracks = Production::allocate_id(&mut game);
     let waiting = queue(train, &[0, 0]);
     shop.producer(&mut game, barracks, 10, Team::new(0), None, train, waiting);
-    game.step();
+    for _ in 0..3 {
+        game.step();
+    }
     let made: Vec<StableId> = Shop::spawned(&mut game, shop.grunt)
         .iter()
         .map(|spawn| spawn.id)
@@ -266,6 +278,11 @@ fn a_captured_airfield_keeps_its_grounded_jets_and_lets_its_flying_ones_go() {
     assert_eq!(side(&game, parked), (Team::new(1), Some(taker)));
     assert_eq!(side(&game, flying), (Team::new(0), None));
     assert_eq!(holders(&game), [Some(parked), None]);
+    // The flying jet's door, the second of the two, closes as its place frees; the parked one's
+    // stays held.
+    let doors =
+        |game: &Match| [0, 1].map(|door| game.part::<Doors>(barracks).get(door).unwrap().held);
+    assert_eq!(doors(&game), [true, false]);
     game.step();
     assert_eq!(holders(&game), [Some(parked), None]);
     assert_eq!(side(&game, flying), (Team::new(0), None));
@@ -1225,15 +1242,27 @@ fn a_hurt_flier_ordered_to_its_airfield_flies_there_lands_heals_and_lifts_off_wh
     assert_eq!(game.part::<FlightGoal>(other), &FlightGoal::Height);
 }
 
-#[test]
-fn a_hurt_jet_ordered_to_an_allied_airfield_takes_a_place_there_and_goes_home() {
-    // A jet of the kept airfield at x = 10 ordered away takes off and is in the air by tick 27;
-    // hurt and ordered in tick 30 to dock at the airfield at x = −30 of team 1, an ally of its
-    // team, it takes that one's free place 0 and lets its own go, and goes home there, as Zero
-    // Hour's `doLandingCommand` reserves a place at an airfield `canGetRepairedAt` takes of an
-    // ally, and releases the old one (04-capabilities/airfields.md, A hurt aircraft lands at its
-    // airfield to heal).
+/// The door times of an airfield whose places share one door, which opens in a tick, of no open
+/// or closing time, so a door a place lets go is left at once.
+const ONE_DOOR: DoorTimes = DoorTimes {
+    count: 1,
+    opening: Ticks::ONE,
+    open: Ticks::ZERO,
+    closing: Ticks::ZERO,
+};
+
+/// The kept airfield's match, its airfields of one door, with its jet made at `first`, at x = 10 of
+/// team 0, and in the air at tick 29, hurt, and `second`, an airfield at x = −30 of team 1, an ally
+/// of its team.
+fn ally_airfields() -> (Match, StableId, [StableId; 2]) {
     let (mut game, shop, _) = kept_airfield_match(Some(1), None);
+    let mut spec = (game
+        .resource::<ById<UnitType, ProducerSpec>>()
+        .get(shop.barracks))
+    .unwrap()
+    .clone();
+    spec.doors = Some(ONE_DOOR);
+    Shop::regive(&mut game, shop.barracks, spec);
     let train = Production::add_train_at_place(&mut game, shop.grunt, Ticks::ZERO);
     let [first, second] = [(); 2].map(|()| Production::allocate_id(&mut game));
     let ours = Some(PlayerSlot::new(0));
@@ -1242,25 +1271,48 @@ fn a_hurt_jet_ordered_to_an_allied_airfield_takes_a_place_there_and_goes_home() 
     shop.producer(&mut game, second, -30, ally, ours, train, queue(train, &[]));
     game.relations_mut().regard(team, ally, Relation::Friendly);
     game.relations_mut().regard(ally, team, Relation::Friendly);
+    // Its door opens in tick 0, and it leaves in tick 1.
+    game.step();
     game.step();
     let jet = Shop::spawned(&mut game, shop.grunt)[0].id;
     *game.part_mut::<Destination>(jet) = Destination::to(Some(Vec3::from((40, 0, 0))));
-    for _ in 1..30 {
+    for _ in 2..30 {
         game.step();
     }
     assert!(matches!(game.part::<Sortie>(jet), Sortie::Flying { .. }));
     game.part_mut::<Life>(jet).take(Num::int(9));
+    (game, jet, [first, second])
+}
+
+/// The door of the airfield `field`'s places: whether a place holds it open, and when it was left.
+fn door(game: &Match, field: StableId) -> (bool, Tick) {
+    let door = game.part::<Doors>(field).get(0).unwrap();
+    (door.held, door.left)
+}
+
+#[test]
+fn a_hurt_jet_ordered_to_an_allied_airfield_takes_a_place_there_and_goes_home() {
+    // The jet ordered in tick 30 to dock at the ally's airfield takes that one's free place 0 and
+    // lets its own go, its door with it, left as the tick starts, and goes home there, as Zero
+    // Hour's `doLandingCommand` reserves a place at an airfield `canGetRepairedAt` takes of an
+    // ally, and releases the old one (04-capabilities/airfields.md, A hurt aircraft lands at its
+    // airfield to heal).
+    let (mut game, jet, [first, second]) = ally_airfields();
+    assert!(door(&game, first).0);
     let dock = OrdersDirective::Dock { target: second };
     Production::give_orders(&mut game, 0, &[(jet, dock)]);
     assert_eq!(game.part::<Sortie>(jet), &Sortie::Home);
     assert_eq!(game.part::<MadeAt>(jet), &MadeAt::of(second, 0));
     assert_eq!(game.part::<HeldPlaces>(first).holder(0), None);
     assert_eq!(game.part::<HeldPlaces>(second).holder(0), Some(jet));
+    assert_eq!(door(&game, first), (false, Tick::new(30)));
+    assert!(door(&game, second).0);
     assert_eq!(game.part::<FieldDock>(jet).get(), None);
     let approach = |field: i32| Some(Vec3::from((field + 14, 0, 0)));
     assert_eq!(game.part::<Destination>(jet).get(), approach(-30));
-    // On its way home ten ticks on, at (16, 8, 0), ordered back to its first airfield, it takes
-    // its place there again and flies on to that one's approach, though the order ended its walk.
+    // On its way home ten ticks on, at (16, 8, 0), ordered back to its first airfield in tick 41,
+    // it takes its place there again and flies on to that one's approach, though the order ended
+    // its walk.
     for _ in 0..10 {
         game.step();
     }
@@ -1269,7 +1321,26 @@ fn a_hurt_jet_ordered_to_an_allied_airfield_takes_a_place_there_and_goes_home() 
     assert_eq!(game.part::<Sortie>(jet), &Sortie::Home);
     assert_eq!(game.part::<MadeAt>(jet).producer(), first);
     assert_eq!(game.part::<HeldPlaces>(second).holder(0), None);
+    assert_eq!(door(&game, second), (false, Tick::new(41)));
     assert_eq!(game.part::<Destination>(jet).get(), approach(10));
+}
+
+#[test]
+fn a_jet_whose_living_airfield_turns_unfriendly_frees_its_place_there() {
+    // Docked at the ally's airfield in tick 30, the jet's team turns hostile to the ally in tick
+    // 31: the airfield stands, but is no home, so the jet takes the free place of its first
+    // airfield and frees the ally's, its door left as tick 31 starts.
+    let (mut game, jet, [first, second]) = ally_airfields();
+    let dock = OrdersDirective::Dock { target: second };
+    Production::give_orders(&mut game, 0, &[(jet, dock)]);
+    assert_eq!(game.part::<HeldPlaces>(second).holder(0), Some(jet));
+    game.relations_mut()
+        .regard(Team::new(0), Team::new(1), Relation::Hostile);
+    game.step();
+    assert_eq!(game.part::<MadeAt>(jet), &MadeAt::of(first, 0));
+    assert_eq!(game.part::<HeldPlaces>(first).holder(0), Some(jet));
+    assert_eq!(game.part::<HeldPlaces>(second).holder(0), None);
+    assert_eq!(door(&game, second), (false, Tick::new(31)));
 }
 
 #[test]

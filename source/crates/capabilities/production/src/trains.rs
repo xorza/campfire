@@ -385,11 +385,11 @@ impl Trains {
                 .get(producer)
                 .and_then(|producer| producers.get_mut(producer).ok());
             if let Some((mut held, mut doors)) = held {
-                let mut places = ProducerPlaces {
-                    held: &mut held,
-                    doors: doors.as_deref_mut(),
-                };
-                places.release(place, unit, tick.end());
+                ProducerPlaces::new(&mut held, doors.as_deref_mut()).release(
+                    place,
+                    unit,
+                    tick.end(),
+                );
             }
         }
     }

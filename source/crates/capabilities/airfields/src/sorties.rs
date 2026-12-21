@@ -14,7 +14,9 @@ use campfire_declarations::ById;
 use campfire_math::{Num, Rounding, Vec3};
 use campfire_navigation::FlightData;
 use campfire_players::OnMatch;
-use campfire_production::{Doors, FramePoint, HeldPlaces, MadeAt, ProducerSpec, Rehome, Sold};
+use campfire_production::{
+    Doors, FramePoint, HeldPlaces, MadeAt, ProducerPlaces, ProducerSpec, Rehome, Sold,
+};
 use campfire_projectiles::Decoys;
 use campfire_sim::{EntityIndex, Keyed, MatchRate, Ordered, Position, SimTick, SimWorld, StableId};
 use campfire_units::{
@@ -296,6 +298,8 @@ impl Sorties {
             let allied = |of: Team| relations.between(team, of) == Relation::Friendly;
             let ours = |field: Entity| fields.get(field).is_ok_and(|(_, (_, &of), _)| allied(of));
             let mut field = producer.filter(|&field| ours(field));
+            // The airfield whose place it holds, which frees that place as it takes another.
+            let left = producer.filter(|&producer| fields.contains(producer));
             // A unit of a gone airfield that flies takes another of a friendly team with a free place;
             // one of a living producer of no runways keeps its place there.
             let gone = producer.is_none_or(|producer| {
@@ -311,14 +315,10 @@ impl Sorties {
                 && allied(of)
                 && let Some(place) = held.free()
             {
-                if let Some(old) = field {
-                    let (.., (_, mut held, _)) = fields.get_mut(old).expect("an airfield");
-                    held.release(made.place(), id);
-                }
                 Self::take_place(
                     &mut fields,
                     &producers,
-                    (entity, place),
+                    (entity, place, left),
                     (id, &mut made),
                     now,
                 );
@@ -337,7 +337,7 @@ impl Sorties {
                     Self::take_place(
                         &mut fields,
                         &producers,
-                        (entity, place),
+                        (entity, place, left),
                         (id, &mut made),
                         now,
                     );
@@ -489,24 +489,44 @@ impl Sorties {
     fn take_place(
         fields: &mut Fields<'_, '_>,
         producers: &ById<UnitType, ProducerSpec>,
-        (field, place): (Entity, u8),
+        (field, place, left): (Entity, u8, Option<Entity>),
         (unit, made): (StableId, &mut Mut<'_, MadeAt>),
         now: Tick,
     ) {
-        let ((&producer, ..), (&field_type, _), (_, mut held, doors)) =
-            fields.get_mut(field).expect("an airfield");
-        let times = producers.get(field_type).and_then(|spec| spec.doors);
-        let mut doors = doors.zip(times);
-        Rehome {
-            unit,
-            made,
-            producer,
-            place,
-            held: &mut held,
-            doors: doors.as_mut().map(|(doors, times)| (&mut **doors, *times)),
-            now,
+        let mut rehome = |producer: StableId,
+                          field_type: UnitType,
+                          held: &mut HeldPlaces,
+                          doors: Option<&mut Doors>,
+                          left: Option<ProducerPlaces<'_>>| {
+            let times = producers.get(field_type).and_then(|spec| spec.doors);
+            Rehome {
+                unit,
+                made,
+                producer,
+                place,
+                held,
+                doors: doors.zip(times),
+                now,
+            }
+            .apply(left);
+        };
+        if let Some(left) = left.filter(|&left| left != field) {
+            let [mut old, new] = fields.get_many_mut([left, field]).expect("two airfields");
+            let ((&producer, ..), (&field_type, _), (_, mut held, mut doors)) = new;
+            let (_, _, (_, old_held, old_doors)) = &mut old;
+            let left = ProducerPlaces::new(old_held, old_doors.as_deref_mut());
+            rehome(
+                producer,
+                field_type,
+                &mut held,
+                doors.as_deref_mut(),
+                Some(left),
+            );
+        } else {
+            let ((&producer, ..), (&field_type, _), (_, mut held, mut doors)) =
+                fields.get_mut(field).expect("an airfield");
+            rehome(producer, field_type, &mut held, doors.as_deref_mut(), None);
         }
-        .apply();
     }
 
     /// Frees the runway each unit of a sortie that died held, as it dies, so the next unit of its
@@ -638,10 +658,12 @@ impl Sorties {
             };
             let owner = held.get::<Owner>().map(|owner| owner.player_slot());
             if sortie.flies() && owner != to.owner {
-                let mut held = world
-                    .get_mut::<HeldPlaces>(field)
-                    .expect("an airfield's places");
-                held.release(place, id);
+                let now = world.resource::<SimTick>().end();
+                let mut airfield = world.entity_mut(field);
+                let (mut held, mut doors) = airfield
+                    .get_components_mut::<(&mut HeldPlaces, Option<&mut Doors>)>()
+                    .expect("an airfield's places, and its doors apart from them");
+                ProducerPlaces::new(&mut held, doors.as_deref_mut()).release(place, id, now);
                 let runways = world
                     .get_mut::<Runways>(field)
                     .expect("an airfield's runways");

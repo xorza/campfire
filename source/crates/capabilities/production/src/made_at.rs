@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::door_times::DoorTimes;
 use crate::doors::Doors;
-use crate::held_places::HeldPlaces;
+use crate::held_places::{HeldPlaces, ProducerPlaces};
 
 /// The producer and its place a unit was made at, which it holds while it lives
 /// (04-capabilities/production.md, A jet holds a place): one half of a pairing with the producer's
@@ -53,9 +53,15 @@ pub struct Rehome<'a, 'w> {
 }
 
 impl Rehome<'_, '_> {
-    /// Holds the place for the unit, holds its door open, as Zero Hour's `reserveSpace` holds it
-    /// open, and makes the unit the new producer's.
-    pub fn apply(self) {
+    /// Frees the place the unit held at `left`, the producer it was made at when that one stands,
+    /// as Zero Hour's `doLandingCommand` releases the old place; holds the new place for the unit,
+    /// holds its door open, as Zero Hour's `reserveSpace` holds it open; and makes the unit the new
+    /// producer's. So a unit holds one place of the match (04-capabilities/production.md, A jet
+    /// holds a place).
+    pub fn apply(self, left: Option<ProducerPlaces<'_>>) {
+        if let Some(mut left) = left {
+            left.release(self.made.place(), self.unit, self.now);
+        }
         self.held.hold(self.place, self.unit);
         if let Some((doors, times)) = self.doors {
             doors.hold(self.place, self.now, times);

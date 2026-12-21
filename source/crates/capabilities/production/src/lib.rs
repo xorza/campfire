@@ -29,7 +29,6 @@ use campfire_vision::{TeamSight, VisionSystems};
 use crate::docks::Docks;
 use crate::drives::Drives;
 use crate::followers::Followers;
-use crate::held_places::ProducerPlaces;
 use crate::holdings::Holdings;
 use crate::kept_spawns::KeptSpawns;
 use crate::leaders::Leaders;
@@ -193,7 +192,7 @@ pub use crate::gather_loop::GatherLoop;
 pub use crate::gather_loop::gather_view::GatherView;
 pub use crate::gather_spec::GatherSpec;
 pub use crate::gatherer::{ExitTo, GatherOrder, GatherStep, Gatherer, Load, NodeAt};
-pub use crate::held_places::HeldPlaces;
+pub use crate::held_places::{HeldPlaces, ProducerPlaces};
 pub use crate::limit_book::{LimitBook, LimitKey};
 pub use crate::made_at::{MadeAt, Rehome};
 pub use crate::made_units::MadeUnits;
@@ -728,11 +727,7 @@ impl Production {
             let (mut held, mut doors) = producer
                 .get_components_mut::<(&mut HeldPlaces, Option<&mut Doors>)>()
                 .expect("its places, and its doors apart from them");
-            let mut places = ProducerPlaces {
-                held: &mut held,
-                doors: doors.as_deref_mut(),
-            };
-            places.release(place, id, tick.end());
+            ProducerPlaces::new(&mut held, doors.as_deref_mut()).release(place, id, tick.end());
         }
     }
 

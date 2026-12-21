@@ -76,8 +76,9 @@ impl HeldPlaces {
     }
 
     /// Frees the place `place` of `unit`; whether it held it, which no unit does of a place the
-    /// producer lacks, as a restored unit may name one.
-    pub fn release(&mut self, place: u8, unit: StableId) -> bool {
+    /// producer lacks, as a restored unit may name one. Only `ProducerPlaces::release` calls it,
+    /// which lets the place's door close too.
+    pub(crate) fn release(&mut self, place: u8, unit: StableId) -> bool {
         let Some(held) = self.0.get_mut(usize::from(place)) else {
             return false;
         };
@@ -89,22 +90,28 @@ impl HeldPlaces {
     }
 }
 
-/// A producer's places and its doors, when it has doors, as what frees a place holds them.
+/// A producer's places and its doors, when it has doors, as what frees a place holds them: the
+/// one way a place frees, so its door closes as it does (04-capabilities/airfields.md, Airfields
+/// asks the owners of what it changes).
 #[derive(Debug)]
-pub(crate) struct ProducerPlaces<'a> {
-    pub(crate) held: &'a mut HeldPlaces,
-    pub(crate) doors: Option<&'a mut Doors>,
+pub struct ProducerPlaces<'a> {
+    held: &'a mut HeldPlaces,
+    doors: Option<&'a mut Doors>,
 }
 
-impl ProducerPlaces<'_> {
-    /// Frees the place `place` of `unit`, and lets the place's door close from `at`; nothing
-    /// when the unit holds it no more, as at a second release.
-    pub(crate) fn release(&mut self, place: u8, unit: StableId, at: Tick) {
-        if self.held.release(place, unit)
-            && let Some(doors) = &mut self.doors
-        {
+impl<'a> ProducerPlaces<'a> {
+    pub const fn new(held: &'a mut HeldPlaces, doors: Option<&'a mut Doors>) -> Self {
+        Self { held, doors }
+    }
+
+    /// Frees the place `place` of `unit`, and lets the place's door close from `at`; whether the
+    /// unit held it, which it does no more at a second release, which frees nothing.
+    pub fn release(&mut self, place: u8, unit: StableId, at: Tick) -> bool {
+        let held = self.held.release(place, unit);
+        if held && let Some(doors) = &mut self.doors {
             doors.release(place, at, self.held.held());
         }
+        held
     }
 }
 
