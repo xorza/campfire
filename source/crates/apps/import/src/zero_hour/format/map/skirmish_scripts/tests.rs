@@ -1,6 +1,7 @@
 use super::*;
 use crate::zero_hour::format::map::map_script_list::ScriptGroup;
 use crate::zero_hour::format::map::map_script_list::map_script::{MapScript, MapScriptCall};
+use crate::zero_hour::format::map::map_script_list::script_kind::CallKind;
 use crate::zero_hour::format::map::map_script_list::script_param::{ParamType, ScriptParam};
 use crate::zero_hour::format::map::skirmish_scripts::samples::{
     skirmish_scripts, skirmish_scripts_of,
@@ -27,7 +28,7 @@ fn a_side_keeps_its_scripts_its_groups_and_its_teams() {
         delay_s: 5,
         conditions: vec![
             vec![MapScriptCall {
-                kind: "COUNTER".to_owned(),
+                kind: CallKind::named("COUNTER"),
                 params: vec![
                     value(ParamType::Counter, 0, "Count"),
                     value(ParamType::Comparison, 3, ""),
@@ -36,21 +37,21 @@ fn a_side_keeps_its_scripts_its_groups_and_its_teams() {
             }],
             vec![
                 MapScriptCall {
-                    kind: "CONDITION_TRUE".to_owned(),
+                    kind: CallKind::named("CONDITION_TRUE"),
                     params: Vec::new(),
                 },
                 MapScriptCall {
-                    kind: "TEAM_HAS_UNITS".to_owned(),
+                    kind: CallKind::named("TEAM_HAS_UNITS"),
                     params: vec![value(ParamType::Team, 0, "USA Team")],
                 },
             ],
         ],
         actions: vec![MapScriptCall {
-            kind: "SKIRMISH_BUILD_BUILDING".to_owned(),
+            kind: CallKind::named("SKIRMISH_BUILD_BUILDING"),
             params: vec![value(ParamType::ObjectType, 0, "AmericaPowerPlant")],
         }],
         actions_false: vec![MapScriptCall {
-            kind: "MOVE_TO".to_owned(),
+            kind: CallKind::named("MOVE_TO"),
             params: vec![
                 ScriptParam::Point([1.5, -2.0, 0.25]),
                 value(ParamType::Science, 0, "SCIENCE_Paradrop1"),

@@ -48,7 +48,6 @@ Each root cause shows across several parts, and the target removes each one stru
    **Target:** the low-level mutator becomes `pub(crate)`, and another capability writes through the owner's contract (AGENTS.md Direction, "a capability writes another's state only downward, through the owner's operations"). A checked constructor becomes the only way in ([Rust API Guidelines C-STRUCT-PRIVATE](https://rust-lang.github.io/api-guidelines/future-proofing.html)).
 2. **Data from a save, a package, a script or a peer is checked less deeply than the type it becomes, and a limit taken from data has no engine ceiling.** Examples:
    - `ChainHistory` (08) has no bound.
-   - INI reals may be NaN or infinite (13).
    - `ServerSide::connection_id` redraws without bound (11).
 
    **Target:** a restored part is checked by the same predicate its live counterpart relies on. Every queue, list and package-set limit states its bound, and reaching that bound is a handled case.
@@ -135,7 +134,7 @@ Rated as described under [Scope and method](#scope-and-method). Each part's sect
 | 08 | `ChainHistory`; `RelayWriter`; the relays tests' `eventually` | 32 B per input without bound when no receipts come (a server with no data directory gives none: `receipts.rs:46-58`, `lobby/mod.rs:248`); k × 5 s of delay with k dead relays; a flaky 1 s wait. |
 | 09 | `package/src/mode_packages/mod.rs:109-117` | It `expect`s that books built at the fastest rate also build at every slower rate. |
 | 12 | `stages/science_import/mod.rs:89`; `texture/tga_file.rs:62-65` | A perk page takes a button's first science; an RLE TGA stops the import. |
-| 13 | `map/map_scripts/mod.rs:1718`; `format/ini/ini_text/mod.rs:362` → `weapon_ini/mod.rs:369,389`; `format/big/big_archive.rs`; `map/water_mesh/mod.rs:163-168` | The script heal covers camera actions only, against GeneralsX `Scripts.cpp:2471-2575`. NaN or infinite reals saturate. BIG keeps empty and wildcard names and trusts the header length. A river is dropped with no loss written. |
+| 13 | `format/big/big_archive.rs`; `map/water_mesh/mod.rs:163-168` | BIG keeps empty and wildcard names and trusts the header length. A river is dropped with no loss written. |
 | 14 | chassis roots | Two writers mark `Transform` changed every frame at rest. |
 | 15 | `Cargo.toml:314` | `lto = false` is thin-local, not "off". |
 | 01 | `sim/sim/src/state_registry/mod.rs:335` | `IndexWalk::of` skips a gone entity silently, so a missed hook drops out of the hash and snapshot. |
@@ -193,7 +192,6 @@ Each part's own decisions, with their sources, are in its section of Part 3. The
 
 The batches are those of Part 3, named `P<part>-B<n>`, in the order below. A batch keeps its part's files and items. Each batch ends as AGENTS.md's Workflow says: `cargo xtask check`, the tests of its packages, then `cargo xtask gate` before its commit. Waves go most impactful first. Within a wave, batches are independent unless an arrow says otherwise.
 
-2. **Wrong results in play:** P13-B2.
 3. **Threads that must not wait:** P08-B1, P08-B2; P10-B3 → P08-B3; P11-B3.
 4. **Checks that prove they ran:** P15-B1, P15-B2, P15-B3, P07-B2.
 5. **Deltas instead of rebuilds:** P02-B2 → P02-B2b, P05-B2, P05-B3, P07-B3, P07-B4, P04-B4, P10-B2, P14-B6, P14-B7, P09-B1, P08-B4, P08-B5, P08-B6.
@@ -247,6 +245,8 @@ The user took these, each folded into its part with its options refused; the fir
 
 - **P13-B1, `IniWeapon::of_blast` and `of_beam`, the waits of the derived weapons.** A neutron death or a cannon's firing and growth of no finite time makes no blast or beam object, as a cannon of no pulse makes none, so no derived weapon takes a wait in from a NaN or an infinity; a finite wait past an i32's milliseconds saturates in `ShotDelay::wait`, named, as a longer wait fires a weapon that fires once no more often, in place of a refusal.
 
+- **P13-B2, `ScriptKind`'s table.** A kind's parameter types and heals are two `const fn` matches on the kind, `params` whole and `heals` of the few kinds the game heals, in place of a `KindSpec` row indexed by `index()`, so no second order stands beside the enum's; a heal takes the types it adds from `params`, so the two cannot differ. The mode's and the bot's kinds stay lists of the kind in their conversions, the camera's move is `CallEntryKind::Camera` of the mode's entries, and the heal and the entry's kind are `CallHeal` and `CallEntryKind`, as `Heal` and `EntryKind` name other types of the workspace.
+
 ## Declined
 
 - **P13-B1, `IniLine::real_of` refusing non-finite reals (F14).** Each field checks its range where its meaning is known, a value that is not finite among those it refuses: an object's scale, a placement's view angle and a game data factor refuse their file with their own errors, and a tower's radius, a chassis's stiffness and a pitch bound drop as losses of that value, which six tests pin; a refusal at the read repeats each check and turns those losses into a whole file's failure, against the importer's repair of broken data (AGENTS.md, Direction).
@@ -267,9 +267,12 @@ The user took these, each folded into its part with its options refused; the fir
 
 ## Decisions
 
+
 The decisions the first batches took are in the design (03-game-scripting.md, A bot names a unit by its id; 11-net-stack/transport.md, A channel holds a count of messages; 02-engine-core.md, Operation budgets; 02-engine-core.md, A call's check counts what its batch applied; 11-net-stack/replication.md, A confirmed history keeps each state as the server sent it), but for this one, which awaits its system's document:
 
 - **A held order is checked as the parts it becomes.** `UnitOrder::holds_in` holds each rule of a part a given order makes, sharing one function with that part's check (`Hunt::admits`, `GuardSpan::runs_in`, `WanderAbout::admits`), so a restore refuses what the wind-down would give and then panic on, as the design's rule that every flaw of a restored state is an error asks (07-determinism-core.md).
+
+- **A script's kind is one enum, its table matches on it.** The import reads a call's kind into `ScriptKind` once, as the game rematches a call by `NameKey` once at its load and switches on its enum thereafter (GeneralsX `Scripts.cpp`, `ScriptAction::ParseAction`), and the [Rust API Guidelines](https://rust-lang.github.io/api-guidelines/type-safety.html#c-custom-type) prefer a type to a string; its parameter types are an exhaustive `match`, checked whole by the compiler, where an array indexed by `index()` would be a second order a reordering breaks silently. Refused: a `HashMap<String, RunKind>`, which keeps the comparison of strings in every consumer. My own reasoning, on the table's shape.
 
 ## Part 3 — Detail by part
 
@@ -3970,7 +3973,7 @@ In this report, a path starting `zh/` means `crates/apps/import/src/zero_hour/`,
 
 The binary parsers are in good health. The BIG, CSF, RefPack, W3D, map-chunk, WAV and MP3 readers check every read through `ByteCursor`. Every size a file states is bounded before it sizes an allocation, as the design asks (09-zero-hour.md, A size a file states has a named bound). Their layouts match GeneralsX: `w3d_file.h` structs, `Win32BIGFileSystem`, `parseCSF`, `SidesList.cpp`.
 
-I found no CONFIRMED panic or bug. Three bugs are PLAUSIBLE: a script heal is missing, there are divergences in the BIG entries, and a river is dropped silently.
+I found no CONFIRMED panic or bug. Two bugs are PLAUSIBLE: there are divergences in the BIG entries, and a river is dropped silently.
 
 The debt is structural, with four root causes:
 
@@ -3983,26 +3986,6 @@ The debt is structural, with four root causes:
 
 ##### RC1 — Names stay strings past the parse (AGENTS.md: "A name is resolved once", "No data in strings")
 
-- **F1 [Interfaces]** `zh/format/map/map_script_list/map_script.rs:47`: `MapScriptCall.kind: String` carries the game's internal name all the way into `map`.
-  - `zh/map/map_scripts/mod.rs` resolves it by a linear search of `RUN: [RunKind; 236]` (`:1706`).
-  - It lowercases the kind again at `:1294`, `:1539`, `:1693` and `:2169`, and at `zh/map/map_scripts/scene_stage/mod.rs:172`, allocating a `String` per call each time. It also compares with `eq_ignore_ascii_case` at `:2136`.
-  - About 40 string constants for kinds sit at `:925-1164`.
-  - A typo in any of these is not a compile error. It silently becomes "not run".
-- **F2 [Structure]** What the importer knows about a kind is split in two:
-  - its parameter types are in `RUN` (`zh/map/map_scripts/mod.rs:586-900`);
-  - its old-file healing is in `MapScriptCall::completed` (`zh/format/map/map_script_list/map_script.rs:55`), matched on a second copy of the uppercase names.
-  - That makes two tables keyed by one name that can drift apart, and F3 shows they already have.
-- **F3 [Correctness, PLAUSIBLE]** The importer heals only the camera actions. `ScriptAction::ParseAction` heals more (GeneralsX `GeneralsMD/Code/GameEngine/Source/GameLogic/ScriptEngine/Scripts.cpp:2471-2575`):
-  - `TEAM_FOLLOW_WAYPOINTS`: 2 parameters become 3, adding a Boolean.
-  - `SPEECH_PLAY`: 1 becomes 2, with the default **true**.
-  - `MAP_REVEAL_AT_WAYPOINT` and `MAP_SHROUD_AT_WAYPOINT`: 2 become 3, adding a Side.
-  - `MAP_REVEAL_ALL`, `MAP_REVEAL_ALL_PERM`, `MAP_REVEAL_ALL_UNDO_PERM` and `MAP_SHROUD_ALL`: 0 become 1, adding a Side.
-  - `NAMED_SET_ATTITUDE` and `TEAM_SET_ATTITUDE`: an `INT` parameter is retyped as `AI_MOOD`.
-  - `SKIRMISH_FIRE_SPECIAL_POWER_AT_MOST_COST`: a Side is prepended.
-  - `SKIRMISH_BUILD_BASE_DEFENSE_FRONT`: becomes `..._FLANK` according to its parameter.
-  - The condition `SKIRMISH_SPECIAL_POWER_READY` is healed too (`:1710-1721`).
-
-  All of these but the two skirmish actions are run kinds (`zh/map/map_scripts/mod.rs:739-808`). A call with an old parameter count or type fails the length and type check at `zh/map/map_scripts/mod.rs:1718-1719`, and that refuses the **whole map** with `MapError::ScriptParam`; the game plays such a map. Even if the camera heal were simply extended, `SPEECH_PLAY` needs the default 1, not 0. I rate it PLAUSIBLE because I did not establish whether any installed or user map holds such a call. The Zero Hour check passes on the maps it imports.
 - **F4 [Interfaces]** Chunk names are compared as byte strings at each chunk: `ChunkFile::name_of(names, &chunk)? == b"Condition"`, `b"ScriptAction"`, `b"ScriptActionFalse"` (`zh/format/map/map_script_list/map_script.rs:126,132,136`), and `kind.name().as_bytes() == name` elsewhere in `zh/format/map/`.
   - `ChunkFile` holds `names: BTreeMap<u32, &[u8]>` (`zh/format/map/chunk_file.rs`), so every chunk costs a map lookup and a byte compare.
   - The `Chunk` enum already exists. The table should be resolved once into `id → Option<Chunk>`.
@@ -4091,20 +4074,19 @@ The debt is structural, with four root causes:
   - The tests cut a file in a few hand-picked places (`zh/format/wav/tests.rs:81,90`, `zh/format/w3d/w3d_mesh/tests.rs:181`).
   - None cuts a valid sample at **every** length or flips a byte at every offset.
   - Such a sweep over each format's existing sample is the cheap form of fuzzing, and its runtime is linear in the sample size. It would pin down the property this review checked by reading.
-- **F26 [Tests]** Test coverage for F3: `map_script.rs:218` tests the camera heals only.
 
 ##### Findings by lens
 
 | Lens | Count |
 | --- | --- |
-| Structure | 6 (F2, F6, F7, F8, F16, F20 as routes) |
-| Interfaces | 6 (F1, F4, F10, F11, F12, F13) |
+| Structure | 5 (F6, F7, F8, F16, F20 as routes) |
+| Interfaces | 5 (F4, F10, F11, F12, F13) |
 | Code | 2 (F5, F17) |
 | Resources | 4 (F9, F18, F19, F21) |
-| Correctness | 3 (F3, F22, F23), all PLAUSIBLE |
-| Tests | 3 (F24, F25, F26) |
+| Correctness | 2 (F22, F23), all PLAUSIBLE |
+| Tests | 2 (F24, F25) |
 
-The total is 24.
+The total is 20.
 
 #### Shared ownership
 
@@ -4136,39 +4118,6 @@ The one layering breach is semantic (F8): `format` holds conversion decisions.
 ##### Data structures
 
 ```rust
-// format/map/map_script_list/script_kind.rs — the one table of every kind the importer knows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, NamedEnum)]
-pub(crate) enum ScriptKind {
-    #[name = "TEAM_FOLLOW_WAYPOINTS"] TeamFollowWaypoints,
-    #[name = "SPEECH_PLAY"] SpeechPlay,
-    // … one variant per name of `RUN` and `SceneStage::MOVES`, plus the healed ones
-}
-
-/// What a kind takes and how an old file's call of it heals, beside its name: one row per kind.
-pub(crate) struct KindSpec {
-    pub(crate) params: &'static [ParamType],
-    pub(crate) heal: &'static [Heal],
-}
-
-/// One heal of `ScriptAction::ParseAction`: by the count read, what the call becomes.
-pub(crate) enum Heal {
-    Append { from_count: u8, params: &'static [ParamValue] },
-    Prepend { from_count: u8, param: ParamValue },
-    Retype { at: u8, from: ParamType, to: ParamType },
-    Rename { from_count: u8, when_int_nonzero: ScriptKind },
-}
-
-pub(crate) struct MapScriptCall {
-    pub(crate) kind: CallKind,
-    pub(crate) params: Vec<ScriptParam>,
-}
-
-/// A kind the importer knows, or a name it keeps only to report as not run.
-pub(crate) enum CallKind {
-    Known(ScriptKind),
-    Unknown(Box<str>),
-}
-
 /// A parameter as its type uses it; the file's int-real-text triple stays inside the reader.
 pub(crate) enum ScriptParam {
     Point([f32; 3]),
@@ -4227,7 +4176,6 @@ pub(crate) enum Mp3Error { NoFrame, BadHeader { at: usize }, Reserved { at: usiz
 ##### Ownership graph
 
 - `ZeroHourMap` owns `MapScriptList`, which owns `MapScript`s, which own `MapScriptCall`s by value.
-  - A `ScriptKind` is `Copy`. `KindSpec` is a `const` table indexed by `ScriptKind::index()`.
 - `ObjectFiles` owns `IniObject`s.
   - During a read, `Reading` owns at most one `OpenModule` per nesting level on its stack, by value.
   - Each module moves into its `IniObject` on `End`, and nothing points back.
@@ -4236,8 +4184,6 @@ pub(crate) enum Mp3Error { NoFrame, BadHeader { at: usize }, Reserved { at: usiz
 ##### Call graph
 
 ```
-MapScript::read ─> MapScriptCall::read ─> ScriptKind::named (once) ─> KindSpec::heal
-MapScripts::call ─> KindSpec[kind].params (index, no search, no lowercase)
 ObjectFiles::read ─> Reading::line ─> stack.last_mut(): OpenModule::field
                                    └> on End: OpenModule::close(object)
 IniLine::member::<T>() ─> T::NAMES (derived)
@@ -4247,18 +4193,12 @@ game_write ─> MapIni::read(bytes) once ─> { WeatherIni, WaterTransparency }
 
 ##### Module layout
 
-- `format/map/map_script_list/script_kind.rs`: new; `ScriptKind`, `KindSpec`, `Heal`. Takes `RUN` and its kind constants out of `map/map_scripts/mod.rs`, and `completed()` out of `map_script.rs`.
 - `format/ini/object_ini/open_module.rs`: new; `OpenModule`. `object_reading.rs` keeps only the stack walk.
 - `rules/synthesized_objects.rs`: `SynthesizedObjects`; `NeutronBlast` and `UplinkBeam` construction moves here from `format/ini/object_ini/` and `weapon_ini`.
 - `format/ini/map_ini.rs`: one parse of a map's `map.ini` that gives both readers.
 
 ##### Decisions
 
-- **Resolve script kinds once into an enum indexed by a const table.**
-  - The game itself rematches by `NameKey` once at load (`Scripts.cpp:2427-2450`) and switches on the enum thereafter.
-  - The Rust API Guidelines prefer enums over stringly-typed data ([C-CUSTOM-TYPE](https://rust-lang.github.io/api-guidelines/type-safety.html)).
-  - Refused: a `HashMap<String, RunKind>`, which still makes every consumer compare strings.
-- **The heal is data on the kind, ported case by case from `ScriptAction::ParseAction` and `Condition::ParseConditionDataChunk`.** Refused: extending the `match` on names in `completed()`, which keeps the two tables of F2.
 - **The open module is a sum type owned by the read stack.**
   - This is the builder-stack shape of SAX-style readers, such as `quick-xml`'s event readers with a caller-held stack: the value lives where it is open and is committed on its end event.
   - Refused: `Box<dyn ModuleReader>`, since the set is closed (CLAUDE.md: a closed set is a sum type). Refused: keeping the `Option` field and the tag in step by hand, which is F6.
@@ -4269,13 +4209,6 @@ game_write ─> MapIni::read(bytes) once ─> { WeatherIni, WaterTransparency }
 #### Plan
 
 Each batch leaves `cargo xtask check`, `cargo xtask test --in campfire-import` and the gate green. No golden moves unless a batch says so.
-
-##### Batch 2 — complete the script heal (F2, F3, F26)
-
-- [ ] Add `ScriptKind` (`NamedEnum`) and `KindSpec` with `params` and `heal`. Move `RUN`, `SceneStage::MOVES`' names and `completed()` into the new table.
-- [ ] Port every heal of `ScriptAction::ParseAction` and the `SKIRMISH_SPECIAL_POWER_READY` condition heal, with `SPEECH_PLAY` defaulting to true.
-- [ ] Change `MapScriptCall.kind` to `CallKind`. `MapScripts::call` indexes `KindSpec`, and the four `to_ascii_lowercase` calls and the string constants go.
-- [ ] Widen the table test at `map_script.rs:218` to every heal: each kind and old count maps to the exact healed parameter list.
 
 ##### Batch 3 — chunk names resolved once (F4)
 

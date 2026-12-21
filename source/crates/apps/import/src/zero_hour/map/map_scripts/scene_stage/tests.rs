@@ -1,6 +1,7 @@
 use campfire_units::{CellSplit, HeightGrid};
 
 use super::*;
+use crate::zero_hour::format::map::map_script_list::script_kind::CallKind;
 
 const fn real(real: f32) -> ScriptParam {
     ScriptParam::Value {
@@ -31,7 +32,7 @@ fn at(name: &str) -> ScriptParam {
 
 fn call(kind: &str, params: Vec<ScriptParam>) -> MapScriptCall {
     MapScriptCall {
-        kind: kind.to_owned(),
+        kind: CallKind::named(kind),
         params,
     }
 }

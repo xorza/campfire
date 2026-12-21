@@ -3,6 +3,7 @@ use campfire_progression::PerkData;
 use super::*;
 use crate::zero_hour::format::ini::ai_data_ini::samples::AI_DATA;
 use crate::zero_hour::format::ini::object_ini::ObjectIni;
+use crate::zero_hour::format::map::map_script_list::script_kind::CallKind;
 use crate::zero_hour::format::map::skirmish_scripts::SkirmishScripts;
 use crate::zero_hour::format::map::skirmish_scripts::samples::skirmish_scripts;
 use crate::zero_hour::loss::import_loss::ImportLoss;
@@ -293,11 +294,11 @@ fn a_faction_keeps_its_sides_build_list_scripts_and_teams() {
     assert_eq!(
         top.conditions[0],
         [AiCall {
-            kind: "counter".to_owned(),
+            kind: CallKind::named("counter"),
             params: vec![text("Count"), text(">="), AiParam::Int(3)],
         }]
     );
-    assert_eq!(top.conditions[1][0].kind, "condition_true");
+    assert_eq!(top.conditions[1][0].kind.name(), "condition_true");
     // Its team's condition names its condition team, the sample's singleton; `Inner` names none.
     assert_eq!(top.conditions[1][1].params, [text("USA Team")]);
     assert_eq!(top.team, "USA Team");
@@ -305,7 +306,7 @@ fn a_faction_keeps_its_sides_build_list_scripts_and_teams() {
     assert_eq!(
         top.actions,
         [AiCall {
-            kind: "skirmish_build_building".to_owned(),
+            kind: CallKind::named("skirmish_build_building"),
             params: vec![text("americapowerplant")],
         }]
     );

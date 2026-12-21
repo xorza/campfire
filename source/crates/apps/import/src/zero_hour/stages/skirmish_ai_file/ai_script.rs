@@ -10,6 +10,7 @@ use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::special_power_ini::Superweapon;
 use crate::zero_hour::format::map::map_script_list::MapScriptList;
 use crate::zero_hour::format::map::map_script_list::map_script::{MapScript, MapScriptCall};
+use crate::zero_hour::format::map::map_script_list::script_kind::{CallKind, ScriptKind};
 use crate::zero_hour::format::map::map_script_list::script_param::{ParamType, ScriptParam};
 use crate::zero_hour::format::map::team_template::TeamTemplate;
 use crate::zero_hour::loss::dropped::Dropped;
@@ -54,11 +55,10 @@ pub(crate) struct AiScript {
     pub(crate) actions_false: Vec<AiCall>,
 }
 
-/// A condition or an action: its kind, the original's internal name in lower case, and its
-/// parameters in order.
+/// A condition or an action: its kind, and its parameters in order.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub(crate) struct AiCall {
-    pub(crate) kind: String,
+    pub(crate) kind: CallKind,
     pub(crate) params: Vec<AiParam>,
 }
 
@@ -183,89 +183,86 @@ impl AiScript {
 }
 
 impl AiCall {
-    /// The kind of the test that a special power completed.
-    const COMPLETED: &str = "player_completed_special_power";
-
     /// The kinds of the conditions, then of the actions, that the rules package's bot runs,
     /// `packages/zero-hour/scripts/bot.rhai`, whose test finds each there.
-    pub(crate) const RUN: [&str; 77] = [
-        "condition_true",
-        "flag",
-        "counter",
-        "timer_expired",
-        "player_has_credits",
-        "player_has_object_comparison",
-        "built_by_player",
-        "player_has_power",
-        "player_has_no_power",
-        "player_power_compare_percent",
-        "start_position_is",
-        "skirmish_player_faction",
-        "skirmish_special_power_ready",
-        "skirmish_fire_special_power_at_most_cost",
-        "player_acquired_science",
-        "team_has_units",
-        "named_not_destroyed",
-        "skirmish_unowned_faction_unit_exists",
-        "team_destroyed",
-        "team_inside_area_partially",
-        "player_has_comparison_unit_type_in_trigger_area",
-        "supply_source_safe",
-        "skirmish_value_in_area",
-        "skirmish_tech_building_within_distance",
-        "player_triggered_special_power",
-        "player_completed_special_power",
-        "objectlist_addobjecttype",
-        "enable_script",
-        "disable_script",
-        "set_flag",
-        "set_counter",
-        "increment_counter",
-        "set_timer",
-        "set_millisecond_timer",
-        "set_random_timer",
-        "set_random_msec_timer",
-        "call_subroutine",
-        "skirmish_build_building",
-        "ai_player_build_upgrade",
-        "ai_player_build_supply_center",
-        "skirmish_build_structure_front",
-        "skirmish_build_structure_flank",
-        "skirmish_build_base_defense_front",
-        "skirmish_build_base_defense_flank",
-        "ai_player_build_type_nearest_team",
-        "player_give_money",
-        "no_op",
-        "music_set_track",
-        "player_enable_base_construction",
-        "player_enable_unit_construction",
-        "build_team",
-        "recruit_team",
-        "team_guard_area",
-        "team_attack_area",
-        "team_hunt",
-        "team_hunt_with_command_button",
-        "team_stop",
-        "team_stop_and_disband",
-        "team_merge_into_team",
-        "team_available_for_recruitment",
-        "team_increase_priority",
-        "team_decrease_priority",
-        "team_execute_sequential_script",
-        "team_stop_sequential_script",
-        "skirmish_move_to_approach_path",
-        "skirmish_follow_approach_path",
-        "team_exit_all",
-        "team_enter_named",
-        "team_garrison_nearest_building",
-        "team_load_transports",
-        "team_capture_nearest_unowned_faction_unit",
-        "team_move_towards_nearest_object_type",
-        "team_guard_in_tunnel_network",
-        "team_use_commandbutton_ability",
-        "team_partial_use_commandbutton",
-        "team_all_use_commandbutton_on_nearest_objecttype",
-        "skirmish_wait_for_commandbutton_available_all",
+    pub(crate) const RUN: [ScriptKind; 77] = [
+        ScriptKind::ConditionTrue,
+        ScriptKind::Flag,
+        ScriptKind::Counter,
+        ScriptKind::TimerExpired,
+        ScriptKind::PlayerHasCredits,
+        ScriptKind::PlayerHasObjectComparison,
+        ScriptKind::BuiltByPlayer,
+        ScriptKind::PlayerHasPower,
+        ScriptKind::PlayerHasNoPower,
+        ScriptKind::PlayerPowerComparePercent,
+        ScriptKind::StartPositionIs,
+        ScriptKind::SkirmishPlayerFaction,
+        ScriptKind::SkirmishSpecialPowerReady,
+        ScriptKind::SkirmishFireSpecialPowerAtMostCost,
+        ScriptKind::PlayerAcquiredScience,
+        ScriptKind::TeamHasUnits,
+        ScriptKind::NamedNotDestroyed,
+        ScriptKind::SkirmishUnownedFactionUnitExists,
+        ScriptKind::TeamDestroyed,
+        ScriptKind::TeamInsideAreaPartially,
+        ScriptKind::PlayerHasComparisonUnitTypeInTriggerArea,
+        ScriptKind::SupplySourceSafe,
+        ScriptKind::SkirmishValueInArea,
+        ScriptKind::SkirmishTechBuildingWithinDistance,
+        ScriptKind::PlayerTriggeredSpecialPower,
+        ScriptKind::PlayerCompletedSpecialPower,
+        ScriptKind::ObjectlistAddobjecttype,
+        ScriptKind::EnableScript,
+        ScriptKind::DisableScript,
+        ScriptKind::SetFlag,
+        ScriptKind::SetCounter,
+        ScriptKind::IncrementCounter,
+        ScriptKind::SetTimer,
+        ScriptKind::SetMillisecondTimer,
+        ScriptKind::SetRandomTimer,
+        ScriptKind::SetRandomMsecTimer,
+        ScriptKind::CallSubroutine,
+        ScriptKind::SkirmishBuildBuilding,
+        ScriptKind::AiPlayerBuildUpgrade,
+        ScriptKind::AiPlayerBuildSupplyCenter,
+        ScriptKind::SkirmishBuildStructureFront,
+        ScriptKind::SkirmishBuildStructureFlank,
+        ScriptKind::SkirmishBuildBaseDefenseFront,
+        ScriptKind::SkirmishBuildBaseDefenseFlank,
+        ScriptKind::AiPlayerBuildTypeNearestTeam,
+        ScriptKind::PlayerGiveMoney,
+        ScriptKind::NoOp,
+        ScriptKind::MusicSetTrack,
+        ScriptKind::PlayerEnableBaseConstruction,
+        ScriptKind::PlayerEnableUnitConstruction,
+        ScriptKind::BuildTeam,
+        ScriptKind::RecruitTeam,
+        ScriptKind::TeamGuardArea,
+        ScriptKind::TeamAttackArea,
+        ScriptKind::TeamHunt,
+        ScriptKind::TeamHuntWithCommandButton,
+        ScriptKind::TeamStop,
+        ScriptKind::TeamStopAndDisband,
+        ScriptKind::TeamMergeIntoTeam,
+        ScriptKind::TeamAvailableForRecruitment,
+        ScriptKind::TeamIncreasePriority,
+        ScriptKind::TeamDecreasePriority,
+        ScriptKind::TeamExecuteSequentialScript,
+        ScriptKind::TeamStopSequentialScript,
+        ScriptKind::SkirmishMoveToApproachPath,
+        ScriptKind::SkirmishFollowApproachPath,
+        ScriptKind::TeamExitAll,
+        ScriptKind::TeamEnterNamed,
+        ScriptKind::TeamGarrisonNearestBuilding,
+        ScriptKind::TeamLoadTransports,
+        ScriptKind::TeamCaptureNearestUnownedFactionUnit,
+        ScriptKind::TeamMoveTowardsNearestObjectType,
+        ScriptKind::TeamGuardInTunnelNetwork,
+        ScriptKind::TeamUseCommandbuttonAbility,
+        ScriptKind::TeamPartialUseCommandbutton,
+        ScriptKind::TeamAllUseCommandbuttonOnNearestObjecttype,
+        ScriptKind::SkirmishWaitForCommandbuttonAvailableAll,
     ];
 
     /// The call of `call`, of the script `script`, its kind written down when the bot does not run
@@ -337,12 +334,12 @@ impl AiCall {
             })
         });
         let params = params.collect::<Result<_, ZeroHourError>>()?;
-        let kind = call.kind.to_ascii_lowercase();
-        if !Self::RUN.contains(&kind.as_str()) {
-            (names.losses).drop(Dropped::of(&kind, SkirmishDropCause::NotRun));
+        let kind = call.kind.clone();
+        if !kind.known().is_some_and(|known| Self::RUN.contains(&known)) {
+            (names.losses).drop(Dropped::of(kind.name(), SkirmishDropCause::NotRun));
         }
         // (09-zero-hour.md, A power completes as its object dies)
-        if kind == Self::COMPLETED {
+        if kind.known() == Some(ScriptKind::PlayerCompletedSpecialPower) {
             for param in &call.params {
                 if let ScriptParam::Value {
                     kind: ParamType::SpecialPower,
@@ -502,7 +499,7 @@ mod tests {
             buttons: BTreeMap::new(),
         };
         let completed = |power: &str| MapScriptCall {
-            kind: "PLAYER_COMPLETED_SPECIAL_POWER".to_owned(),
+            kind: CallKind::named("PLAYER_COMPLETED_SPECIAL_POWER"),
             params: vec![
                 ScriptParam::Value {
                     kind: ParamType::Side,
@@ -520,7 +517,7 @@ mod tests {
         };
         for power in ["Strike", "Capture", "strike"] {
             let call = AiCall::convert(&completed(power), "Script", &mut names).unwrap();
-            assert_eq!(call.kind, "player_completed_special_power");
+            assert_eq!(call.kind, ScriptKind::PlayerCompletedSpecialPower.into());
         }
         // Each power is of no action, so lost as well.
         let dropped = |name: &str, cause| ImportLoss::Skirmish(Dropped::of(name, cause));
@@ -572,7 +569,7 @@ mod tests {
                 .iter()
                 .map(|params| {
                     vec![MapScriptCall {
-                        kind: "TEAM_HAS_UNITS".to_owned(),
+                        kind: CallKind::named("TEAM_HAS_UNITS"),
                         params: params.to_vec(),
                     }]
                 })

@@ -50,9 +50,13 @@ fn counter(name: &str) -> ScriptParam {
     param(ParamType::Counter, 0, name)
 }
 
+fn entry_kind(kind: &str) -> CallEntryKind {
+    CallEntryKind::Call(CallKind::named(kind))
+}
+
 fn call(kind: &str, params: Vec<ScriptParam>) -> MapScriptCall {
     MapScriptCall {
-        kind: kind.to_owned(),
+        kind: CallKind::named(kind),
         params,
     }
 }
@@ -214,7 +218,7 @@ fn a_match_runs_the_civilian_sides_and_the_first_again() {
     assert_eq!(
         file.scripts[0].actions,
         [CallEntry {
-            kind: "set_cave_index".to_owned(),
+            kind: entry_kind("set_cave_index"),
             params: Vec::new(),
         }]
     );
@@ -225,7 +229,7 @@ fn a_match_runs_the_civilian_sides_and_the_first_again() {
     assert_eq!(
         wall.conditions,
         [[CallEntry {
-            kind: "named_destroyed".to_owned(),
+            kind: entry_kind("named_destroyed"),
             params: vec![named(0, Some(1))],
         }]]
     );
@@ -241,7 +245,7 @@ fn a_match_runs_the_civilian_sides_and_the_first_again() {
     assert_eq!(
         file.scripts[0].conditions,
         [[CallEntry {
-            kind: "player_all_destroyed".to_owned(),
+            kind: entry_kind("player_all_destroyed"),
             params: Vec::new(),
         }]]
     );
@@ -473,7 +477,7 @@ fn counters_scripts_and_sounds_take_their_places_and_reals_their_units() {
     assert_eq!(file.counters, 6);
     assert_eq!(file.cues.sounds, ["Thunder", "Rain"]);
     let entry = |kind: &str, params: Vec<MapParam>| CallEntry {
-        kind: kind.to_owned(),
+        kind: entry_kind(kind),
         params,
     };
     let int = MapParam::Int;
@@ -799,7 +803,7 @@ fn a_script_run_after_a_script_names_the_team_and_the_unit_it_runs_for() {
         })
     };
     let entry = |kind: &str, params: Vec<MapParam>| CallEntry {
-        kind: kind.to_owned(),
+        kind: entry_kind(kind),
         params,
     };
     assert_eq!(
@@ -905,10 +909,10 @@ fn a_map_of_players_runs_every_sides_list_and_names_its_players() {
     assert_eq!(params(0), [&of(1), &lost("<This Player>")]);
     assert_eq!(params(1), [&of(0)]);
     assert_eq!(params(2), [&of(1), &lost("Nobody")]);
-    assert_eq!(file.scripts[0].actions[0].kind, "victory");
-    assert_eq!(file.scripts[1].actions[0].kind, "defeat");
+    assert_eq!(file.scripts[0].actions[0].kind.name(), "victory");
+    assert_eq!(file.scripts[1].actions[0].kind.name(), "defeat");
     assert_eq!(
-        file.scripts[0].conditions[0][0].kind,
+        file.scripts[0].conditions[0][0].kind.name(),
         "player_all_destroyed"
     );
 }
@@ -931,7 +935,7 @@ fn buttons_sciences_and_presses_take_their_places_and_an_availability_its_number
     };
     let add = |place| {
         let mut added = remove();
-        added.kind = "COMMANDBAR_ADD_BUTTON_OBJECTTYPE_SLOT".to_owned();
+        added.kind = CallKind::named("COMMANDBAR_ADD_BUTTON_OBJECTTYPE_SLOT");
         added.params.push(param(ParamType::Int, place, ""));
         added
     };
@@ -1301,7 +1305,7 @@ fn flags_subroutines_and_regards_take_their_places() {
         .collect();
     assert_eq!(groups, [[2, 4]]);
     let entry = |kind: &str, params: Vec<MapParam>| CallEntry {
-        kind: kind.to_owned(),
+        kind: entry_kind(kind),
         params,
     };
     let int = MapParam::Int;
@@ -2079,10 +2083,7 @@ fn a_script_s_camera_is_its_changes_and_a_persons_match_starts_over_its_place() 
     assert_eq!(file.camera, Some(start));
     assert_eq!(converted(MapPlays::Nobody).file.unwrap().camera, None);
     let change = |entry| MapParam::Camera(Box::new(entry));
-    let entry = |kind: &str, params| CallEntry {
-        kind: kind.to_owned(),
-        params,
-    };
+    let entry = |kind, params| CallEntry { kind, params };
     let moved = CameraEntry {
         at: Some([Num::int(7), Num::ZERO]),
         toward: Some([Num::int(5), Num::ZERO]),
@@ -2104,10 +2105,13 @@ fn a_script_s_camera_is_its_changes_and_a_persons_match_starts_over_its_place() 
     assert_eq!(
         file.scripts[0].actions,
         [
-            entry("camera", vec![change(moved)]),
-            entry("camera_look_toward_object", vec![car, change(watch)]),
-            entry("camera", vec![gone]),
-            entry("camera_mod_look_toward", Vec::new()),
+            entry(CallEntryKind::Camera, vec![change(moved)]),
+            entry(
+                entry_kind("camera_look_toward_object"),
+                vec![car, change(watch)]
+            ),
+            entry(CallEntryKind::Camera, vec![gone]),
+            entry(entry_kind("camera_mod_look_toward"), Vec::new()),
         ]
     );
     let not_run = BTreeSet::from(["camera_mod_look_toward".to_owned()]);
@@ -2226,7 +2230,10 @@ fn reveals_take_their_players_and_places_and_borders_their_corners() {
         ]
     );
     let undone = &file.scripts[0].actions[4];
-    assert_eq!(undone.kind, "map_undo_reveal_permanently_at_waypoint");
+    assert_eq!(
+        undone.kind.name(),
+        "map_undo_reveal_permanently_at_waypoint"
+    );
     let below = vec![at("Gate"), real(-1.0), side_of("Enemy")];
     let refused = converted(vec![call("MAP_REVEAL_AT_WAYPOINT", below)]);
     assert_eq!(refused, Err(MapError::ScriptParam("Reveals".to_owned())));
@@ -2235,7 +2242,7 @@ fn reveals_take_their_players_and_places_and_borders_their_corners() {
 #[test]
 fn a_script_of_the_flags_counters_and_timers_alone_sleeps() {
     let call = |kind: &str, params: Vec<MapParam>| CallEntry {
-        kind: kind.to_owned(),
+        kind: entry_kind(kind),
         params,
     };
     let flag = call("flag", vec![MapParam::Int(0), MapParam::Bool(true)]);
@@ -2273,7 +2280,7 @@ fn a_script_of_the_flags_counters_and_timers_alone_sleeps() {
         |script| script.delay_frames = 30,
         |script| {
             let none = CallEntry {
-                kind: "no_op".to_owned(),
+                kind: entry_kind("no_op"),
                 params: Vec::new(),
             };
             script.actions_false = vec![none];

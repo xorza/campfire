@@ -4,6 +4,7 @@ The issue log: every open problem of the project, under the step it waits for. T
 
 ## Decide
 
+- **Import.** A map's script call whose parameters, healed, are not its kind's count and types refuses the whole map with `MapError::ScriptParam`, where `ScriptAction::ParseAction` makes such an action a no-op and plays the map; the options are the refusal, or the call dropped and written down as a loss.
 - **Net stack.** `EndpointSetup.conditioner` and `UdpSetup.conditioner`, the link model an endpoint applies to each datagram it receives, are public, and no binary sets them: one test of `net-endpoint` does. So nobody plays over a real socket with an emulated network in front of it, which the conditioner's comment gives as its use. The question is whether the client and the server take the model as an option of theirs, or the option leaves the stack.
 
 ## Research

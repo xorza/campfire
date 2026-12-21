@@ -11,7 +11,7 @@ use campfire_math::Num;
 use campfire_mode::{MapPlayerData, MapPlays, PlacedUnitData};
 use campfire_script::{Audience, StateDecl, StateFieldDecl, StateType};
 use campfire_values::Relation;
-use serde::Serialize;
+use serde::{Serialize, Serializer};
 
 use crate::zero_hour::error::MapError;
 use crate::zero_hour::format::game_float;
@@ -23,6 +23,7 @@ use crate::zero_hour::format::map::map_object::MapObject;
 use crate::zero_hour::format::map::map_object::object_state::PanelFlag;
 use crate::zero_hour::format::map::map_script_list::MapScriptList;
 use crate::zero_hour::format::map::map_script_list::map_script::{MapScript, MapScriptCall};
+use crate::zero_hour::format::map::map_script_list::script_kind::{CallKind, ScriptKind};
 use crate::zero_hour::format::map::map_script_list::script_param::{ParamType, ScriptParam};
 use crate::zero_hour::format::map::map_side::MapSide;
 use crate::zero_hour::format::map::mood::Mood;
@@ -78,7 +79,7 @@ impl<C> MapScriptsFile<C> {
     pub(crate) fn shows_sky(&self) -> bool {
         let calls = |script: &ScriptEntry| {
             let mut calls = script.actions.iter().chain(&script.actions_false);
-            calls.any(|call| call.kind == MapScripts::SKY)
+            calls.any(|call| call.kind.script() == Some(ScriptKind::DrawSkyboxBegin))
         };
         self.scripts.iter().any(calls)
     }
@@ -120,8 +121,8 @@ impl ScriptEntry {
         let framed = !self.subroutine && self.team.is_none() && self.delay_frames == 0;
         let state = |condition: &CallEntry| {
             matches!(
-                condition.kind.as_str(),
-                MapScripts::FLAG | MapScripts::COUNTER | MapScripts::TIMER_EXPIRED
+                condition.kind.script(),
+                Some(ScriptKind::Flag | ScriptKind::Counter | ScriptKind::TimerExpired)
             )
         };
         framed && self.actions_false.is_empty() && self.conditions.iter().flatten().all(state)
@@ -146,14 +147,47 @@ pub(crate) struct TypeListEntry {
     pub(crate) types: Vec<DeclaredName>,
 }
 
-/// A condition or an action: its kind, the original's internal name in lower case, and, for a
-/// kind the mode runs, its parameters in order; a kind it does not run keeps none, and holds
-/// false or does nothing.
+/// A condition or an action: its kind, and, for a kind the mode runs, its parameters in order; a
+/// kind it does not run keeps none, and holds false or does nothing.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub(crate) struct CallEntry {
-    pub(crate) kind: String,
+    pub(crate) kind: CallEntryKind,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) params: Vec<MapParam>,
+}
+
+/// What a call runs as: a kind of the original's, run or not, or one of the camera's moves but a
+/// turn toward a unit, which the mode runs as one action of the change it makes (campaign.md, A
+/// scene's camera is converted to meters and degrees).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum CallEntryKind {
+    Call(CallKind),
+    Camera,
+}
+
+impl CallEntryKind {
+    /// Its name, as the mode runs it: the original's internal name in lower case, or `camera`.
+    pub(crate) fn name(&self) -> &str {
+        match self {
+            Self::Call(kind) => kind.name(),
+            Self::Camera => "camera",
+        }
+    }
+
+    /// The kind of the original's it runs, if it is one the import names.
+    pub(crate) const fn script(&self) -> Option<ScriptKind> {
+        match self {
+            Self::Call(kind) => kind.known(),
+            Self::Camera => None,
+        }
+    }
+}
+
+/// An entry's kind is written as its name.
+impl Serialize for CallEntryKind {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.name())
+    }
 }
 
 /// A parameter as the mode reads it: a whole number, which the place of a counter, a flag, a sound,
@@ -477,14 +511,6 @@ pub(crate) struct MapScripts {
     pub(crate) watched: BTreeSet<usize>,
 }
 
-/// A kind of condition or action the rules package's mode runs: its name, the original's in lower
-/// case, and the types of its parameters, as its template gives them (`ScriptEngine::init`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct RunKind {
-    pub(crate) name: &'static str,
-    params: &'static [ParamType],
-}
-
 /// What a map's scripts' parameters resolve by: the map's units, whose names a script calls a unit
 /// by, the names the original's objects hold, units or not, the money of a supply box, how long a
 /// fade of the music takes, how long a guard chases a foe, the strengths of a shake of the view, the map's teams, the names of its waypoints and of its areas, each in
@@ -581,365 +607,265 @@ struct Resolve<'a> {
 impl MapScripts {
     /// The kinds of the conditions, then of the actions, that the rules package's mode runs,
     /// `packages/zero-hour/scripts/mode.rhai`, whose test finds each there.
-    pub(crate) const RUN: [RunKind; 236] = {
-        use ParamType::{
-            AiMood, Angle, AttackPrioritySet, Boolean, Boundary, CommandButton,
-            CommandButtonAbility, CommandButtonAllAbilities, Comparison, Counter, Dialog, Flag,
-            Int, KindOfParam, LeftOrRight, Music, ObjectPanelFlag, ObjectStatus, ObjectType,
-            ObjectTypeList, Point, RadarEventType, Real, Relation, RevealName, Science,
-            ScienceAvailability, Script, ScriptSubroutine, ShakeIntensity, Side, Sound,
-            SpecialPower, SurfacesAllowed, Team, TextString, TriggerArea, Unit, Waypoint,
-            WaypointPath,
-        };
-        const OF_TEAM: &[ParamType] = &[Team, TriggerArea, SurfacesAllowed];
-        const FADE: &[ParamType] = &[Real, Real, Int, Int, Int];
-        const fn kind(name: &'static str, params: &'static [ParamType]) -> RunKind {
-            RunKind { name, params }
-        }
-        [
-            kind("condition_true", &[]),
-            kind("named_destroyed", &[Unit]),
-            kind("timer_expired", &[Counter]),
-            kind("counter", &[Counter, Comparison, Int]),
-            kind("player_all_destroyed", &[Side]),
-            kind("flag", &[Flag, Boolean]),
-            kind("named_not_destroyed", &[Unit]),
-            kind("named_owned_by_player", &[Unit, Side]),
-            kind("named_attacked_by_player", &[Unit, Side]),
-            kind("team_attacked_by_player", &[Team, Side]),
-            kind("named_attacked_by_objecttype", &[Unit, ObjectType]),
-            kind("team_attacked_by_objecttype", &[Team, ObjectType]),
-            kind("named_inside_area", &[Unit, TriggerArea]),
-            kind("named_outside_area", &[Unit, TriggerArea]),
-            kind("named_entered_area", &[Unit, TriggerArea]),
-            kind("named_exited_area", &[Unit, TriggerArea]),
-            kind("team_inside_area_partially", OF_TEAM),
-            kind("team_inside_area_entirely", OF_TEAM),
-            kind("team_outside_area_entirely", OF_TEAM),
-            kind("team_entered_area_partially", OF_TEAM),
-            kind("team_entered_area_entirely", OF_TEAM),
-            kind("team_exited_area_partially", OF_TEAM),
-            kind(
-                "player_has_comparison_unit_type_in_trigger_area",
-                &[Side, Comparison, Int, ObjectType, TriggerArea],
-            ),
-            kind(
-                "player_has_comparison_unit_kind_in_trigger_area",
-                &[Side, Comparison, Int, KindOfParam, TriggerArea],
-            ),
-            kind("skirmish_player_has_units_in_area", &[Side, TriggerArea]),
-            kind("skirmish_player_is_outside_area", &[Side, TriggerArea]),
-            kind("skirmish_player_has_been_attacked_by_player", &[Side, Side]),
-            kind("team_destroyed", &[Team]),
-            kind("team_has_units", &[Team]),
-            kind(
-                "skirmish_value_in_area",
-                &[Side, Comparison, Int, TriggerArea],
-            ),
-            kind("named_discovered", &[Unit, Side]),
-            kind("team_discovered", &[Team, Side]),
-            kind("type_sighted", &[Unit, ObjectType, Side]),
-            kind("enemy_sighted", &[Unit, Relation, Side]),
-            kind("has_finished_speech", &[Dialog]),
-            kind("has_finished_audio", &[Sound]),
-            kind("music_track_has_completed", &[Music, Int]),
-            kind("camera_movement_finished", &[]),
-            kind("player_has_credits", &[Int, Comparison, Side]),
-            kind(
-                "player_has_object_comparison",
-                &[Side, Comparison, Int, ObjectType],
-            ),
-            kind("unit_has_object_status", &[Unit, ObjectStatus]),
-            kind("unit_health", &[Unit, Comparison, Int]),
-            kind("named_has_free_container_slots", &[Unit]),
-            kind("player_set_money", &[Side, Int]),
-            kind("player_give_money", &[Side, Int]),
-            kind("player_enable_base_construction", &[Side]),
-            kind("player_disable_base_construction", &[Side]),
-            kind("player_enable_unit_construction", &[Side]),
-            kind("player_disable_unit_construction", &[Side]),
-            kind("build_team", &[Team]),
-            kind("recruit_team", &[Team, Real]),
-            kind("team_available_for_recruitment", &[Team, Boolean]),
-            kind("team_increase_priority", &[Team]),
-            kind("team_decrease_priority", &[Team]),
-            kind("set_base_construction_speed", &[Side, Int]),
-            kind("player_set_ranklevellimit", &[Int]),
-            kind("player_set_ranklevel", &[Side, Int]),
-            kind("player_grant_science", &[Side, Science]),
-            kind("player_affect_receiving_experience", &[Side, Real]),
-            kind("radar_force_enable", &[]),
-            kind("radar_revert_to_normal", &[]),
-            kind("radar_disable", &[]),
-            kind("radar_enable", &[]),
-            kind("player_select_skillset", &[Side, Int]),
-            kind("named_set_stealth_enabled", &[Unit, Boolean]),
-            kind("team_set_unmanned_status", &[Team]),
-            kind("team_transfer_to_player", &[Team, Side]),
-            kind(
-                "team_move_towards_nearest_object_type",
-                &[Team, ObjectType, TriggerArea],
-            ),
-            kind("show_weather", &[Boolean]),
-            kind("object_allow_bonuses", &[Boolean]),
-            kind(Self::WRECK_TIME, &[Real]),
-            kind("named_kill", &[Unit]),
-            kind("named_damage", &[Unit, Int]),
-            kind("named_delete", &[Unit]),
-            kind(Self::WAREHOUSE, &[Unit, Int]),
-            kind("set_timer", &[Counter, Int]),
-            kind(Self::MSEC_TIMER, &[Counter, Real]),
-            kind(Self::ADD_MSEC_TIMER, &[Real, Counter]),
-            kind("set_random_timer", &[Counter, Int, Int]),
-            kind(Self::RANDOM_MSEC_TIMER, &[Counter, Real, Real]),
-            kind("stop_timer", &[Counter]),
-            kind("restart_timer", &[Counter]),
-            kind("set_counter", &[Counter, Int]),
-            kind("increment_counter", &[Int, Counter]),
-            kind("decrement_counter", &[Int, Counter]),
-            kind("enable_script", &[Script]),
-            kind("disable_script", &[Script]),
-            kind("camera_fade_add", FADE),
-            kind("camera_fade_subtract", FADE),
-            kind("camera_fade_multiply", FADE),
-            kind("camera_fade_saturate", FADE),
-            kind("camera_follow_named", &[Unit, Boolean]),
-            kind("camera_stop_follow", &[]),
-            kind("camera_letterbox_begin", &[]),
-            kind("camera_letterbox_end", &[]),
-            kind(Self::GRAYS[0], &[Int]),
-            kind(Self::GRAYS[1], &[Int]),
-            kind(Self::SKY, &[]),
-            kind("draw_skybox_end", &[]),
-            kind("screen_shake", &[ShakeIntensity]),
-            kind(Self::TREMOR, &[Waypoint, Real, Real, Real]),
-            kind("named_flash", &[Unit, Int]),
-            kind("team_flash", &[Team, Int]),
-            kind("named_flash_white", &[Unit, Int]),
-            kind("team_flash_white", &[Team, Int]),
-            kind("disable_input", &[]),
-            kind("enable_input", &[]),
-            kind("options_set_drawicon_ui_mode", &[Boolean]),
-            kind("freeze_time", &[]),
-            kind("unfreeze_time", &[]),
-            kind("play_sound_effect", &[Sound]),
-            kind(Self::VOLUME, &[Sound, Real]),
-            kind("audio_restore_volume_type", &[Sound]),
-            kind("audio_restore_volume_all_type", &[]),
-            kind("play_sound_effect_at", &[Sound, Waypoint]),
-            kind(Self::SOUND_OF_UNIT, &[TextString, Unit]),
-            kind("sound_disable_type", &[Sound]),
-            kind("sound_enable_type", &[Sound]),
-            kind("sound_enable_all", &[]),
-            kind("sound_remove_type", &[Sound]),
-            kind("sound_remove_all_disabled", &[]),
-            kind(Self::CLASS_VOLUMES[0], &[Real]),
-            kind(Self::CLASS_VOLUMES[1], &[Real]),
-            kind(Self::CLASS_VOLUMES[2], &[Real]),
-            kind("speech_play", &[Dialog, Boolean]),
-            kind("eva_set_enabled_disabled", &[Boolean]),
-            kind(Self::MUSIC, &[Music, Boolean, Boolean]),
-            kind(Self::CAPTION, &[TextString, Int]),
-            kind("map_reveal_at_waypoint", &[Waypoint, Real, Side]),
-            kind("map_reveal_all", &[Side]),
-            kind("map_shroud_at_waypoint", &[Waypoint, Real, Side]),
-            kind("map_shroud_all", &[Side]),
-            kind("disable_scoring", &[]),
-            kind("enable_scoring", &[]),
-            kind("player_exclude_from_score_screen", &[Side]),
-            kind("map_reveal_all_perm", &[Side]),
-            kind("map_reveal_all_undo_perm", &[Side]),
-            kind(Self::REVEAL, &[Waypoint, Real, Side, RevealName]),
-            kind(Self::UNDO_REVEAL, &[RevealName]),
-            kind("map_switch_border", &[Boundary]),
-            kind("enable_border_shroud", &[]),
-            kind("disable_border_shroud", &[]),
-            kind("radar_create_event", &[Point, RadarEventType]),
-            kind("object_create_radar_event", &[Unit, RadarEventType]),
-            kind("team_create_radar_event", &[Team, RadarEventType]),
-            kind("victory", &[]),
-            kind("defeat", &[]),
-            kind("set_flag", &[Flag, Boolean]),
-            kind("call_subroutine", &[ScriptSubroutine]),
-            kind("no_op", &[]),
-            kind("player_relates_player", &[Side, Side, Relation]),
-            kind(
-                "player_set_override_relation_to_team",
-                &[Side, Team, Relation],
-            ),
-            kind("player_remove_override_relation_to_team", &[Side, Team]),
-            kind(
-                "team_set_override_relation_to_player",
-                &[Team, Side, Relation],
-            ),
-            kind(
-                "team_set_override_relation_to_team",
-                &[Team, Team, Relation],
-            ),
-            kind(
-                "create_named_on_team_at_waypoint",
-                &[Unit, ObjectType, Team, Waypoint],
-            ),
-            kind(
-                "create_unnamed_on_team_at_waypoint",
-                &[ObjectType, Team, Waypoint],
-            ),
-            kind(
-                "unit_spawn_named_location_orientation",
-                &[Unit, ObjectType, Team, Point, Angle],
-            ),
-            kind(Self::CREATE, &[ObjectType, Team, Point, Angle]),
-            kind("create_reinforcement_team", &[Team, Waypoint]),
-            kind("team_delete", &[Team]),
-            kind("team_merge_into_team", &[Team, Team]),
-            kind("move_team_to", &[Team, Waypoint]),
-            kind("move_named_unit_to", &[Unit, Waypoint]),
-            kind("team_follow_waypoints", &[Team, WaypointPath, Boolean]),
-            kind(
-                "team_follow_waypoints_exact",
-                &[Team, WaypointPath, Boolean],
-            ),
-            kind("named_follow_waypoints", &[Unit, WaypointPath]),
-            kind("named_follow_waypoints_exact", &[Unit, WaypointPath]),
-            kind("team_stop", &[Team]),
-            kind("named_stop", &[Unit]),
-            kind("named_set_held", &[Unit, Boolean]),
-            kind("named_set_attitude", &[Unit, AiMood]),
-            kind("team_set_attitude", &[Team, AiMood]),
-            kind("set_train_held", &[Unit, Boolean]),
-            kind("named_set_evac_left_or_right", &[Unit, LeftOrRight]),
-            kind(
-                "unit_affect_object_panel_flags",
-                &[Unit, ObjectPanelFlag, Boolean],
-            ),
-            kind(
-                "team_affect_object_panel_flags",
-                &[Team, ObjectPanelFlag, Boolean],
-            ),
-            kind("team_hunt", &[Team]),
-            kind("named_hunt", &[Unit]),
-            kind("team_stop_and_disband", &[Team]),
-            kind("idle_all_units", &[]),
-            kind("team_guard", &[Team]),
-            kind("named_guard", &[Unit]),
-            kind("team_guard_position", &[Team, Waypoint]),
-            kind("team_guard_object", &[Team, Unit]),
-            kind("team_attack_team", &[Team, Team]),
-            kind("team_attack_named", &[Team, Unit]),
-            kind("named_attack_named", &[Unit, Unit]),
-            kind("named_attack_team", &[Unit, Team]),
-            kind("team_enter_named", &[Team, Unit]),
-            kind("named_enter_named", &[Unit, Unit]),
-            kind("team_garrison_specific_building", &[Team, Unit]),
-            kind("named_garrison_specific_building", &[Unit, Unit]),
-            kind("named_exit_all", &[Unit]),
-            kind("team_exit_all", &[Team]),
-            kind("exit_specific_building", &[Unit]),
-            kind("named_exit_building", &[Unit]),
-            kind("team_exit_all_buildings", &[Team]),
-            kind("team_garrison_nearest_building", &[Team]),
-            kind("named_garrison_nearest_building", &[Unit]),
-            kind("team_panic", &[Team, WaypointPath]),
-            kind("team_guard_area", &[Team, TriggerArea]),
-            kind("team_attack_area", &[Team, TriggerArea]),
-            kind("named_attack_area", &[Unit, TriggerArea]),
-            kind(
-                "set_attack_priority_thing",
-                &[AttackPrioritySet, ObjectType, Int],
-            ),
-            kind(
-                "set_attack_priority_kind_of",
-                &[AttackPrioritySet, KindOfParam, Int],
-            ),
-            kind("set_default_attack_priority", &[AttackPrioritySet, Int]),
-            kind("team_apply_attack_priority_set", &[Team, AttackPrioritySet]),
-            kind(
-                "named_apply_attack_priority_set",
-                &[Unit, AttackPrioritySet],
-            ),
-            kind(Self::LISTS[0], &[ObjectTypeList, ObjectType]),
-            kind(Self::LISTS[1], &[ObjectTypeList, ObjectType]),
-            kind(Self::BUTTONS[0], &[CommandButton, ObjectType]),
-            kind(Self::BUTTONS[1], &[CommandButton, ObjectType, Int]),
-            kind(
-                "player_science_availability",
-                &[Side, Science, ScienceAvailability],
-            ),
-            kind(
-                "named_use_commandbutton_ability",
-                &[Unit, CommandButtonAbility],
-            ),
-            kind(
-                "named_use_commandbutton_ability_on_named",
-                &[Unit, CommandButtonAbility, Unit],
-            ),
-            kind(
-                "named_use_commandbutton_ability_at_waypoint",
-                &[Unit, CommandButtonAbility, Waypoint],
-            ),
-            kind(
-                "team_use_commandbutton_ability",
-                &[Team, CommandButtonAllAbilities],
-            ),
-            kind(
-                "team_use_commandbutton_ability_on_named",
-                &[Team, CommandButtonAllAbilities, Unit],
-            ),
-            kind(
-                "team_use_commandbutton_ability_at_waypoint",
-                &[Team, CommandButtonAllAbilities, Waypoint],
-            ),
-            kind(
-                "named_fire_special_power_at_waypoint",
-                &[Unit, SpecialPower, Waypoint],
-            ),
-            kind(
-                "named_fire_special_power_at_named",
-                &[Unit, SpecialPower, Unit],
-            ),
-            kind(
-                "named_set_special_power_countdown",
-                &[Unit, SpecialPower, Int],
-            ),
-            kind("named_stop_special_power_countdown", &[Unit, SpecialPower]),
-            kind("named_start_special_power_countdown", &[Unit, SpecialPower]),
-            kind("team_execute_sequential_script", &[Team, Script]),
-            kind(
-                "team_execute_sequential_script_looping",
-                &[Team, Script, Int],
-            ),
-            kind("team_stop_sequential_script", &[Team]),
-            kind("unit_execute_sequential_script", &[Unit, Script]),
-            kind("unit_stop_sequential_script", &[Unit]),
-            kind("team_guard_for_framecount", &[Team, Int]),
-            kind("team_wait_for_not_contained_all", &[Team]),
-            kind("team_load_transports", &[Team]),
-            kind(Self::TUNNELS, &[Team]),
-            kind("team_wander", &[Team, WaypointPath]),
-            kind("team_wander_in_place", &[Team]),
-        ]
-    };
+    pub(crate) const RUN: [ScriptKind; 236] = [
+        ScriptKind::ConditionTrue,
+        ScriptKind::NamedDestroyed,
+        ScriptKind::TimerExpired,
+        ScriptKind::Counter,
+        ScriptKind::PlayerAllDestroyed,
+        ScriptKind::Flag,
+        ScriptKind::NamedNotDestroyed,
+        ScriptKind::NamedOwnedByPlayer,
+        ScriptKind::NamedAttackedByPlayer,
+        ScriptKind::TeamAttackedByPlayer,
+        ScriptKind::NamedAttackedByObjecttype,
+        ScriptKind::TeamAttackedByObjecttype,
+        ScriptKind::NamedInsideArea,
+        ScriptKind::NamedOutsideArea,
+        ScriptKind::NamedEnteredArea,
+        ScriptKind::NamedExitedArea,
+        ScriptKind::TeamInsideAreaPartially,
+        ScriptKind::TeamInsideAreaEntirely,
+        ScriptKind::TeamOutsideAreaEntirely,
+        ScriptKind::TeamEnteredAreaPartially,
+        ScriptKind::TeamEnteredAreaEntirely,
+        ScriptKind::TeamExitedAreaPartially,
+        ScriptKind::PlayerHasComparisonUnitTypeInTriggerArea,
+        ScriptKind::PlayerHasComparisonUnitKindInTriggerArea,
+        ScriptKind::SkirmishPlayerHasUnitsInArea,
+        ScriptKind::SkirmishPlayerIsOutsideArea,
+        ScriptKind::SkirmishPlayerHasBeenAttackedByPlayer,
+        ScriptKind::TeamDestroyed,
+        ScriptKind::TeamHasUnits,
+        ScriptKind::SkirmishValueInArea,
+        ScriptKind::NamedDiscovered,
+        ScriptKind::TeamDiscovered,
+        ScriptKind::TypeSighted,
+        ScriptKind::EnemySighted,
+        ScriptKind::HasFinishedSpeech,
+        ScriptKind::HasFinishedAudio,
+        ScriptKind::MusicTrackHasCompleted,
+        ScriptKind::CameraMovementFinished,
+        ScriptKind::PlayerHasCredits,
+        ScriptKind::PlayerHasObjectComparison,
+        ScriptKind::UnitHasObjectStatus,
+        ScriptKind::UnitHealth,
+        ScriptKind::NamedHasFreeContainerSlots,
+        ScriptKind::PlayerSetMoney,
+        ScriptKind::PlayerGiveMoney,
+        ScriptKind::PlayerEnableBaseConstruction,
+        ScriptKind::PlayerDisableBaseConstruction,
+        ScriptKind::PlayerEnableUnitConstruction,
+        ScriptKind::PlayerDisableUnitConstruction,
+        ScriptKind::BuildTeam,
+        ScriptKind::RecruitTeam,
+        ScriptKind::TeamAvailableForRecruitment,
+        ScriptKind::TeamIncreasePriority,
+        ScriptKind::TeamDecreasePriority,
+        ScriptKind::SetBaseConstructionSpeed,
+        ScriptKind::PlayerSetRanklevellimit,
+        ScriptKind::PlayerSetRanklevel,
+        ScriptKind::PlayerGrantScience,
+        ScriptKind::PlayerAffectReceivingExperience,
+        ScriptKind::RadarForceEnable,
+        ScriptKind::RadarRevertToNormal,
+        ScriptKind::RadarDisable,
+        ScriptKind::RadarEnable,
+        ScriptKind::PlayerSelectSkillset,
+        ScriptKind::NamedSetStealthEnabled,
+        ScriptKind::TeamSetUnmannedStatus,
+        ScriptKind::TeamTransferToPlayer,
+        ScriptKind::TeamMoveTowardsNearestObjectType,
+        ScriptKind::ShowWeather,
+        ScriptKind::ObjectAllowBonuses,
+        ScriptKind::ScriptingOverrideHulkLifetime,
+        ScriptKind::NamedKill,
+        ScriptKind::NamedDamage,
+        ScriptKind::NamedDelete,
+        ScriptKind::WarehouseSetValue,
+        ScriptKind::SetTimer,
+        ScriptKind::SetMillisecondTimer,
+        ScriptKind::AddToMsecTimer,
+        ScriptKind::SetRandomTimer,
+        ScriptKind::SetRandomMsecTimer,
+        ScriptKind::StopTimer,
+        ScriptKind::RestartTimer,
+        ScriptKind::SetCounter,
+        ScriptKind::IncrementCounter,
+        ScriptKind::DecrementCounter,
+        ScriptKind::EnableScript,
+        ScriptKind::DisableScript,
+        ScriptKind::CameraFadeAdd,
+        ScriptKind::CameraFadeSubtract,
+        ScriptKind::CameraFadeMultiply,
+        ScriptKind::CameraFadeSaturate,
+        ScriptKind::CameraFollowNamed,
+        ScriptKind::CameraStopFollow,
+        ScriptKind::CameraLetterboxBegin,
+        ScriptKind::CameraLetterboxEnd,
+        ScriptKind::CameraBwModeBegin,
+        ScriptKind::CameraBwModeEnd,
+        ScriptKind::DrawSkyboxBegin,
+        ScriptKind::DrawSkyboxEnd,
+        ScriptKind::ScreenShake,
+        ScriptKind::CameraAddShakerAt,
+        ScriptKind::NamedFlash,
+        ScriptKind::TeamFlash,
+        ScriptKind::NamedFlashWhite,
+        ScriptKind::TeamFlashWhite,
+        ScriptKind::DisableInput,
+        ScriptKind::EnableInput,
+        ScriptKind::OptionsSetDrawiconUiMode,
+        ScriptKind::FreezeTime,
+        ScriptKind::UnfreezeTime,
+        ScriptKind::PlaySoundEffect,
+        ScriptKind::AudioOverrideVolumeType,
+        ScriptKind::AudioRestoreVolumeType,
+        ScriptKind::AudioRestoreVolumeAllType,
+        ScriptKind::PlaySoundEffectAt,
+        ScriptKind::SoundPlayNamed,
+        ScriptKind::SoundDisableType,
+        ScriptKind::SoundEnableType,
+        ScriptKind::SoundEnableAll,
+        ScriptKind::SoundRemoveType,
+        ScriptKind::SoundRemoveAllDisabled,
+        ScriptKind::SoundSetVolume,
+        ScriptKind::SpeechSetVolume,
+        ScriptKind::MusicSetVolume,
+        ScriptKind::SpeechPlay,
+        ScriptKind::EvaSetEnabledDisabled,
+        ScriptKind::MusicSetTrack,
+        ScriptKind::ShowMilitaryCaption,
+        ScriptKind::MapRevealAtWaypoint,
+        ScriptKind::MapRevealAll,
+        ScriptKind::MapShroudAtWaypoint,
+        ScriptKind::MapShroudAll,
+        ScriptKind::DisableScoring,
+        ScriptKind::EnableScoring,
+        ScriptKind::PlayerExcludeFromScoreScreen,
+        ScriptKind::MapRevealAllPerm,
+        ScriptKind::MapRevealAllUndoPerm,
+        ScriptKind::MapRevealPermanentlyAtWaypoint,
+        ScriptKind::MapUndoRevealPermanentlyAtWaypoint,
+        ScriptKind::MapSwitchBorder,
+        ScriptKind::EnableBorderShroud,
+        ScriptKind::DisableBorderShroud,
+        ScriptKind::RadarCreateEvent,
+        ScriptKind::ObjectCreateRadarEvent,
+        ScriptKind::TeamCreateRadarEvent,
+        ScriptKind::Victory,
+        ScriptKind::Defeat,
+        ScriptKind::SetFlag,
+        ScriptKind::CallSubroutine,
+        ScriptKind::NoOp,
+        ScriptKind::PlayerRelatesPlayer,
+        ScriptKind::PlayerSetOverrideRelationToTeam,
+        ScriptKind::PlayerRemoveOverrideRelationToTeam,
+        ScriptKind::TeamSetOverrideRelationToPlayer,
+        ScriptKind::TeamSetOverrideRelationToTeam,
+        ScriptKind::CreateNamedOnTeamAtWaypoint,
+        ScriptKind::CreateUnnamedOnTeamAtWaypoint,
+        ScriptKind::UnitSpawnNamedLocationOrientation,
+        ScriptKind::CreateObject,
+        ScriptKind::CreateReinforcementTeam,
+        ScriptKind::TeamDelete,
+        ScriptKind::TeamMergeIntoTeam,
+        ScriptKind::MoveTeamTo,
+        ScriptKind::MoveNamedUnitTo,
+        ScriptKind::TeamFollowWaypoints,
+        ScriptKind::TeamFollowWaypointsExact,
+        ScriptKind::NamedFollowWaypoints,
+        ScriptKind::NamedFollowWaypointsExact,
+        ScriptKind::TeamStop,
+        ScriptKind::NamedStop,
+        ScriptKind::NamedSetHeld,
+        ScriptKind::NamedSetAttitude,
+        ScriptKind::TeamSetAttitude,
+        ScriptKind::SetTrainHeld,
+        ScriptKind::NamedSetEvacLeftOrRight,
+        ScriptKind::UnitAffectObjectPanelFlags,
+        ScriptKind::TeamAffectObjectPanelFlags,
+        ScriptKind::TeamHunt,
+        ScriptKind::NamedHunt,
+        ScriptKind::TeamStopAndDisband,
+        ScriptKind::IdleAllUnits,
+        ScriptKind::TeamGuard,
+        ScriptKind::NamedGuard,
+        ScriptKind::TeamGuardPosition,
+        ScriptKind::TeamGuardObject,
+        ScriptKind::TeamAttackTeam,
+        ScriptKind::TeamAttackNamed,
+        ScriptKind::NamedAttackNamed,
+        ScriptKind::NamedAttackTeam,
+        ScriptKind::TeamEnterNamed,
+        ScriptKind::NamedEnterNamed,
+        ScriptKind::TeamGarrisonSpecificBuilding,
+        ScriptKind::NamedGarrisonSpecificBuilding,
+        ScriptKind::NamedExitAll,
+        ScriptKind::TeamExitAll,
+        ScriptKind::ExitSpecificBuilding,
+        ScriptKind::NamedExitBuilding,
+        ScriptKind::TeamExitAllBuildings,
+        ScriptKind::TeamGarrisonNearestBuilding,
+        ScriptKind::NamedGarrisonNearestBuilding,
+        ScriptKind::TeamPanic,
+        ScriptKind::TeamGuardArea,
+        ScriptKind::TeamAttackArea,
+        ScriptKind::NamedAttackArea,
+        ScriptKind::SetAttackPriorityThing,
+        ScriptKind::SetAttackPriorityKindOf,
+        ScriptKind::SetDefaultAttackPriority,
+        ScriptKind::TeamApplyAttackPrioritySet,
+        ScriptKind::NamedApplyAttackPrioritySet,
+        ScriptKind::ObjectlistAddobjecttype,
+        ScriptKind::ObjectlistRemoveobjecttype,
+        ScriptKind::CommandbarRemoveButtonObjecttype,
+        ScriptKind::CommandbarAddButtonObjecttypeSlot,
+        ScriptKind::PlayerScienceAvailability,
+        ScriptKind::NamedUseCommandbuttonAbility,
+        ScriptKind::NamedUseCommandbuttonAbilityOnNamed,
+        ScriptKind::NamedUseCommandbuttonAbilityAtWaypoint,
+        ScriptKind::TeamUseCommandbuttonAbility,
+        ScriptKind::TeamUseCommandbuttonAbilityOnNamed,
+        ScriptKind::TeamUseCommandbuttonAbilityAtWaypoint,
+        ScriptKind::NamedFireSpecialPowerAtWaypoint,
+        ScriptKind::NamedFireSpecialPowerAtNamed,
+        ScriptKind::NamedSetSpecialPowerCountdown,
+        ScriptKind::NamedStopSpecialPowerCountdown,
+        ScriptKind::NamedStartSpecialPowerCountdown,
+        ScriptKind::TeamExecuteSequentialScript,
+        ScriptKind::TeamExecuteSequentialScriptLooping,
+        ScriptKind::TeamStopSequentialScript,
+        ScriptKind::UnitExecuteSequentialScript,
+        ScriptKind::UnitStopSequentialScript,
+        ScriptKind::TeamGuardForFramecount,
+        ScriptKind::TeamWaitForNotContainedAll,
+        ScriptKind::TeamLoadTransports,
+        ScriptKind::TeamGuardInTunnelNetwork,
+        ScriptKind::TeamWander,
+        ScriptKind::TeamWanderInPlace,
+    ];
 
     /// The kinds that make a unit of the type they name, whose types the package makes; every other
     /// kind only names one.
-    const MAKES: [&str; 4] = [
-        "create_named_on_team_at_waypoint",
-        "create_unnamed_on_team_at_waypoint",
-        "unit_spawn_named_location_orientation",
-        Self::CREATE,
+    const MAKES: [ScriptKind; 4] = [
+        ScriptKind::CreateNamedOnTeamAtWaypoint,
+        ScriptKind::CreateUnnamedOnTeamAtWaypoint,
+        ScriptKind::UnitSpawnNamedLocationOrientation,
+        ScriptKind::CreateObject,
     ];
 
-    /// The action that makes an unnamed unit at a point, facing an angle.
-    const CREATE: &str = "create_object";
-
     /// The actions that put a type in a list and take it from it.
-    const LISTS: [&str; 2] = ["objectlist_addobjecttype", "objectlist_removeobjecttype"];
+    const LISTS: [ScriptKind; 2] = [
+        ScriptKind::ObjectlistAddobjecttype,
+        ScriptKind::ObjectlistRemoveobjecttype,
+    ];
 
     /// The actions that take a button from a type's panel and add one to it, of one parameter, the
     /// place of the button among the file's.
-    const BUTTONS: [&str; 2] = [
-        "commandbar_remove_button_objecttype",
-        "commandbar_add_button_objecttype_slot",
+    const BUTTONS: [ScriptKind; 2] = [
+        ScriptKind::CommandbarRemoveButtonObjecttype,
+        ScriptKind::CommandbarAddButtonObjecttypeSlot,
     ];
 
     /// The places of a command set, `MAX_COMMANDS_PER_SET`.
@@ -947,14 +873,14 @@ impl MapScripts {
 
     /// The conditions that ask who came into or left an area, or whether a team stands in it,
     /// which the mode then watches (09-zero-hour.md, An area's units are the engine's to find).
-    const WATCHES: [&str; 7] = [
-        "named_entered_area",
-        "named_exited_area",
-        "team_entered_area_partially",
-        "team_entered_area_entirely",
-        "team_exited_area_partially",
-        "team_inside_area_partially",
-        "team_outside_area_entirely",
+    const WATCHES: [ScriptKind; 7] = [
+        ScriptKind::NamedEnteredArea,
+        ScriptKind::NamedExitedArea,
+        ScriptKind::TeamEnteredAreaPartially,
+        ScriptKind::TeamEnteredAreaEntirely,
+        ScriptKind::TeamExitedAreaPartially,
+        ScriptKind::TeamInsideAreaPartially,
+        ScriptKind::TeamOutsideAreaEntirely,
     ];
 
     /// The areas a skirmish's scripts name by the player whose they are, each with the area of the
@@ -965,40 +891,9 @@ impl MapScripts {
         ("[Skirmish]MyOuterPerimeter", "OuterPerimeter1"),
     ];
 
-    /// The action that has a team guard its player's tunnels, whose one added parameter is how many
-    /// frames each of its units chases a foe.
-    const TUNNELS: &str = "team_guard_in_tunnel_network";
-
     /// The names of the team and of the unit a script runs for (`THIS_TEAM`, `THIS_OBJECT`).
     const THIS_TEAM: &str = "<This Team>";
     const THIS_UNIT: &str = "<This Object>";
-
-    /// The action that sets a supply dock's value.
-    const WAREHOUSE: &str = "warehouse_set_value";
-
-    /// The action that sets a timer of seconds.
-    const MSEC_TIMER: &str = "set_millisecond_timer";
-
-    /// The action that adds seconds to a timer.
-    const ADD_MSEC_TIMER: &str = "add_to_msec_timer";
-
-    /// The action that sets a timer of a random whole number of seconds.
-    const RANDOM_MSEC_TIMER: &str = "set_random_msec_timer";
-
-    /// The action that sets a sound's volume.
-    const VOLUME: &str = "audio_override_volume_type";
-
-    /// The actions that set the volume of the sounds, the speech and the music.
-    const CLASS_VOLUMES: [&str; 3] = ["sound_set_volume", "speech_set_volume", "music_set_volume"];
-
-    /// The action that plays a sound, named by its text, at a unit.
-    const SOUND_OF_UNIT: &str = "sound_play_named";
-
-    /// The action that sets the music.
-    const MUSIC: &str = "music_set_track";
-
-    /// The action that shows a caption.
-    const CAPTION: &str = "show_military_caption";
 
     /// The most sets of target priorities the scripts name, as the script engine's
     /// `MAX_ATTACK_PRIORITIES` holds after its default, the first (`ScriptEngine::findAttackInfo`);
@@ -1006,51 +901,30 @@ impl MapScripts {
     /// (04-capabilities/control.md, A unit may rank its targets by a set of priorities).
     const PRIORITY_SETS: usize = 255;
 
-    /// The action the mode runs for each of the camera's moves but a turn toward a unit, of one
-    /// parameter, the change it makes (campaign.md, A scene's camera is converted to meters and
-    /// degrees).
-    pub(crate) const CAMERA: &str = "camera";
-
-    /// The action that sets how long the wrecks thrown from then on stay.
-    const WRECK_TIME: &str = "scripting_override_hulk_lifetime";
-
     /// The status of an object a script asks for that a tag says, its set's of a car bomb
     /// (`Object::setCarBomb`).
     const CAR_BOMB: &str = "IS_CARBOMB";
 
-    /// The prefix of the actions that set the fade.
-    const FADE: &str = "camera_fade_";
-
-    /// The actions that turn the world gray and back, over frames.
-    const GRAYS: [&str; 2] = ["camera_bw_mode_begin", "camera_bw_mode_end"];
-
-    /// The action that shows the map's sky.
-    const SKY: &str = "draw_skybox_begin";
-
-    /// The conditions that read a flag, a counter and a timer.
-    const FLAG: &str = "flag";
-    const COUNTER: &str = "counter";
-    const TIMER_EXPIRED: &str = "timer_expired";
-
-    /// The action that turns the view to and fro by a place.
-    const TREMOR: &str = "camera_add_shaker_at";
-
-    /// The action that reveals a place until the action that names it undoes it, and that one.
-    const REVEAL: &str = "map_reveal_permanently_at_waypoint";
-    const UNDO_REVEAL: &str = "map_undo_reveal_permanently_at_waypoint";
-
-    /// The prefix of the actions that reveal and shroud the map for a side, each of the person's
-    /// where no player is of the side's name (`doRevealMapEntire`).
-    const SHROUDS: &str = "map_";
+    /// The actions that reveal and shroud the map for a side, each of the person's where no player
+    /// is of the side's name (`doRevealMapEntire`).
+    const SHROUDS: [ScriptKind; 7] = [
+        ScriptKind::MapRevealAtWaypoint,
+        ScriptKind::MapRevealAll,
+        ScriptKind::MapShroudAtWaypoint,
+        ScriptKind::MapShroudAll,
+        ScriptKind::MapRevealAllPerm,
+        ScriptKind::MapRevealAllUndoPerm,
+        ScriptKind::MapRevealPermanentlyAtWaypoint,
+    ];
 
     /// The actions that set how the original's engine draws, which change nothing a match here
     /// draws, so no script keeps them (campaign.md, An engine's tuning is dropped).
-    const TUNES: [&str; 5] = [
-        "set_fps_limit",
-        "options_set_particle_cap_mode",
-        "options_set_occlusion_mode",
-        "resize_view_guardband",
-        "oversize_terrain",
+    const TUNES: [ScriptKind; 5] = [
+        ScriptKind::SetFpsLimit,
+        ScriptKind::OptionsSetParticleCapMode,
+        ScriptKind::OptionsSetOcclusionMode,
+        ScriptKind::ResizeViewGuardband,
+        ScriptKind::OversizeTerrain,
     ];
 
     /// The mode's timer that runs the map's scripts each tick.
@@ -1291,9 +1165,9 @@ impl MapScripts {
     pub(crate) fn object_types(sides: &[MapSide], make: bool) -> BTreeSet<&str> {
         let calls = sides.iter().flat_map(|side| side.scripts.calls());
         let runs = |call: &&MapScriptCall| {
-            let kind = call.kind.to_ascii_lowercase();
-            Self::RUN.iter().any(|run| run.name == kind)
-                && Self::MAKES.contains(&kind.as_str()) == make
+            call.kind.known().is_some_and(|kind| {
+                Self::RUN.contains(&kind) && Self::MAKES.contains(&kind) == make
+            })
         };
         let params = calls.filter(runs).flat_map(|call| &call.params);
         params
@@ -1536,28 +1410,33 @@ impl MapScripts {
     ) -> Result<Vec<CallEntry>, MapError> {
         let mut entries = Vec::with_capacity(calls.len());
         for (call, scene) in calls.iter().zip(resolve.stage.calls(calls)) {
-            if Self::TUNES.contains(&call.kind.to_ascii_lowercase().as_str()) {
+            if call
+                .kind
+                .known()
+                .is_some_and(|kind| Self::TUNES.contains(&kind))
+            {
                 continue;
             }
             let mut entry = self.call(call, script, resolve)?;
             match scene {
                 SceneCall::Other => {}
                 SceneCall::Move(change) => {
-                    if entry.kind == SceneStage::WATCH {
+                    // A turn toward a unit keeps its unit.
+                    if entry.kind.script() == Some(ScriptKind::CameraLookTowardObject) {
                         entry.params.truncate(1);
                     } else {
-                        Self::CAMERA.clone_into(&mut entry.kind);
+                        entry.kind = CallEntryKind::Camera;
                         entry.params.clear();
                     }
                     entry.params.push(MapParam::Camera(change));
                 }
                 SceneCall::Lost(name) => {
-                    Self::CAMERA.clone_into(&mut entry.kind);
+                    entry.kind = CallEntryKind::Camera;
                     entry.params = vec![MapParam::Lost(LostName { lost: name })];
                 }
                 SceneCall::Folded => continue,
                 SceneCall::Alone => {
-                    self.not_run.insert(entry.kind.clone());
+                    self.not_run.insert(entry.kind.name().to_owned());
                     entry.params.clear();
                 }
             }
@@ -1690,21 +1569,25 @@ impl MapScripts {
         script: &str,
         resolve: &mut Resolve<'a>,
     ) -> Result<CallEntry, MapError> {
-        let kind = call.kind.to_ascii_lowercase();
-        let revealed = match call.params.as_slice() {
-            [ScriptParam::Value { text, .. }] if kind == Self::UNDO_REVEAL => {
-                resolve.reveals.get(text.as_str()).copied()
-            }
+        let kind = CallEntryKind::Call(call.kind.clone());
+        let revealed = match (call.kind.known(), call.params.as_slice()) {
+            (
+                Some(ScriptKind::MapUndoRevealPermanentlyAtWaypoint),
+                [ScriptParam::Value { text, .. }],
+            ) => resolve.reveals.get(text.as_str()).copied(),
             _ => None,
         };
         if let Some(revealed) = revealed {
             let entry = self.call(revealed, script, resolve)?;
             return Ok(CallEntry { kind, ..entry });
         }
-        let sided = |run: &RunKind| run.params.contains(&ParamType::Side);
-        let runs = |run: &&RunKind| run.name == kind && !(resolve.players.is_empty() && sided(run));
-        let Some(run) = Self::RUN.iter().chain(&SceneStage::MOVES).find(runs) else {
-            self.not_run.insert(kind.clone());
+        let sided = |run: ScriptKind| run.params().contains(&ParamType::Side);
+        let runs = |run: &ScriptKind| {
+            (Self::RUN.contains(run) || SceneStage::MOVES.contains(run))
+                && !(resolve.players.is_empty() && sided(*run))
+        };
+        let Some(run) = call.kind.known().filter(runs) else {
+            self.not_run.insert(kind.name().to_owned());
             return Ok(CallEntry {
                 kind,
                 params: Vec::new(),
@@ -1715,7 +1598,8 @@ impl MapScripts {
             ScriptParam::Point(_) => want == ParamType::Point,
             ScriptParam::Value { kind, .. } => *kind == want,
         };
-        if call.params.len() != run.params.len() || !call.params.iter().zip(run.params).all(typed) {
+        let types = run.params();
+        if call.params.len() != types.len() || !call.params.iter().zip(types).all(typed) {
             return Err(refused());
         }
         let place = |at: usize| i64::try_from(at).expect("a place fits i64");
@@ -1779,7 +1663,9 @@ impl MapScripts {
                 ParamType::Sound | ParamType::Dialog | ParamType::Music | ParamType::TextString => {
                     let names = match kind {
                         ParamType::Music => &mut resolve.music,
-                        ParamType::TextString if run.name == Self::CAPTION => &mut resolve.captions,
+                        ParamType::TextString if run == ScriptKind::ShowMilitaryCaption => {
+                            &mut resolve.captions
+                        }
                         _ => &mut resolve.sounds,
                     };
                     let next = names.len();
@@ -1885,7 +1771,7 @@ impl MapScripts {
                 }),
                 ParamType::TriggerArea => match resolve.area(text) {
                     Some(at) => {
-                        if Self::WATCHES.contains(&run.name) {
+                        if Self::WATCHES.contains(&run) {
                             self.watched.insert(at);
                         }
                         MapParam::Area(AreaPlace { area: place(at) })
@@ -1902,11 +1788,11 @@ impl MapScripts {
                     MapParam::Tag(TagName { tag: tag.clone() })
                 }
                 ParamType::ObjectStatus => {
-                    self.not_run.insert(format!("{} {text}", run.name));
+                    self.not_run.insert(format!("{} {text}", run.name()));
                     lost(text)
                 }
                 ParamType::ObjectTypeList => lost(text),
-                ParamType::ObjectType if !Self::MAKES.contains(&run.name) => {
+                ParamType::ObjectType if !Self::MAKES.contains(&run) => {
                     if let Some(&at) = resolve.lists.get(text.as_str()) {
                         MapParam::List(TypeListPlace { list: place(at) })
                     } else if let Some(unit_type) = resolve.named_types.get(text) {
@@ -1930,13 +1816,13 @@ impl MapScripts {
                 _ => return Err(refused()),
             });
         }
-        if Self::LISTS.contains(&run.name) {
+        if Self::LISTS.contains(&run) {
             let member = ScriptParam::listing(&call.params)
                 .and_then(|listing| resolve.members.get(&listing))
                 .map(|&at| MapParam::Member(MemberPlace { member: place(at) }));
             params = vec![member.unwrap_or_else(|| params.swap_remove(0))];
         }
-        if Self::BUTTONS.contains(&run.name) {
+        if Self::BUTTONS.contains(&run) {
             let button = Self::script_button(&call.params).map(|button| {
                 let next = resolve.buttons.len();
                 let button = place(*resolve.buttons.entry(button).or_insert(next));
@@ -1944,17 +1830,18 @@ impl MapScripts {
             });
             params = vec![button.unwrap_or_else(|| params.swap_remove(0))];
         }
-        if run.name == Self::REVEAL {
+        if run == ScriptKind::MapRevealPermanentlyAtWaypoint {
             params.truncate(3);
         }
-        if run.name == Self::TUNNELS {
-            // Its inner attack's and its outer attack's (`AITNGuardInnerState::onEnter`,
+        if run == ScriptKind::TeamGuardInTunnelNetwork {
+            // Its one added parameter is how many frames each of its units chases a foe: its inner
+            // attack's and its outer attack's (`AITNGuardInnerState::onEnter`,
             // `AITNGuardOuterState::onEnter`).
             let frames = i64::from(resolve.guard_chase_ms) * Self::FRAMES_PER_SECOND / 1000;
             params.push(MapParam::Int(2 * frames));
         }
         resolve
-            .adjust(&kind, &call.params, &mut params)
+            .adjust(run, &call.params, &mut params)
             .ok_or_else(refused)?;
         Ok(CallEntry { kind, params })
     }
@@ -2014,7 +1901,7 @@ impl<'a> Resolve<'a> {
     /// frames, -1 for less than none, its own time; a tremor's degrees, seconds and radius,
     /// each 0 or more, the seconds into milliseconds; the radius of a reveal or a shroud, 0 or more;
     /// and a caption's milliseconds, 0 or more.
-    fn adjust(&self, kind: &str, raw: &[ScriptParam], params: &mut [MapParam]) -> Option<()> {
+    fn adjust(&self, kind: ScriptKind, raw: &[ScriptParam], params: &mut [MapParam]) -> Option<()> {
         let real = |at: usize| match raw.get(at)? {
             ScriptParam::Value {
                 kind: ParamType::Real,
@@ -2024,7 +1911,7 @@ impl<'a> Resolve<'a> {
             _ => None,
         };
         match kind {
-            MapScripts::WAREHOUSE => {
+            ScriptKind::WarehouseSetValue => {
                 if let Some(MapParam::Int(value)) = params.get_mut(1) {
                     let box_value = NonZeroU64::from(self.box_value);
                     let boxes = u64::try_from(*value).unwrap_or(0).div_ceil(box_value.get());
@@ -2032,12 +1919,12 @@ impl<'a> Resolve<'a> {
                     *value = i64::try_from(money).expect("whole boxes of an `i32` value fit i64");
                 }
             }
-            MapScripts::MSEC_TIMER | MapScripts::ADD_MSEC_TIMER => {
-                let at = usize::from(kind == MapScripts::MSEC_TIMER);
+            ScriptKind::SetMillisecondTimer | ScriptKind::AddToMsecTimer => {
+                let at = usize::from(kind == ScriptKind::SetMillisecondTimer);
                 let frames = (real(at)? * 1000.0 * MapScripts::FRAMES_PER_MS).ceil();
                 *params.get_mut(at)? = MapParam::Int(MapScripts::whole(frames)?);
             }
-            MapScripts::RANDOM_MSEC_TIMER => {
+            ScriptKind::SetRandomMsecTimer => {
                 for at in [1, 2] {
                     let seconds = MapScripts::whole(real(at)?.trunc())?;
                     if !(0..=MapScripts::RANDOM_SECONDS_MAX).contains(&seconds) {
@@ -2046,7 +1933,7 @@ impl<'a> Resolve<'a> {
                     *params.get_mut(at)? = MapParam::Int(seconds);
                 }
             }
-            MapScripts::MUSIC => {
+            ScriptKind::MusicSetTrack => {
                 for param in params.get_mut(1..3)? {
                     let MapParam::Bool(fades) = *param else {
                         return None;
@@ -2055,7 +1942,7 @@ impl<'a> Resolve<'a> {
                     *param = MapParam::Int(ms.into());
                 }
             }
-            MapScripts::WRECK_TIME => {
+            ScriptKind::ScriptingOverrideHulkLifetime => {
                 let seconds = real(0)?;
                 let ms = if seconds < 0.0 {
                     -1
@@ -2065,12 +1952,12 @@ impl<'a> Resolve<'a> {
                 };
                 *params.first_mut()? = MapParam::Int(ms);
             }
-            MapScripts::CAPTION => {
+            ScriptKind::ShowMilitaryCaption => {
                 if !matches!(params.get(1)?, MapParam::Int(0..)) {
                     return None;
                 }
             }
-            MapScripts::TREMOR => {
+            ScriptKind::CameraAddShakerAt => {
                 for at in 1..=3 {
                     if real(at)? < 0.0 {
                         return None;
@@ -2079,26 +1966,33 @@ impl<'a> Resolve<'a> {
                 let ms = MapScripts::whole((real(2)? * 1000.0).round())?;
                 *params.get_mut(2)? = MapParam::Int(ms);
             }
-            MapScripts::REVEAL | "map_reveal_at_waypoint" | "map_shroud_at_waypoint" => {
+            ScriptKind::MapRevealPermanentlyAtWaypoint
+            | ScriptKind::MapRevealAtWaypoint
+            | ScriptKind::MapShroudAtWaypoint => {
                 if real(1)? < 0.0 {
                     return None;
                 }
             }
-            gray if MapScripts::GRAYS.contains(&gray) => {
+            ScriptKind::CameraBwModeBegin | ScriptKind::CameraBwModeEnd => {
                 MapScripts::frames_to_ms(params.get_mut(..1)?)?;
             }
-            class if MapScripts::CLASS_VOLUMES.contains(&class) => {
+            ScriptKind::SoundSetVolume
+            | ScriptKind::SpeechSetVolume
+            | ScriptKind::MusicSetVolume => {
                 let share = (real(0)? / 100.0).clamp(0.0, 1.0);
                 *params.first_mut()? = MapParam::Decimal(game_float::to_num(share).ok()?);
             }
-            MapScripts::VOLUME => {
+            ScriptKind::AudioOverrideVolumeType => {
                 let share = real(1)? / 100.0;
                 if share < 0.0 {
                     return None;
                 }
                 *params.get_mut(1)? = MapParam::Decimal(game_float::to_num(share).ok()?);
             }
-            fade if fade.starts_with(MapScripts::FADE) => {
+            ScriptKind::CameraFadeAdd
+            | ScriptKind::CameraFadeSubtract
+            | ScriptKind::CameraFadeMultiply
+            | ScriptKind::CameraFadeSaturate => {
                 for at in [0, 1] {
                     if !(0.0..=1.0).contains(&real(at)?) {
                         return None;
@@ -2116,24 +2010,22 @@ impl<'a> Resolve<'a> {
     fn player(&self, name: &str) -> Option<usize> {
         match name {
             "<Local Player>" => self.person,
-            "<This Player>" => self.this,
+            MapScriptCall::THIS_PLAYER => self.this,
             name => self.players.get(name).copied(),
         }
     }
 
     /// The place of the player the parameter `name` of a call of `run` names: the person where it
     /// names none to reveal or shroud the map for.
-    fn side(&self, run: &RunKind, name: &str) -> Option<usize> {
-        let person = self
-            .person
-            .filter(|_| run.name.starts_with(MapScripts::SHROUDS));
+    fn side(&self, run: ScriptKind, name: &str) -> Option<usize> {
+        let person = self.person.filter(|_| MapScripts::SHROUDS.contains(&run));
         self.player(name).or(person)
     }
 
     /// Keeps the first call of `lists` that makes the reveal of each name.
     fn name_reveals(&mut self, lists: &[RunList<'a>]) {
         for call in lists.iter().flat_map(|run| run.list.calls()) {
-            if !call.kind.eq_ignore_ascii_case(MapScripts::REVEAL) {
+            if call.kind.known() != Some(ScriptKind::MapRevealPermanentlyAtWaypoint) {
                 continue;
             }
             if let Some(ScriptParam::Value { text, .. }) = call.params.get(3) {
@@ -2166,8 +2058,10 @@ impl<'a> Resolve<'a> {
         let calls = lists.iter().flat_map(|run| run.list.calls());
         let mut types: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
         for call in calls {
-            let kind = call.kind.to_ascii_lowercase();
-            if MapScripts::LISTS.contains(&kind.as_str())
+            if call
+                .kind
+                .known()
+                .is_some_and(|kind| MapScripts::LISTS.contains(&kind))
                 && let Some((list, of_type)) = ScriptParam::listing(&call.params)
             {
                 types.entry(list).or_default().insert(of_type);

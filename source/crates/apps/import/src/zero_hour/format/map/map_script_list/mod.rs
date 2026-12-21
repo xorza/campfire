@@ -10,6 +10,7 @@ use crate::zero_hour::format::map::error::{Chunk, MapReadError};
 use crate::zero_hour::format::map::map_script_list::map_script::{MapScript, MapScriptCall};
 
 pub(crate) mod map_script;
+pub(crate) mod script_kind;
 pub(crate) mod script_param;
 
 /// A side's scripts: those outside a group, then its groups, each in the file's order, as

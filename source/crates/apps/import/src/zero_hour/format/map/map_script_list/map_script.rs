@@ -4,6 +4,7 @@ use crate::zero_hour::format::latin_1;
 use crate::zero_hour::format::map::chunk_file::ChunkFile;
 use crate::zero_hour::format::map::chunk_reader::{ChunkReader, RawChunk};
 use crate::zero_hour::format::map::error::{Chunk, MapReadError};
+use crate::zero_hour::format::map::map_script_list::script_kind::{CallHeal, CallKind};
 use crate::zero_hour::format::map::map_script_list::script_param::{ParamType, ScriptParam};
 
 /// A script, as `Script::ParseScript` reads one: its name, its flags, the seconds between two of
@@ -40,42 +41,66 @@ impl From<UnnamedCall> for MapReadError {
     }
 }
 
-/// A condition or an action of a script: its kind, the game's internal name, as
+/// A condition or an action of a script: its kind, by the game's internal name, as
 /// `SKIRMISH_BUILD_BUILDING`, and its parameters in order.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct MapScriptCall {
-    pub(crate) kind: String,
+    pub(crate) kind: CallKind,
     pub(crate) params: Vec<ScriptParam>,
 }
 
 impl MapScriptCall {
-    /// The call with the parameters that its kind gained since its map was saved, each 0, as
-    /// `ScriptAction::ReadActionDataChunk` heals an action of the camera's of an old file: the
-    /// eases of its time, and whether a turn goes the other way round.
-    fn completed(mut self) -> Self {
-        use ParamType::{Boolean, Percent, Real};
-        let gained: &[ParamType] = match (self.kind.as_str(), self.params.len()) {
-            ("CAMERA_MOD_SET_FINAL_ZOOM" | "CAMERA_MOD_SET_FINAL_PITCH", 1) => &[Percent, Percent],
-            (
-                "MOVE_CAMERA_TO" | "MOVE_CAMERA_ALONG_WAYPOINT_PATH" | "CAMERA_LOOK_TOWARD_OBJECT",
-                3,
-            )
-            | ("RESET_CAMERA" | "ZOOM_CAMERA" | "PITCH_CAMERA" | "ROTATE_CAMERA", 2) => {
-                &[Real, Real]
-            }
-            ("CAMERA_LOOK_TOWARD_WAYPOINT", 2) => &[Real, Real, Boolean],
-            ("CAMERA_LOOK_TOWARD_WAYPOINT", 4) => &[Boolean],
-            _ => &[],
+    /// The call as its kind takes it now, healed of the count and the types of parameters its
+    /// file was saved with as `ScriptAction::ParseAction` and `Condition::ParseCondition` heal
+    /// one (`ScriptKind::heals`); a call of a count no heal names stays.
+    fn healed(mut self) -> Self {
+        let CallKind::Known(kind) = self.kind else {
+            return self;
         };
-        self.params
-            .extend(gained.iter().map(|&kind| ScriptParam::Value {
-                kind,
-                int: 0,
-                real: 0.0,
-                text: String::new(),
-            }));
+        let value = |kind, int, text: &str| ScriptParam::Value {
+            kind,
+            int,
+            real: 0.0,
+            text: text.to_owned(),
+        };
+        for heal in kind.heals() {
+            let count = self.params.len();
+            match *heal {
+                CallHeal::Append { from, int } if count == from => {
+                    let gained = &kind.params()[from..];
+                    debug_assert!(!gained.contains(&ParamType::Point), "a heal gains no point");
+                    self.params
+                        .extend(gained.iter().map(|&gained| value(gained, int, "")));
+                }
+                CallHeal::ThisPlayerFirst if count == 1 => {
+                    let side = value(kind.params()[0], 0, Self::THIS_PLAYER);
+                    self.params.insert(0, side);
+                }
+                CallHeal::Retype { at } => {
+                    if let Some(ScriptParam::Value {
+                        kind: retyped @ ParamType::Int,
+                        ..
+                    }) = self.params.get_mut(at)
+                    {
+                        *retyped = kind.params()[at];
+                    }
+                }
+                CallHeal::Rename { set } if count == 1 => {
+                    let flank =
+                        matches!(self.params[0], ScriptParam::Value { int, .. } if int != 0);
+                    self.params.clear();
+                    if flank {
+                        self.kind = CallKind::Known(set);
+                    }
+                }
+                CallHeal::Append { .. } | CallHeal::ThisPlayerFirst | CallHeal::Rename { .. } => {}
+            }
+        }
         self
     }
+
+    /// The side a script's own player is named by (`THIS_PLAYER`).
+    pub(crate) const THIS_PLAYER: &str = "<This Player>";
 }
 
 impl MapScript {
@@ -175,10 +200,10 @@ impl MapScript {
             .collect::<Result<_, _>>()?;
         body.ended(kind)?;
         let call = MapScriptCall {
-            kind: latin_1::text(name),
+            kind: CallKind::named(&latin_1::text(name)),
             params,
         };
-        Ok(Some(call.completed()))
+        Ok(Some(call.healed()))
     }
 }
 
@@ -187,35 +212,129 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_old_files_camera_action_gains_its_eases_and_any_other_call_stays() {
-        use ParamType::{Boolean, Int, Percent, Real};
-        // Each kind at each count it was saved with, and what it gains: nothing at its whole count,
-        // or at one the game does not heal.
-        let cases: [(&str, usize, &[ParamType]); 9] = [
-            ("MOVE_CAMERA_TO", 3, &[Real, Real]),
-            ("MOVE_CAMERA_TO", 5, &[]),
-            ("MOVE_CAMERA_TO", 2, &[]),
-            ("PITCH_CAMERA", 2, &[Real, Real]),
-            ("CAMERA_MOD_SET_FINAL_ZOOM", 1, &[Percent, Percent]),
-            ("CAMERA_LOOK_TOWARD_WAYPOINT", 2, &[Real, Real, Boolean]),
-            ("CAMERA_LOOK_TOWARD_WAYPOINT", 4, &[Boolean]),
-            ("CAMERA_LOOK_TOWARD_OBJECT", 3, &[Real, Real]),
-            ("SET_TIMER", 2, &[]),
-        ];
-        let value = |kind, int| ScriptParam::Value {
+    fn an_old_files_call_heals_as_the_game_heals_it_and_any_other_call_stays() {
+        use ParamType::{AiMood, Boolean, Int, Percent, Real, Side};
+        let value = |kind, int, text: &str| ScriptParam::Value {
             kind,
             int,
             real: 0.0,
-            text: String::new(),
+            text: text.to_owned(),
         };
-        for (kind, count, gained) in cases {
-            let held = vec![value(Int, 7); count];
+        let held = |count| vec![value(Int, 7, ""); count];
+        let gained =
+            |types: &[ParamType], int| types.iter().map(|&of| value(of, int, "")).collect();
+        let healed = |count, gains: Vec<ScriptParam>| [held(count), gains].concat();
+        // Each kind at a count it was saved with, and the call it heals to: the camera's eases
+        // and turn, a team's path's and a speech's flag of 1, a side of no name, a mood's type,
+        // a skirmish power's own player first, and a front's defense the flank's of a set flag;
+        // nothing at a kind's whole count, at one the game does not heal, or of a kind the import
+        // does not name.
+        let cases: [(&str, Vec<ScriptParam>, &str, Vec<ScriptParam>); 19] = [
+            (
+                "MOVE_CAMERA_TO",
+                held(3),
+                "move_camera_to",
+                healed(3, gained(&[Real, Real], 0)),
+            ),
+            ("MOVE_CAMERA_TO", held(5), "move_camera_to", held(5)),
+            ("MOVE_CAMERA_TO", held(2), "move_camera_to", held(2)),
+            (
+                "PITCH_CAMERA",
+                held(2),
+                "pitch_camera",
+                healed(2, gained(&[Real, Real], 0)),
+            ),
+            (
+                "CAMERA_MOD_SET_FINAL_ZOOM",
+                held(1),
+                "camera_mod_set_final_zoom",
+                healed(1, gained(&[Percent, Percent], 0)),
+            ),
+            (
+                "CAMERA_LOOK_TOWARD_WAYPOINT",
+                held(2),
+                "camera_look_toward_waypoint",
+                healed(2, gained(&[Real, Real, Boolean], 0)),
+            ),
+            (
+                "CAMERA_LOOK_TOWARD_WAYPOINT",
+                held(4),
+                "camera_look_toward_waypoint",
+                healed(4, gained(&[Boolean], 0)),
+            ),
+            (
+                "CAMERA_LOOK_TOWARD_OBJECT",
+                held(3),
+                "camera_look_toward_object",
+                healed(3, gained(&[Real, Real], 0)),
+            ),
+            (
+                "TEAM_FOLLOW_WAYPOINTS",
+                held(2),
+                "team_follow_waypoints",
+                healed(2, gained(&[Boolean], 1)),
+            ),
+            (
+                "SPEECH_PLAY",
+                held(1),
+                "speech_play",
+                healed(1, gained(&[Boolean], 1)),
+            ),
+            (
+                "MAP_SHROUD_AT_WAYPOINT",
+                held(2),
+                "map_shroud_at_waypoint",
+                healed(2, gained(&[Side], 0)),
+            ),
+            (
+                "MAP_REVEAL_ALL_PERM",
+                held(0),
+                "map_reveal_all_perm",
+                gained(&[Side], 0),
+            ),
+            (
+                "TEAM_SET_ATTITUDE",
+                held(2),
+                "team_set_attitude",
+                vec![value(Int, 7, ""), value(AiMood, 7, "")],
+            ),
+            (
+                "SKIRMISH_SPECIAL_POWER_READY",
+                held(1),
+                "skirmish_special_power_ready",
+                [vec![value(Side, 0, "<This Player>")], held(1)].concat(),
+            ),
+            (
+                "SKIRMISH_FIRE_SPECIAL_POWER_AT_MOST_COST",
+                held(2),
+                "skirmish_fire_special_power_at_most_cost",
+                held(2),
+            ),
+            (
+                "SKIRMISH_BUILD_BASE_DEFENSE_FRONT",
+                held(1),
+                "skirmish_build_base_defense_flank",
+                Vec::new(),
+            ),
+            (
+                "SKIRMISH_BUILD_BASE_DEFENSE_FRONT",
+                vec![value(Int, 0, "")],
+                "skirmish_build_base_defense_front",
+                Vec::new(),
+            ),
+            ("TEAM_HAS_UNITS", held(2), "team_has_units", held(2)),
+            ("NO_SUCH_KIND", held(1), "no_such_kind", held(1)),
+        ];
+        for (kind, params, named, whole) in cases {
             let call = MapScriptCall {
-                kind: kind.to_owned(),
-                params: held.clone(),
+                kind: CallKind::named(kind),
+                params,
             };
-            let whole = [held, gained.iter().map(|&of| value(of, 0)).collect()].concat();
-            assert_eq!(call.completed().params, whole, "{kind} of {count}");
+            let count = call.params.len();
+            let healed = call.healed();
+            assert_eq!(healed.kind.name(), named, "{kind} of {count}");
+            assert_eq!(healed.params, whole, "{kind} of {count}");
         }
+        assert_eq!(CallKind::named("NO_SUCH_KIND").known(), None);
     }
 }

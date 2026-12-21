@@ -10,8 +10,8 @@ use serde::Serialize;
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::game_data_ini::GameDataIni;
 use crate::zero_hour::format::map::map_script_list::map_script::MapScriptCall;
+use crate::zero_hour::format::map::map_script_list::script_kind::ScriptKind;
 use crate::zero_hour::format::map::map_script_list::script_param::{ParamType, ScriptParam};
-use crate::zero_hour::map::map_scripts::RunKind;
 
 /// What the scripts of a map move its camera over: its ground, its waypoints, the first of each
 /// name, and the heights of the game's camera.
@@ -89,42 +89,24 @@ struct LastMove {
 struct CameraParams<'a>(&'a [ScriptParam]);
 
 impl SceneStage {
-    /// The kinds of the camera's moves, and the types of their parameters.
-    pub(crate) const MOVES: [RunKind; 15] = {
-        use ParamType::{Boolean, Percent, Real, Unit, Waypoint};
-        const fn kind(name: &'static str, params: &'static [ParamType]) -> RunKind {
-            RunKind { name, params }
-        }
-        const TIMES: &[ParamType] = &[Waypoint, Real, Real, Real, Real];
-        const OF_SHARE: &[ParamType] = &[Real, Real, Real, Real];
-        const AT_END: &[ParamType] = &[Real, Percent, Percent];
-        [
-            kind("setup_camera", &[Waypoint, Real, Real, Waypoint]),
-            kind("move_camera_to", TIMES),
-            kind("move_camera_along_waypoint_path", TIMES),
-            kind("reset_camera", &[Waypoint, Real, Real, Real]),
-            kind("rotate_camera", OF_SHARE),
-            kind(
-                "camera_look_toward_waypoint",
-                &[Waypoint, Real, Real, Real, Boolean],
-            ),
-            kind(Self::WATCH, &[Unit, Real, Real, Real, Real]),
-            kind("zoom_camera", OF_SHARE),
-            kind("pitch_camera", OF_SHARE),
-            kind("camera_motion_blur_jump", &[Waypoint, Boolean]),
-            kind("camera_mod_look_toward", &[Waypoint]),
-            kind("camera_mod_final_look_toward", &[Waypoint]),
-            kind(Self::FREEZE, &[]),
-            kind("camera_mod_set_final_zoom", AT_END),
-            kind("camera_mod_set_final_pitch", AT_END),
-        ]
-    };
-
-    /// The action that turns the camera toward a unit, whose first parameter its move keeps.
-    pub(crate) const WATCH: &str = "camera_look_toward_object";
-
-    /// The action that keeps the camera's facing over the move before it, as a move here keeps it.
-    const FREEZE: &str = "camera_mod_freeze_angle";
+    /// The kinds of the camera's moves.
+    pub(crate) const MOVES: [ScriptKind; 15] = [
+        ScriptKind::SetupCamera,
+        ScriptKind::MoveCameraTo,
+        ScriptKind::MoveCameraAlongWaypointPath,
+        ScriptKind::ResetCamera,
+        ScriptKind::RotateCamera,
+        ScriptKind::CameraLookTowardWaypoint,
+        ScriptKind::CameraLookTowardObject,
+        ScriptKind::ZoomCamera,
+        ScriptKind::PitchCamera,
+        ScriptKind::CameraMotionBlurJump,
+        ScriptKind::CameraModLookToward,
+        ScriptKind::CameraModFinalLookToward,
+        ScriptKind::CameraModFreezeAngle,
+        ScriptKind::CameraModSetFinalZoom,
+        ScriptKind::CameraModSetFinalPitch,
+    ];
 
     /// The waypoint a match starts its camera over.
     const START: &str = "InitialCameraPosition";
@@ -169,10 +151,9 @@ impl SceneStage {
         let mut scene = vec![SceneCall::Other; calls.len()];
         let mut last: Option<LastMove> = None;
         for (place, call) in calls.iter().enumerate() {
-            let kind = call.kind.to_ascii_lowercase();
-            if !Self::MOVES.iter().any(|of| of.name == kind) {
+            let Some(kind) = call.kind.known().filter(|kind| Self::MOVES.contains(kind)) else {
                 continue;
-            }
+            };
             let params = CameraParams(&call.params);
             let named = [0, 3].map(|at| params.text(at));
             let lost = (named.into_iter().flatten()).find(|name| self.waypoint(name).is_none());
@@ -180,7 +161,7 @@ impl SceneStage {
                 scene[place] = SceneCall::Lost(name.to_owned());
                 continue;
             }
-            if let Some(toward) = Self::looks(&kind).then(|| self.point(params, 0)).flatten() {
+            if let Some(toward) = Self::looks(kind).then(|| self.point(params, 0)).flatten() {
                 scene[place] = match last {
                     Some(LastMove {
                         place, to: Some(_), ..
@@ -194,7 +175,8 @@ impl SceneStage {
                 };
                 continue;
             }
-            if kind == Self::FREEZE {
+            // A freeze keeps the facing over the move before it, as a move here keeps it.
+            if kind == ScriptKind::CameraModFreezeAngle {
                 let moves = last.is_some_and(|last| last.to.is_some());
                 scene[place] = if moves {
                     SceneCall::Folded
@@ -204,11 +186,11 @@ impl SceneStage {
                 continue;
             }
             scene[place] = self
-                .moved(&kind, params, last)
+                .moved(kind, params, last)
                 .map_or(SceneCall::Alone, |entry| SceneCall::Move(Box::new(entry)));
             if let SceneCall::Move(entry) = &scene[place] {
                 let moves = entry.at.is_some() || entry.toward.is_some() || entry.turn.is_some();
-                if moves || kind == Self::WATCH {
+                if moves || kind == ScriptKind::CameraLookTowardObject {
                     last = Some(LastMove {
                         place,
                         to: entry.at,
@@ -221,10 +203,10 @@ impl SceneStage {
     }
 
     /// Whether `kind` changes where the move before it looks in the end.
-    fn looks(kind: &str) -> bool {
+    const fn looks(kind: ScriptKind) -> bool {
         matches!(
             kind,
-            "camera_mod_look_toward" | "camera_mod_final_look_toward"
+            ScriptKind::CameraModLookToward | ScriptKind::CameraModFinalLookToward
         )
     }
 
@@ -233,12 +215,12 @@ impl SceneStage {
     /// leg.
     fn moved(
         &self,
-        kind: &str,
+        kind: ScriptKind,
         params: CameraParams<'_>,
         last: Option<LastMove>,
     ) -> Option<CameraEntry> {
         let entry = match kind {
-            "setup_camera" => {
+            ScriptKind::SetupCamera => {
                 let at = self.point(params, 0)?;
                 CameraEntry {
                     at: Some(at),
@@ -248,15 +230,15 @@ impl SceneStage {
                     ..CameraEntry::default()
                 }
             }
-            "move_camera_to" => CameraEntry {
+            ScriptKind::MoveCameraTo => CameraEntry {
                 at: Some(self.point(params, 0)?),
                 ..params.times(1, 3)?
             },
-            "move_camera_along_waypoint_path" => CameraEntry {
+            ScriptKind::MoveCameraAlongWaypointPath => CameraEntry {
                 at: Some(self.path_end(params)?),
                 ..params.times(1, 3)?
             },
-            "reset_camera" => {
+            ScriptKind::ResetCamera => {
                 let at = self.point(params, 0)?;
                 CameraEntry {
                     at: Some(at),
@@ -266,40 +248,40 @@ impl SceneStage {
                     ..params.times(1, 2)?
                 }
             }
-            "rotate_camera" => CameraEntry {
+            ScriptKind::RotateCamera => CameraEntry {
                 turn: Some(game_float::to_num(params.real(0)? * 360.0).ok()?),
                 ..params.times(1, 2)?
             },
             // Its turn the other way round is the short one wherever a map of the game's asks for
             // it, as the engine turns.
-            "camera_look_toward_waypoint" => CameraEntry {
+            ScriptKind::CameraLookTowardWaypoint => CameraEntry {
                 toward: Some(self.point(params, 0)?),
                 ..params.times(1, 2)?
             },
-            Self::WATCH => CameraEntry {
+            ScriptKind::CameraLookTowardObject => CameraEntry {
                 hold_ms: CameraParams::ms(params.real(2)?),
                 ..params.times(1, 3)?
             },
-            "zoom_camera" => CameraEntry {
+            ScriptKind::ZoomCamera => CameraEntry {
                 height: Some(game_float::to_num(params.real(0)? * self.base).ok()?),
                 ..params.times(1, 2)?
             },
-            "pitch_camera" => CameraEntry {
+            ScriptKind::PitchCamera => CameraEntry {
                 tilt: Some(game_float::to_num(params.real(0)?).ok()?),
                 ..params.times(1, 2)?
             },
-            "camera_motion_blur_jump" => CameraEntry {
+            ScriptKind::CameraMotionBlurJump => CameraEntry {
                 at: Some(self.point(params, 0)?),
                 ..CameraEntry::default()
             },
-            "camera_mod_set_final_zoom" => {
+            ScriptKind::CameraModSetFinalZoom => {
                 let last = last?;
                 CameraEntry {
                     height: Some(self.final_height(last.to?, params.real(0)?)?),
                     ..params.shares(last.ms)?
                 }
             }
-            "camera_mod_set_final_pitch" => CameraEntry {
+            ScriptKind::CameraModSetFinalPitch => CameraEntry {
                 tilt: Some(game_float::to_num(params.real(0)?).ok()?),
                 ..params.shares(last?.ms)?
             },

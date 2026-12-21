@@ -13,6 +13,7 @@ use crate::zero_hour::format::ini::roads_ini::samples::ROADS;
 use crate::zero_hour::format::map::map_file::samples::map;
 use crate::zero_hour::format::map::map_script_list::MapScriptList;
 use crate::zero_hour::format::map::map_script_list::map_script::{MapScript, MapScriptCall};
+use crate::zero_hour::format::map::map_script_list::script_kind::CallKind;
 use crate::zero_hour::format::map::map_script_list::script_param::{ParamType, ScriptParam};
 use crate::zero_hour::format::map::map_side::MapBuild;
 use crate::zero_hour::format::map::terrain::{BlendShape, BlendTile};
@@ -1086,7 +1087,7 @@ fn a_maps_scripts_name_the_teams_they_use_its_waypoints_and_the_types_they_make(
         text: text.to_owned(),
     };
     let create = |template: &str| MapScriptCall {
-        kind: "CREATE_UNNAMED_ON_TEAM_AT_WAYPOINT".to_owned(),
+        kind: CallKind::named("CREATE_UNNAMED_ON_TEAM_AT_WAYPOINT"),
         params: vec![
             text(ParamType::ObjectType, template),
             text(ParamType::Team, "Convoy"),
@@ -1094,11 +1095,11 @@ fn a_maps_scripts_name_the_teams_they_use_its_waypoints_and_the_types_they_make(
         ],
     };
     let delete = MapScriptCall {
-        kind: "TEAM_DELETE".to_owned(),
+        kind: CallKind::named("TEAM_DELETE"),
         params: vec![text(ParamType::Team, "Wild")],
     };
     let entered = MapScriptCall {
-        kind: "TEAM_ENTERED_AREA_PARTIALLY".to_owned(),
+        kind: CallKind::named("TEAM_ENTERED_AREA_PARTIALLY"),
         params: vec![
             text(ParamType::Team, "Convoy"),
             text(ParamType::TriggerArea, "Script"),

@@ -8,7 +8,8 @@ use campfire_values::{Number, Share, Stat};
 
 use super::*;
 use crate::zero_hour::format::ini::damage_type::DamageType;
-use crate::zero_hour::map::map_scripts::scene_stage::SceneStage;
+use crate::zero_hour::format::map::map_script_list::script_kind::ScriptKind;
+use crate::zero_hour::map::map_scripts::CallEntryKind;
 use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
 use crate::zero_hour::modifiers::mode_modifiers::ModifierSource;
 use crate::zero_hour::stages::skirmish_ai_file::ai_script::AiCall;
@@ -460,11 +461,18 @@ fn the_bot_and_the_mode_run_each_kind_the_import_counts_as_run() {
         std::str::from_utf8(script).unwrap()
     };
     let (bot, mode) = (script("scripts/bot.rhai"), script("scripts/mode.rhai"));
-    for kind in AiCall::RUN {
+    for kind in AiCall::RUN.map(ScriptKind::name) {
         assert!(bot.contains(&format!("\"{kind}\"")), "{kind}");
     }
-    let camera = [MapScripts::CAMERA, SceneStage::WATCH];
-    for kind in MapScripts::RUN.iter().map(|kind| kind.name).chain(camera) {
+    let camera = [
+        CallEntryKind::Camera.name(),
+        ScriptKind::CameraLookTowardObject.name(),
+    ];
+    for kind in MapScripts::RUN
+        .map(ScriptKind::name)
+        .into_iter()
+        .chain(camera)
+    {
         assert!(mode.contains(&format!("\"{kind}\"")), "{kind}");
     }
     // A kind neither names is none of them.
