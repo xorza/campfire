@@ -248,7 +248,7 @@ fn an_event_that_is_no_listing_is_refused_by_what_it_breaks() {
     // A field changed after the signature moves the id off the hash; an id signed by another
     // key holds no signature.
     let mut changed = listing.event().clone();
-    changed.tags[9][1] = "2".to_owned();
+    changed.tags[9][1] = "0".to_owned();
     assert_eq!(refused(changed), ListingError::WrongId);
     let other = NostrEvent::sign(
         &TestKey::signer(TestKey::of(11)),
@@ -267,6 +267,21 @@ fn an_event_that_is_no_listing_is_refused_by_what_it_breaks() {
         ..listing.event().clone()
     };
     assert_eq!(refused(resigned), ListingError::BadSignature);
+    // The cheapest check refuses first: the listing changed to another kind, or to a tag missing,
+    // holds no id, and is refused by its kind or by its tag.
+    let unsigned = |kind, tags| NostrEvent {
+        kind,
+        tags,
+        ..listing.event().clone()
+    };
+    assert_eq!(
+        refused(unsigned(1, listing.event().tags.clone())),
+        ListingError::WrongKind
+    );
+    assert_eq!(
+        refused(unsigned(ServerListing::KIND, with("map", None))),
+        tag(ListingTag::Map, TagError::Missing)
+    );
     assert_eq!(
         ServerListing::parse("{}"),
         Err(ListingError::NotEvent(EventError::Malformed))

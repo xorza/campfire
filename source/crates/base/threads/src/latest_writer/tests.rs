@@ -129,3 +129,39 @@ fn a_close_leaves_a_write_that_does_not_end_within_its_wait() {
     Spin::until("the late write ends", || !shared.latest.lock().writing);
     assert_eq!(*written.lock().unwrap(), [1]);
 }
+
+#[test]
+fn a_close_of_several_writers_waits_once_for_them_all() {
+    // Two writers whose closes wait 200 ms each, each inside a write that ends only once the
+    // close returned: closed together they return after one wait, 200 ms, where closes one after
+    // another would take two, 400 ms; each is left with the wait's failure, 1,000 + 200.
+    let wait = Duration::from_millis(200);
+    let written = Arc::new(Mutex::new(Vec::new()));
+    let [(go_a, write_a), (go_b, write_b)] = [gated(&written), gated(&written)];
+    let writers = [
+        LatestWriter::start(ThreadName::fixture("latest"), write_a, keeps(1, wait)),
+        LatestWriter::start(ThreadName::fixture("latest"), write_b, keeps(1, wait)),
+    ];
+    let shared = writers.each_ref().map(|writer| Arc::clone(&writer.shared));
+    for (writer, shared) in writers.iter().zip(&shared) {
+        writer.give(2);
+        Spin::until("the worker takes 2", || shared.latest.lock().writing);
+        writer.give(4);
+    }
+    let start = Instant::now();
+    LatestWriter::close_all(writers.into());
+    let closed = start.elapsed();
+    assert!(closed >= wait, "{closed:?}");
+    assert!(closed < wait * 2, "{closed:?}");
+    for shared in &shared {
+        let latest = shared.latest.lock();
+        assert!(latest.pending.is_empty());
+        assert_eq!(latest.failure, Some(1200));
+    }
+    go_a.send(()).unwrap();
+    go_b.send(()).unwrap();
+    for shared in &shared {
+        Spin::until("the late write ends", || !shared.latest.lock().writing);
+    }
+    assert_eq!(*written.lock().unwrap(), [2, 2]);
+}

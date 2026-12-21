@@ -99,6 +99,9 @@ fn run(
     let line =
         Logging::command_line::<CommandLine>(env::args_os()).map_err(LaunchError::CommandLine)?;
     let args = Args::from(line);
+    if let Some(listing) = &args.listing {
+        listing.check()?;
+    }
     // Opened before the load, so its tool hears the server at once; its requests wait for the
     // first frame, as its input's end does.
     let console = args.console.map(|ConsoleArg::Stdio| {

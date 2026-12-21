@@ -18,8 +18,10 @@ pub(crate) struct WebSocket<S> {
     end: SocketEnd,
     /// The most bytes of a message it takes, and so of a frame.
     max_message: usize,
-    /// Bytes read; those past `taken` are not yet taken as frames.
+    /// Bytes read, its first `filled`: those past `taken` are not yet taken as frames, and those
+    /// past `filled` room a read fills, zeroed once as the buffer grew, not at each read.
     input: Vec<u8>,
+    filled: usize,
     /// The bytes of `input` its frames took, dropped at the next read of the stream, so taking a
     /// frame moves none of the bytes after it.
     taken: usize,
@@ -152,7 +154,7 @@ impl<S: Read + Write> WebSocket<S> {
         socket.taken = loop {
             let mut headers = [EMPTY_HEADER; HEADERS];
             let mut answer = Response::new(&mut headers);
-            match answer.parse(&socket.input) {
+            match answer.parse(&socket.input[..socket.filled]) {
                 Ok(Status::Complete(len)) => {
                     Self::check_answer(&answer, &key)?;
                     break len;
@@ -170,6 +172,7 @@ impl<S: Read + Write> WebSocket<S> {
             end,
             max_message,
             input: Vec::new(),
+            filled: 0,
             taken: 0,
             message: Vec::new(),
             kind: None,
@@ -283,7 +286,7 @@ impl<S: Read + Write> WebSocket<S> {
 
     /// The header of the frame the input starts with, once the whole frame came.
     fn frame_head(&self) -> Result<Option<FrameHead>, SocketError> {
-        let input = &self.input[self.taken..];
+        let input = &self.input[self.taken..self.filled];
         let [first, second, ..] = *input else {
             return Ok(None);
         };
@@ -344,23 +347,27 @@ impl<S: Read + Write> WebSocket<S> {
     /// Reads what the stream gives into the input, at most `READ` bytes; its count, 0 at the
     /// stream's end.
     fn fill(&mut self) -> Result<usize, SocketError> {
-        self.input.drain(..self.taken);
+        self.input.copy_within(self.taken..self.filled, 0);
+        let start = self.filled - self.taken;
         self.taken = 0;
-        let start = self.input.len();
-        self.input.resize(start + Self::READ, 0);
+        self.filled = start;
+        let end = start + Self::READ;
+        if self.input.len() < end {
+            self.input.resize(end, 0);
+        }
         let read = loop {
-            match self.stream.read(&mut self.input[start..]) {
+            match self.stream.read(&mut self.input[start..end]) {
                 Err(error) if error.kind() == ErrorKind::Interrupted => {}
-                read => break read,
+                read => break read?,
             }
         };
-        self.input.truncate(start + *read.as_ref().unwrap_or(&0));
-        Ok(read?)
+        self.filled = start + read;
+        Ok(read)
     }
 
     /// Reads more of a handshake's head, which `httparse` found partial, within its bound.
     fn read_handshake(&mut self) -> Result<(), SocketError> {
-        if self.input.len() >= Self::HANDSHAKE_LEN {
+        if self.filled >= Self::HANDSHAKE_LEN {
             return Err(SocketError::HandshakeTooLong {
                 limit: Self::HANDSHAKE_LEN,
             });
@@ -479,7 +486,7 @@ impl<S: Read + Write> WebSocket<S> {
         let (len, accept) = loop {
             let mut headers = [EMPTY_HEADER; HEADERS];
             let mut request = Request::new(&mut headers);
-            match request.parse(&socket.input) {
+            match request.parse(&socket.input[..socket.filled]) {
                 Ok(Status::Complete(len)) => {
                     if !(request.method == Some("GET") && request.version == Some(1)) {
                         return Err(SocketError::NoHttp);

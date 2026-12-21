@@ -80,6 +80,9 @@ pub enum PublishCause {
     /// The relay does not answer within the writer's wait.
     #[error("the relay does not answer in time")]
     NoAnswer,
+    /// The writer's close waited `waited` and the relay's worker had not sent it.
+    #[error("the event is not sent after {waited:?}")]
+    Unwritten { waited: Duration },
 }
 
 /// A relay that did not take an event.
@@ -91,13 +94,9 @@ pub struct RelayFailure {
     pub cause: PublishCause,
 }
 
-/// Why the writer's last event did not reach every relay.
+/// The relays that did not take the writer's last event they failed on, each with its cause.
 #[derive(Debug, Error)]
-pub enum RelayPublishError {
-    /// The relays that did not take it, each with its cause.
-    #[error("{} of the relays do not take the event", failures.len())]
-    Relays { failures: Vec<RelayFailure> },
-    /// The writer's close waited `waited` and its worker had not published it.
-    #[error("the event is not published after {waited:?}")]
-    Unwritten { waited: Duration },
+#[error("{} of the relays do not take an event", failures.len())]
+pub struct RelayPublishError {
+    pub failures: Vec<RelayFailure>,
 }

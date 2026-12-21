@@ -6,8 +6,11 @@ use campfire_common::MapName;
 use campfire_host::{OrderFile, OrderFileError, PlannedBot, PlayerSlotBotArg, SessionTimes};
 use campfire_mode::{OptionValue, PlayerSlotPick, TeamPick};
 use campfire_protocol::RelayUrl;
+use campfire_relays::MOST_RELAYS;
 use campfire_visibility::{HostVisibility, SettingValue};
 use clap::{Parser, ValueEnum};
+
+use crate::error::LaunchError;
 
 /// What the command line names: the data directory, how long after its journal's last write a
 /// session a stop ended restores, the server's bots, the mode to open and its map, what the host
@@ -38,6 +41,17 @@ pub(crate) struct Args {
 pub(crate) struct ListingArgs {
     pub(crate) relays: Vec<RelayUrl>,
     pub(crate) address: Option<SocketAddr>,
+}
+
+impl ListingArgs {
+    /// Refuses relays past the most a writer writes to.
+    pub(crate) const fn check(&self) -> Result<(), LaunchError> {
+        let given = self.relays.len();
+        if given > MOST_RELAYS {
+            return Err(LaunchError::Relays { given });
+        }
+        Ok(())
+    }
 }
 
 /// Where a game's console reads its requests and writes its replies.

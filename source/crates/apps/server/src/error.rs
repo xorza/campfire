@@ -7,6 +7,7 @@ use campfire_host::OrderFileError;
 use campfire_host::{KeyFileError, ServerBotsError};
 use campfire_net_socket::BindError;
 use campfire_package::LoadError;
+use campfire_relays::MOST_RELAYS;
 use campfire_session::LobbyOpenError;
 use campfire_store::DataDirError;
 use thiserror::Error;
@@ -45,17 +46,21 @@ pub(crate) enum LaunchError {
     /// listing, as the command line names no address for it.
     #[error("{listening} names no host a listing can name: give --listed-address")]
     ListedAddress { listening: SocketAddr },
+    /// The command line names `given` relays, past the most a listing is written to.
+    #[error("{given} relays, past the {MOST_RELAYS} a session is listed on")]
+    Relays { given: usize },
 }
 
 impl LaunchError {
-    /// The exit code it ends the start with: a usage error's for a bot or a listing's address, a
-    /// storage error's for a journal that keeps no files, a failure's for any other.
+    /// The exit code it ends the start with: a usage error's for a bot or a listing's address or
+    /// relays, a storage error's for a journal that keeps no files, a failure's for any other.
     pub(crate) const fn status(&self) -> ExitStatus {
         match self {
             Self::CommandLine(status) => *status,
-            Self::BotOrders(_) | Self::BotNames(_) | Self::ListedAddress { .. } => {
-                ExitStatus::Usage
-            }
+            Self::BotOrders(_)
+            | Self::BotNames(_)
+            | Self::ListedAddress { .. }
+            | Self::Relays { .. } => ExitStatus::Usage,
             Self::Session {
                 error: OpeningError::Open(LobbyOpenError::KeepFiles(_)),
                 ..

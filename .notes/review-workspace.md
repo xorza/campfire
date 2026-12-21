@@ -160,7 +160,7 @@ Each part's own decisions, with their sources, are in its section of Part 3. The
 
 The batches are those of Part 3, named `P<part>-B<n>`, in the order below. A batch keeps its part's files and items. Each batch ends as AGENTS.md's Workflow says: `cargo xtask check`, the tests of its packages, then `cargo xtask gate` before its commit. Waves go most impactful first. Within a wave, batches are independent unless an arrow says otherwise.
 
-5. **Deltas instead of rebuilds:** P08-B5, P08-B6.
+5. **Deltas instead of rebuilds:** P08-B6.
 6. **Types and one route:** P11-B2, P03-B3, P03-B4, P02-B3, P02-B4, P02-B5, P04-B3, P08-B7, P09-B2 → P09-B3, P09-B4, P12-B2, P12-B3, P12-B4, P12-B5, P13-B3, P13-B4, P13-B5, P13-B6, P14-B3, P14-B5, P06-B3, P14-B9.
 7. **Granularity and layout:** P06-B4, P14-B4, P12-B6 → P12-B7, P12-B8, P12-B9, P12-B10, P13-B7, P13-B8, P13-B9, P13-B10, P15-B4 → P15-B5, P02-B6, P07-B6, P05-B4.
 8. **Small items:** P01-B1, P01-B2, P01-B3, P02-B7, P02-B8, P03-B5, P04-B5, P04-B6, P04-B7, P06-B5, P07-B5, P09-B5, P09-B6, P09-B7, P10-B4, P11-B4, P14-B8, P15-B6, P12-B11.
@@ -189,6 +189,7 @@ The user took these, each folded into its part with its options refused; the fir
 
 ## Changed
 
+- **P08-B5, untrusted Nostr input and relay I/O.** Each relay's worker keeps a `PublishCause`, its URL beside it, as a close's `unwritten` is a function pointer that holds no URL, and the writer's failure is the list of its relays'; `LatestWriter::close_all` closes them all in one wait, as their drops one after another would wait 2 s each; `MOST_RELAYS` is the `relays` crate's, and the server's command line refuses a listing on more relays, as the writer asserts the cap; a delegation checks its keys are points after its signature, as a point's decompression costs more than the id's hash.
 - **P08-B4, a think's buffers and its names.** The map's markers are found by name on the mode's map, as `MapMarkers::named`, since no book holds them; and no allocation audit holds a think, as a think runs Rhai and each order its script gives carries its own names, which allocate apart from the kept buffers.
 - **P14-B6, the minimap's layers.** The overlay is written as its units, their places or the radar's marks change, with no tick counter, as a counter would also hold back a tick's change; the view is the four sides of the camera's outline clipped to the grid, in texel centers with a mask of the sides shown, as the shader steps Bresenham's line between them, the drawing the old outline gave; and the layers are `Rgba8Unorm`, the shader decoding sRGB, as a UI material writes linear color.
 - **P10-B2, install-time facts.** The install asserts that the component registry holds the predicted component, rather than that the registry is sealed and adding its systems only where it holds it: `predict` takes a registration whose mode only a replication gives, so the component is always held, and one that is not is a logic error; the test is of that assert, as the stack's rollback tests already run the survey and the scan of each replicated component.
@@ -1709,15 +1710,14 @@ Scope: `crates/session/{protocol,runner,host,relays,console,bots}`, about 44,000
   - Player packets are checked cheapest first.
   - No defect in the log's format or in verification.
 - **Smaller groups:**
-  - Some state lacks a bound or a cheap first check: the client's chain history, the order of Nostr checks, and the serial relay writer.
+  - The client's chain history lacks a bound.
   - Two types can be put into an invalid state.
-  - The relays tests use a short, home-made wait.
 - **Module graph:** no cycles that matter. The only one is protocol `seed_chain` ↔ `server_seeds`, through `server_seeds/bench.rs` behind `internals`.
 - **Crate layering:** no breach. `console` depends only on `codec`; `relays` on `codec`, `common`, `protocol` and `threads`; `protocol` on `codec`, `common`, `random` and `measure`, since the foundation's review moved `TlsKey` to `common` and the OS's random bytes to `random`; `host` is glue over proxies.
 
 #### 2 Findings, by root cause
 
-##### RC3: Missing bounds, and an expensive check before a cheap one, on peer-driven work
+##### RC3: A missing bound on peer-driven work
 
 **F9. The client's chain history has no bound.**
 - Lens: Resources, Correctness.
@@ -1725,39 +1725,6 @@ Scope: `crates/session/{protocol,runner,host,relays,console,bots}`, about 44,000
 - Where: `crates/session/host/src/client/chain_history/mod.rs:13` (`heads: VecDeque<InputHash>`) and `:33` (`push`, from `join_state/mod.rs:674` per input).
 - It is trimmed only by a receipt (`join_state/mod.rs:619`).
 - The server gives receipts only once its journal synced (`crates/session/session/src/sim_server/receipts.rs:46-58`). A server whose disk stops syncing, or one that sends none, therefore grows the client by 32 B per input for the rest of the session, with no stated bound and no handled case. This breaches "Everything has a bound".
-
-**F10. Nostr events are checked by signature before kind.**
-- Lens: Resources.
-- Where:
-  - `crates/session/protocol/src/server_listing/mod.rs:123-126`, `ServerListing::from_event`: `signature_holds()`, then `kind() != Self::KIND`.
-  - `crates/session/protocol/src/delegation/mod.rs:94-97`, `Delegation::parse`: the same order.
-- A relay is untrusted and may ignore the filter. Each wrong-kind event then costs a SHA-256 of its serialization plus a BIP-340 verify (tens of µs; an estimate, not measured here) before a byte compare could refuse it.
-- `RelayReader` drains up to 1,024 events at a time (`relay_reader.rs`), so a hostile relay can buy tens of ms per drain.
-- The player-packet path already orders its checks cheapest first. These two do not, so the protocol crate has two orders.
-
-**F11. Hex parsing allocates per field, and accepts upper case.**
-- Lens: Code.
-- Where: `crates/session/protocol/src/nostr_event/mod.rs:214-215`, `hex32` does `text.to_ascii_lowercase().parse()`.
-- Cost: one `String` per 32-byte field, four per event (id, pubkey, and the two halves of the signature).
-- NIP-01 defines id, pubkey and sig as *lowercase* hex ([NIP-01](https://github.com/nostr-protocol/nips/blob/master/01.md)). Accepting either case is a second spelling the spec does not allow. It is harmless for integrity, because the id is recomputed. But an event this client accepts can be refused by a strict relay, and the reverse.
-
-**F12. The relay writer publishes to its relays one after another, with no bound on their number or on name resolution.**
-- Lens: Resources, Correctness.
-- Rating: **PLAUSIBLE**.
-- Where: `crates/session/relays/src/relay_writer/mod.rs:71-85` (`publish` loops over `relays`), `:31` (`WAIT` = 5 s), and `relay_link/mod.rs:38-49`.
-- A dead relay costs `WAIT` per resolved address to connect. Its link is dropped on failure and reopened on the next event.
-  - With k dead relays, every listing reaches the live ones up to k × 5 s late, more when a host resolves to several addresses.
-  - `to_socket_addrs` (getaddrinfo) has no timeout at all.
-- `RelayReader` caps relays at `MOST_RELAYS` = 16 and runs one worker per relay. `RelayWriter::start` takes any `Vec` and runs one serial worker.
-- The two halves of one API are asymmetric. A lobby listing is stale exactly when a relay is down, which is when freshness matters.
-
-**F13. Relay links repeat setup on every reconnect and every read.**
-- Lens: Resources.
-- Where:
-  - `crates/session/relays/src/relay_link/mod.rs:105-115`, `tls_config()`, builds a new `ClientConfig` and `RootCertStore` from `webpki-roots` for every link it opens. rustls keeps its session-resumption cache inside the config, so every reconnect is a full handshake ([rustls `ClientConfig::resumption`](https://docs.rs/rustls/latest/rustls/client/struct.ClientConfig.html)).
-  - `relay_link/relay_stream.rs:24-25`, `wait_reads`, makes one `setsockopt` per `receive`, with the same value each time.
-  - `web_socket/mod.rs:341`, `input.resize(start + READ, 0)`, zero-fills 16 KiB per read.
-- Each of the last two is small: about 10 calls a second per relay, up to 16 relays.
 
 ##### RC4: Types that admit invalid states or reinterpret values
 
@@ -1774,14 +1741,6 @@ Scope: `crates/session/{protocol,runner,host,relays,console,bots}`, about 44,000
 - It holds today. An explicit discriminant or a reordered `ALL` would break it silently.
 
 ##### Tests
-
-**F16. The relays tests use a home-made `eventually`, bounded at 1 s and asserted with no message.**
-- Lens: Tests.
-- Rating: **PLAUSIBLE** flake.
-- Where: `crates/session/relays/src/tests.rs:19` and `:54-63`.
-- `threads::Spin::until` exists for exactly this. It has a 10 s bound "far past what a thread takes to wake on a runner whose cores are all taken", and it names what it waited for.
-- These tests start real TCP listeners and worker threads, and 1 s is within reach of a loaded CI runner.
-- Two ways to wait: a structure breach as well.
 
 **Tests: other notes.**
 - Protocol, journal, checkpoint-thread and pace tests use exact hand-computed values and cover the boundaries. No finding.
@@ -1814,7 +1773,6 @@ These were candidates that did not hold up:
 | `bots/src/thinking_bot/mod.rs:30` | `Arc<[(DeclaredName, ModeParam)]>` | Keep | Immutable, handed to each script call without a copy |
 | `bots/src/thinking_bot/mod.rs:32` | `Option<Arc<DataTree>>` | Keep | Immutable, shared with the script engine |
 | `relays/src/relay_reader.rs:23,49,80,89` | `Arc<ReaderShared{WorkerLock, Condvar}>` | Keep | Up to 16 workers fill one store; condvar wake |
-| `relays/src/relay_link/mod.rs:105-115` | `Arc<ClientConfig>`, `Arc<CryptoProvider>` | Keep the type, **change the lifetime** (F13) | One config per reader or writer, built at `start` and cloned into each link, so resumption works |
 | `relays/src/test_relay/mod.rs:27,72-73` | `Arc<WorkerLock<RelayState>>` | Keep | Test relay shared by its serving thread and the test |
 
 Nothing in these crates matches `Rc`, `RefCell`, `RwLock`, `OnceLock`, `LazyLock`, `static mut` or `thread_local!`. The grep, with the pattern above, filtered to the six crates and excluding tests, found `LogTap(Arc<OnceLock<…>>)` only in `crates/base/log`, which is outside this part.
@@ -1822,20 +1780,6 @@ Nothing in these crates matches `Rc`, `RefCell`, `RwLock`, `OnceLock`, `LazyLock
 #### 4 Proposal
 
 ##### 4.1 Data structures
-
-```rust
-// relays
-pub struct RelayWriter {
-    relays: Vec<LatestWriter<NostrEvent, RelayFailure>>, // one worker per relay, at most MOST_RELAYS
-}
-pub(crate) struct RelayTls(Arc<ClientConfig>); // built once per reader and per writer, cloned into each link
-```
-
-```rust
-// protocol: check order in ServerListing::from_event and Delegation::parse
-//   kind → tag shape/lengths → id recomputed → signature
-// nostr_event: hex32 parses lowercase only, into a [u8; 32], with no String.
-```
 
 ```rust
 // runner
@@ -1889,45 +1833,15 @@ App (server)
 └── BotDriver (NonSend) ─owns→ TickBots ─→ ThinkingBot{ Arc params, Arc DataTree, BotBuffers }
 ```
 
-##### 4.3 Call graph (the changed paths)
-
-```
-relays: RelayWriter::give → each relay's LatestWriter (parallel), RelayTls shared
-```
-
-##### 4.4 Module layout
-
-- `relays/src/relay_tls.rs` (new): `RelayTls`.
-- No new crates. No crate dependency changes.
-
 ##### 4.5 Decisions
 
-- **D3: Cheapest check first on every untrusted Nostr event.**
-  - Order: kind and tags (byte compares), then the id (SHA-256), then the BIP-340 verify.
-  - NIP-01 does not fix an order. The project's own packet path does (08-sessions); relay implementations such as strfry check event shape before the signature ([strfry](https://github.com/hoytech/strfry)).
 - **D4: The chain history is a window of its newest heads** (the user's, taken at review). The client keeps the heads of its newest `inputs.max_per_tick × hz × 60 s` inputs (4 × 30 × 60 = 7,200, 230 KB at the 3v3's terms), a ring from the terms it already holds; a receipt still forgets what it confirms. A rejoin whose server head falls before the window ends as `Loss::Forgotten`, as the client cannot check it: a live server's head on rejoin trails the client's by its inputs in flight, inside the window, so only a server restarted from a journal a minute behind meets it. TCP's send window bounds what a sender keeps unacknowledged the same way ([RFC 9293, 3.8.6](https://www.rfc-editor.org/rfc/rfc9293#section-3.8.6)). Refused:
   - (c) the review's pick, a join-answer field saying whether the server gives receipts, no history for one that gives none and a cap for one that does: a protocol bump, and a no-receipt server's rejoins lose their check entirely;
   - (b) dropping the whole history at a cap, which silently loses the check in a long match;
   - (a) counting the server lost at a cap, under which every long match on a server with no data directory ends in a disconnect.
-- **D5: Relay writes are parallel, one worker per relay, capped like the reader.**
-  - rust-nostr's `RelayPool` sends to each relay on its own task ([rust-nostr pool](https://github.com/rust-nostr/nostr/tree/master/crates/nostr-relay-pool)).
-  - `LatestWriter` per relay keeps the newest-wins behaviour for each.
-  - Name resolution moves inside each worker, so an unbounded getaddrinfo stalls one relay only.
-- **D6: One TLS config per reader and per writer.**
-  - rustls keeps the resumption store in `ClientConfig`, and its docs expect the config to be shared ([rustls ClientConfig](https://docs.rs/rustls/latest/rustls/client/struct.ClientConfig.html)).
 #### 5 Plan
 
 Batches go in order. Each ends with `cargo xtask gate`.
-
-**B5: Untrusted Nostr input and relay I/O (F10, F11, F12, F13, F16).**
-- [ ] `from_event` and `parse` check in the order of D3. `hex32` takes lowercase only, with no allocation.
-- [ ] `RelayWriter`: one `LatestWriter` per relay, capped at `RelayReader::MOST_RELAYS`, which becomes a shared const.
-- [ ] `RelayTls` built once per reader and per writer. `wait_reads` sets the timeout only when it changes. `fill` keeps the buffer's length and reads into the spare capacity.
-- [ ] Relays tests: `eventually` is replaced by `threads::Spin::until(what, …)`.
-- [ ] Tests:
-  - A wrong-kind event with a bad signature is refused as wrong kind; today the bad signature is reported.
-  - Uppercase hex is refused.
-  - With one dead relay (a listener that accepts and never answers), a listing reaches the live relay within one `WAIT`.
 
 **B6: The chain history's bound (F9).**
 Files: `host/src/client/chain_history/{mod.rs, tests.rs}`, `host/src/client/join_state/{mod.rs, tests.rs}`, `host/src/error.rs`, `docs/design/08-sessions.md` (the window, beside A receipt names only what a crash cannot lose).

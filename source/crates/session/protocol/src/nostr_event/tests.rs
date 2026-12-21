@@ -88,9 +88,21 @@ fn an_event_nostr_wrote_reads_back_in_its_spelling_with_its_id_and_signature() {
 
 #[test]
 fn what_is_no_event_is_malformed_and_a_field_out_of_its_format_invalid() {
-    // An uppercase id still reads, as its spelling is the caller's to check.
-    let upper = WRITTEN.replace("d3582d41", "D3582D41");
-    assert_eq!(NostrEvent::parse(&upper).unwrap().json(), WRITTEN);
+    // Hex in uppercase is invalid, as NIP-01 writes it in lowercase: an id's, a key's, or either
+    // half of a signature's.
+    let at = |field: &str| WRITTEN.find(&format!("\"{field}\":\"")).unwrap() + field.len() + 4;
+    let sig = at("sig");
+    for start in [at("id"), at("pubkey"), sig, sig + 64] {
+        let mut upper = WRITTEN.to_owned();
+        let digits = upper[start..start + 64].to_uppercase();
+        upper.replace_range(start..start + 64, &digits);
+        assert_ne!(upper, WRITTEN);
+        assert_eq!(
+            NostrEvent::parse(&upper).unwrap_err(),
+            EventError::Invalid,
+            "{start}"
+        );
+    }
     let malformed = [
         "[".to_owned(),
         "{}".to_owned(),

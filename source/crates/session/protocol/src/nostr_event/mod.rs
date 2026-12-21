@@ -73,9 +73,9 @@ impl NostrEvent {
         }
     }
 
-    /// The event `json` holds, its hex read in either case. Malformed for a text that is no JSON
-    /// object of an event's fields and types; invalid for a key or a signature that is not hex of
-    /// its length, or a tag of no name.
+    /// The event `json` holds. Malformed for a text that is no JSON object of an event's fields
+    /// and types; invalid for a key or a signature that is not lowercase hex of its length, as
+    /// NIP-01 writes them, or a tag of no name.
     pub fn parse(json: &str) -> Result<Self, EventError> {
         let text: EventText<'static> = Json::parse(json).map_err(|_| EventError::Malformed)?;
         Self::read(text)
@@ -210,12 +210,12 @@ impl NostrEvent {
         EventId::of(Json::write(&fields).as_bytes())
     }
 
-    /// The 32 bytes the 64 hex digits `text` write, in either case.
+    /// The 32 bytes the 64 lowercase hex digits `text` write.
     fn hex32(text: &str) -> Option<Bytes32> {
-        text.to_ascii_lowercase().parse().ok()
+        text.parse().ok()
     }
 
-    /// The signature the 128 hex digits `text` write, in either case.
+    /// The signature the 128 lowercase hex digits `text` write.
     fn signature(text: &str) -> Option<Signature> {
         if text.len() != SIG_HEX_LEN || !text.is_ascii() {
             return None;

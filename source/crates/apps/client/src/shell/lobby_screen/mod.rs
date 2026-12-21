@@ -26,7 +26,7 @@ use campfire_protocol::{
     PlayerName, PresenceFields, PresenceState, RelayUrl, ServerListing, Signer, SlotHolder,
     TrimmedTextError,
 };
-use campfire_relays::{NostrFilter, RelayReader, RelayWriter, TagFilter};
+use campfire_relays::{MOST_RELAYS, NostrFilter, RelayReader, RelayWriter, TagFilter};
 use tracing::warn;
 
 use crate::command_line::ShellArgs;
@@ -138,9 +138,9 @@ const UNJOINABLE: Color = Color::srgb_u8(128, 128, 128);
 
 impl Plugin for LobbyScreenPlugin {
     fn build(&self, app: &mut App) {
-        // A lobby reads every relay a player names.
+        // A lobby reads and writes to every relay a player names.
         const {
-            assert!(SettingsFile::MOST_RELAYS <= RelayReader::MOST_RELAYS);
+            assert!(SettingsFile::MOST_RELAYS <= MOST_RELAYS);
         };
         app.add_systems(Startup, Self::open);
         app.add_systems(

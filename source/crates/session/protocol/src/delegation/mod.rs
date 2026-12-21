@@ -78,24 +78,20 @@ impl Delegation {
     }
 
     /// Reads a delegation from its event's JSON, at most `MAX_JSON` bytes and in the one spelling
-    /// its event writes, checking the event's id and signature, its kind, and each term's tag.
-    /// Other tags and the content are ignored.
+    /// its event writes, checking its kind, each term's tag, the event's id and its signature, and
+    /// last that each key is a point, in that order, the cheapest first, as a relay may send any
+    /// event (05-protocol-spec.md, A relay is trusted for nothing). Other tags and the content
+    /// are ignored.
     pub fn parse(json: &str) -> Result<Self, DelegationError> {
         if json.len() > Self::MAX_JSON {
             return Err(DelegationError::TooLong);
         }
         let event = NostrEvent::parse(json).map_err(DelegationError::NotEvent)?;
-        if event.json() != json {
-            return Err(DelegationError::NotCanonical);
-        }
-        if !event.id_holds() {
-            return Err(DelegationError::WrongId);
-        }
-        if !event.signature_holds() {
-            return Err(DelegationError::BadSignature);
-        }
         if event.kind != KIND {
             return Err(DelegationError::WrongKind);
+        }
+        if event.json() != json {
+            return Err(DelegationError::NotCanonical);
         }
         let bytes = |delegation_tag: DelegationTag| -> Result<[u8; 32], DelegationError> {
             let parsed = tag(&event, delegation_tag)?.parse::<Bytes32>().ok();
@@ -103,25 +99,35 @@ impl Delegation {
                 .map(Bytes32::get)
                 .ok_or(DelegationError::MalformedTag(delegation_tag))
         };
-        let key = |delegation_tag: DelegationTag| {
-            PublicKey::from_bytes(&bytes(delegation_tag)?)
+        let session_key = bytes(DelegationTag::SessionKey)?;
+        let server_key = bytes(DelegationTag::ServerKey)?;
+        let session_id = parsed(&event, DelegationTag::SessionId)?;
+        let seed_contribution = parsed(&event, DelegationTag::SeedContribution)?;
+        let expiration = (event.decimal(DelegationTag::Expiration.name()))
+            .map_err(|error| DelegationError::of_tag(error, DelegationTag::Expiration))?;
+        let name = Self::name(&event)?;
+        if !event.id_holds() {
+            return Err(DelegationError::WrongId);
+        }
+        if !event.signature_holds() {
+            return Err(DelegationError::BadSignature);
+        }
+        let key = |delegation_tag, bytes: [u8; 32]| {
+            PublicKey::from_bytes(&bytes)
                 .ok()
                 .ok_or(DelegationError::MalformedTag(delegation_tag))
         };
-        let session_key = key(DelegationTag::SessionKey)?;
-        let server_key = key(DelegationTag::ServerKey)?;
         Ok(Self {
             json: json.to_owned(),
             id: DelegationId::new(event.id.get()),
             main_key: MainKey::new(event.pubkey.get()),
             terms: DelegationTerms {
-                session_key,
-                server_key,
-                session_id: parsed(&event, DelegationTag::SessionId)?,
-                seed_contribution: parsed(&event, DelegationTag::SeedContribution)?,
-                expiration: (event.decimal(DelegationTag::Expiration.name()))
-                    .map_err(|error| DelegationError::of_tag(error, DelegationTag::Expiration))?,
-                name: Self::name(&event)?,
+                session_key: key(DelegationTag::SessionKey, session_key)?,
+                server_key: key(DelegationTag::ServerKey, server_key)?,
+                session_id,
+                seed_contribution,
+                expiration,
+                name,
             },
         })
     }

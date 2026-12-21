@@ -1,7 +1,7 @@
 use std::collections::VecDeque;
 use std::num::NonZeroUsize;
 use std::sync::{Arc, Condvar};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::thread_name::ThreadName;
 use crate::worker::Worker;
@@ -137,6 +137,20 @@ impl<T: Send + 'static, E: Send + 'static> LatestWriter<T, E> {
         self.shared.latest.lock().failure.take()
     }
 
+    /// Closes each of `writers`, as its drop does, within one wait, the longest of their closes':
+    /// each is told to close before any is waited for, so writers whose workers each wait on a
+    /// peer of their own end in the time of the slowest, not in the sum of theirs.
+    pub fn close_all(writers: Vec<Self>) {
+        for writer in &writers {
+            writer.start_close();
+        }
+        let start = Instant::now();
+        for mut writer in writers {
+            let until = start + writer.close.wait;
+            writer.finish_close(until);
+        }
+    }
+
     /// Closes the writer, as a drop does, once the worker wrote the values it held or the close's
     /// wait passed; the newest failure no `take_failure` took, if one, the wait's for a value
     /// left unwritten.
@@ -152,17 +166,32 @@ impl<T: Send + 'static, E: Send + 'static> LatestWriter<T, E> {
 /// passed is left, the values dropped and the wait's failure kept.
 impl<T, E> Drop for LatestWriter<T, E> {
     fn drop(&mut self) {
+        self.start_close();
+        let until = Instant::now() + self.close.wait;
+        self.finish_close(until);
+    }
+}
+
+impl<T, E> LatestWriter<T, E> {
+    /// Tells the worker to write the values it holds, then end.
+    fn start_close(&self) {
         let shared = &self.shared;
-        let mut latest = shared.latest.lock_to_close();
-        latest.closing = true;
-        drop(latest);
+        shared.latest.lock_to_close().closing = true;
         shared.wake.notify_one();
+    }
+
+    /// Waits until the worker that was told to close wrote the values it held, or `until`
+    /// passes, then leaves it inside its write, the values dropped and the wait's failure kept; at
+    /// once for a worker it left already, or that wrote them.
+    fn finish_close(&mut self, until: Instant) {
         if !self.worker.joins() {
             return;
         }
+        let shared = &self.shared;
         let CloseWait { wait, unwritten } = self.close;
         let written = |latest: &Latest<T, E>| latest.pending.is_empty() && !latest.writing;
-        let mut latest = shared.latest.wait_to_close(&shared.written, wait, written);
+        let left = until.saturating_duration_since(Instant::now());
+        let mut latest = shared.latest.wait_to_close(&shared.written, left, written);
         if written(&latest) {
             return;
         }

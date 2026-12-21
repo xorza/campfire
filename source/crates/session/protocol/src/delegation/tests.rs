@@ -101,10 +101,13 @@ const NOSTR_WROTE: &str = concat!(
 fn a_flawed_delegation_is_refused() {
     let json = signed().json().to_owned();
     // The signature's first hex digit, moved to its next digit: still hex, no longer the signature.
-    let sig_at = json.find("\"sig\":\"").unwrap() + "\"sig\":\"".len();
-    let mut forged = json.clone().into_bytes();
-    forged[sig_at] = if forged[sig_at] == b'0' { b'1' } else { b'0' };
-    let forged = String::from_utf8(forged).unwrap();
+    let forge = |json: &str| {
+        let sig_at = json.find("\"sig\":\"").unwrap() + "\"sig\":\"".len();
+        let mut forged = json.to_owned().into_bytes();
+        forged[sig_at] = if forged[sig_at] == b'0' { b'1' } else { b'0' };
+        String::from_utf8(forged).unwrap()
+    };
+    let forged = forge(&json);
 
     // A delegation with no other tag and no content is far below the most bytes one holds, and
     // one padded past it by a tag of its own is refused before it is read.
@@ -116,7 +119,7 @@ fn a_flawed_delegation_is_refused() {
     // source, as it keeps one of the kind `Invalid`.
     let malformed = || DelegationError::NotEvent(EventError::Malformed);
     // The same event in another spelling: whitespace, another key order, an escape where none is
-    // needed, the id's hex in uppercase.
+    // needed; the id's hex in uppercase is no event's.
     let id = signed().id().to_string();
     let sig_field = &json[json.find(",\"sig\"").unwrap()..json.len() - 1];
     let sig_first = format!(
@@ -153,7 +156,19 @@ fn a_flawed_delegation_is_refused() {
         ),
         (
             json.replace(&id, &id.to_uppercase()),
-            DelegationError::NotCanonical,
+            DelegationError::NotEvent(EventError::Invalid),
+        ),
+        // The cheapest check refuses first: a forged signature on an event of another kind or of a
+        // tag missing is refused by those, and one on an event of a key that is no point by the
+        // signature, as a key's point is checked last.
+        (forge(&event(1, tags(|_| ()))), DelegationError::WrongKind),
+        (
+            forge(&event(KIND, tags(|tags| drop(tags.remove(0))))),
+            DelegationError::MissingTag(DelegationTag::SessionKey),
+        ),
+        (
+            forge(&event(KIND, tags(|tags| tags[0][1] = "00".repeat(32)))),
+            DelegationError::BadSignature,
         ),
         (event(1, tags(|_| ())), DelegationError::WrongKind),
         (

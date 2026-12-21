@@ -13,7 +13,7 @@ impl Spin {
     const BOUND: Duration = Duration::from_secs(10);
 
     /// Waits until `done` holds; panics, naming `what` it waited for, past the bound.
-    pub fn until(what: &str, done: impl Fn() -> bool) {
+    pub fn until(what: &str, mut done: impl FnMut() -> bool) {
         let start = Instant::now();
         while !done() {
             assert!(

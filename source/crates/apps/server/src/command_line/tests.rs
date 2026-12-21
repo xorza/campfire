@@ -85,7 +85,20 @@ fn the_command_line_reads_its_flags_in_any_order_or_its_flaw() {
         "mode",
         "1.2.3.4:5",
     ]);
-    assert_eq!(relay.unwrap().listing.unwrap().address, None);
+    let relay = relay.unwrap().listing.unwrap();
+    assert_eq!(relay.address, None);
+    assert!(relay.check().is_ok());
+    // The most relays a session is listed on, and one past.
+    let relays = |count: usize| {
+        let mut args = vec!["--data", "d", "mode", "1.2.3.4:5"];
+        args.extend(["--relay", "wss://r.example"].repeat(count));
+        read(&args).unwrap().listing.unwrap()
+    };
+    assert!(relays(MOST_RELAYS).check().is_ok());
+    assert!(matches!(
+        relays(MOST_RELAYS + 1).check(),
+        Err(LaunchError::Relays { given: 17 })
+    ));
     // The defaults, with no flag but `--data`.
     let plain = read(&["--data", "d", "mode", "0.0.0.0:4433"]).unwrap();
     assert_eq!(plain.times, SessionTimes::DEFAULT);

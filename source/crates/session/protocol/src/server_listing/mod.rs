@@ -112,21 +112,15 @@ impl ServerListing {
         Self::from_event(event).expect("a signed listing reads back")
     }
 
-    /// The listing `event` holds, once its id and signature hold, its kind is the listing's, each
-    /// field's tag holds one value of its format, and each holder's names a player slot of the
-    /// session after the last one's. Other tags and the content are ignored.
+    /// The listing `event` holds, once its kind is the listing's, each field's tag holds one value
+    /// of its format, each holder's names a player slot of the session after the last one's, and
+    /// its id and signature hold, checked in that order, the cheapest first, as a relay may send
+    /// any event (05-protocol-spec.md, A relay is trusted for nothing). Other tags and the
+    /// content are ignored.
     pub fn from_event(event: NostrEvent) -> Result<Self, ListingError> {
-        if !event.id_holds() {
-            return Err(ListingError::WrongId);
-        }
-        if !event.signature_holds() {
-            return Err(ListingError::BadSignature);
-        }
         if event.kind() != Self::KIND {
             return Err(ListingError::WrongKind);
         }
-        let server_key =
-            PublicKey::from_bytes(event.author().as_bytes()).map_err(|_| ListingError::NoKey)?;
         let fields = ListingFields {
             session_id: Self::parsed(&event, ListingTag::Session)?,
             address: Self::parsed(&event, ListingTag::Address)?,
@@ -154,6 +148,14 @@ impl ServerListing {
         }
         let expires_at = (event.decimal(ListingTag::Expiration.name()))
             .map_err(|error| Self::tag_error(ListingTag::Expiration, error))?;
+        if !event.id_holds() {
+            return Err(ListingError::WrongId);
+        }
+        if !event.signature_holds() {
+            return Err(ListingError::BadSignature);
+        }
+        let server_key =
+            PublicKey::from_bytes(event.author().as_bytes()).map_err(|_| ListingError::NoKey)?;
         Ok(Self {
             event,
             server_key,

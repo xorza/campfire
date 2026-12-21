@@ -7,11 +7,13 @@ use campfire_protocol::{Entropy, NostrEvent, RelayUrl};
 use campfire_threads::{Job, Worker, WorkerLock};
 use tracing::debug;
 
+use crate::MOST_RELAYS;
 use crate::error::LinkError;
 use crate::nostr_filter::NostrFilter;
 use crate::relay_command::RelayCommand;
 use crate::relay_link::RelayLink;
 use crate::relay_message::RelayMessage;
+use crate::relay_tls::RelayTls;
 
 /// Reads the events of one subscription from each of its relays, a worker for each, and holds
 /// them for its holder to take: a relay's link that fails or that the relay closes is opened
@@ -49,6 +51,7 @@ struct ReadRelay {
     shared: Arc<ReaderShared>,
     /// What its links' keys and masks and its waits between them are drawn from.
     entropy: Entropy,
+    tls: RelayTls,
 }
 
 /// The subscription's id on each relay.
@@ -74,9 +77,6 @@ impl RelayReader {
     /// The most events it holds that its holder has not taken.
     pub const MOST_HELD: usize = 1024;
 
-    /// The most relays it reads, a worker each.
-    pub const MOST_RELAYS: usize = 16;
-
     /// How long a link waits at each step of its opening.
     const OPEN_WAIT: Duration = Duration::from_secs(5);
 
@@ -87,11 +87,11 @@ impl RelayReader {
     /// waits draw their random bytes from `entropy`.
     pub fn start(relays: Vec<RelayUrl>, filter: &NostrFilter, entropy: Entropy) -> Self {
         assert!(
-            relays.len() <= Self::MOST_RELAYS,
-            "{} relays, past the {} a reader reads",
+            relays.len() <= MOST_RELAYS,
+            "{} relays, past the {MOST_RELAYS} a reader reads",
             relays.len(),
-            Self::MOST_RELAYS
         );
+        let tls = RelayTls::new();
         let shared = Arc::new(ReaderShared {
             held: WorkerLock::new(Held::default()),
             closing: Condvar::new(),
@@ -103,6 +103,7 @@ impl RelayReader {
                     filter: filter.clone(),
                     shared: Arc::clone(&shared),
                     entropy,
+                    tls: tls.clone(),
                 };
                 Worker::start(Job::RelayReader, move || relay.run())
             })
@@ -161,7 +162,7 @@ impl ReadRelay {
     /// each event of the subscription until the reader closes, which closes the subscription, or
     /// the link fails or the relay closes the subscription.
     fn read(&self, failures: &mut u32) -> Result<(), LinkError> {
-        let mut link = RelayLink::open(&self.url, RelayReader::OPEN_WAIT, self.entropy)?;
+        let mut link = RelayLink::open(&self.url, RelayReader::OPEN_WAIT, self.entropy, &self.tls)?;
         link.send(RelayCommand::Req {
             subscription: SUBSCRIPTION,
             filter: &self.filter,
