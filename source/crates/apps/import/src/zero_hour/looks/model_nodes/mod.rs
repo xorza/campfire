@@ -50,7 +50,7 @@ pub(crate) struct ModelBarrel {
 
 /// Where a carried model stands on its host's model: the pose at rest, on W3D's axes, of the
 /// host's node it is drawn at, and its own scale over its host's, as the client stands it rigid at
-/// that node at its own scale alone (02-engine-core.md, A model may be drawn at another's
+/// that node at its own scale alone (12-client.md, A model may be drawn at another's
 /// bone).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct HostNode {
@@ -245,7 +245,7 @@ impl ModelNodes {
     /// The launches of a weapon slot's barrels, in the order its shots take them, of each
     /// barrel's launch bone of the poses `pristine`, or the model's place along its `x` for a
     /// barrel of none, as `validateWeaponBarrelInfo` keeps the identity for it, of the model
-    /// drawn at `host`, in its host model's frame (02-engine-core.md, A carried model's barrels
+    /// drawn at `host`, in its host model's frame (12-client.md, A carried model's barrels
     /// are its carrier's); none when no barrel has one.
     pub(crate) fn launches(
         &self,

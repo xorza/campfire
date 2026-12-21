@@ -39,7 +39,10 @@ default-members = [
     "crates/base/common-derive",
     "crates/base/log",
     "crates/base/logging",
+    "crates/base/math",
     "crates/base/platform",
+    "crates/base/process-vitals",
+    "crates/base/random",
     "crates/base/schedule",
     "crates/base/store",
     "crates/base/threads",
@@ -69,7 +72,6 @@ default-members = [
     "crates/capabilities/projectiles",
     "crates/capabilities/stats",
     "crates/capabilities/vision",
-    "crates/network/net",
     "crates/network/net-bytes",
     "crates/network/net-channels",
     "crates/network/net-connection",
@@ -102,8 +104,8 @@ default-members = [
     "crates/session/protocol",
     "crates/session/relays",
     "crates/session/runner",
+    "crates/session/session",
     "crates/sim/geometry",
-    "crates/sim/math",
     "crates/sim/sim",
     "crates/test/measure",
     "crates/test/rules",
@@ -137,6 +139,7 @@ campfire-orders = { path = "crates/capabilities/orders" }
 campfire-production = { path = "crates/capabilities/production" }
 campfire-progression = { path = "crates/capabilities/progression" }
 campfire-projectiles = { path = "crates/capabilities/projectiles" }
+campfire-session = { path = "crates/session/session" }
 campfire-states = { path = "crates/capabilities/core/states" }
 campfire-stats = { path = "crates/capabilities/stats" }
 campfire-values = { path = "crates/capabilities/core/values" }
@@ -150,8 +153,7 @@ campfire-common-derive = { path = "crates/base/common-derive" }
 campfire-import = { path = "crates/apps/import" }
 campfire-log = { path = "crates/base/log" }
 campfire-logging = { path = "crates/base/logging" }
-campfire-math = { path = "crates/sim/math" }
-campfire-net = { path = "crates/network/net" }
+campfire-math = { path = "crates/base/math" }
 campfire-net-bytes = { path = "crates/network/net-bytes" }
 campfire-net-channels = { path = "crates/network/net-channels" }
 campfire-net-connection = { path = "crates/network/net-connection" }
@@ -189,6 +191,8 @@ campfire-names = { path = "crates/capabilities/core/names" }
 campfire-script = { path = "crates/capabilities/core/script" }
 campfire-sim = { path = "crates/sim/sim" }
 campfire-platform = { path = "crates/base/platform" }
+campfire-process-vitals = { path = "crates/base/process-vitals" }
+campfire-random = { path = "crates/base/random" }
 campfire-store = { path = "crates/base/store" }
 campfire-threads = { path = "crates/base/threads" }
 campfire-vitals = { path = "crates/base/vitals" }
@@ -207,7 +211,6 @@ bevy_derive = { version = "=0.20.1", default-features = false }
 bevy_ecs = { version = "=0.20.1", default-features = false }
 bevy_math = { version = "=0.20.1", default-features = false }
 bevy_platform = { version = "=0.20.1", default-features = false }
-bevy_reflect = { version = "=0.20.1", default-features = false }
 bevy_replicon = { version = "=0.45.11", default-features = false }
 bevy_state = { version = "=0.20.1", default-features = false }
 bevy_tasks = { version = "=0.20.1", default-features = false }

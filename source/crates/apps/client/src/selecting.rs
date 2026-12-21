@@ -38,9 +38,9 @@ use crate::selection::mob_leaders::MobLeaders;
 use crate::selection::{Selection, SelectionSystems, SelectionVoice};
 use crate::view::view_systems::ViewSystems;
 
-/// Keeps the selection of the player's own units (02-engine-core.md, A selection of the player's
+/// Keeps the selection of the player's own units (12-client.md, A selection of the player's
 /// own units): each frame, a unit the client no longer holds or that its player sold leaves it, and
-/// an empty selection takes the avatar. In a mode of `PlayerControl::Units` (02-engine-core.md, The
+/// an empty selection takes the avatar. In a mode of `PlayerControl::Units` (12-client.md, The
 /// mode says what a player selects), the left button selects: a click on one of them selects it
 /// alone, and a drag selects each whose ground point shows within the rectangle it draws; a click
 /// or a drag that meets none of them leaves the selection as it is, a sold one selected by neither,
@@ -206,8 +206,8 @@ impl SelectingPlugin {
     /// double click on a unit that walks every unit of its type the screen shows, or the map
     /// holds with the map key, and a drag each of the player's own units that walk its rectangle
     /// holds, a leader's spawn as its leader; with the add key they join the selection, and a
-    /// click's units all selected leave it (02-engine-core.md, A drag selects no
-    /// building; 02-engine-core.md, Shift adds, a double click takes a kind). One that
+    /// click's units all selected leave it (12-client.md, A drag selects no
+    /// building; 12-client.md, Shift adds, a double click takes a kind). One that
     /// meets none of them leaves the selection as it is.
     fn release(
         pointer: Pointer<'_, '_>,

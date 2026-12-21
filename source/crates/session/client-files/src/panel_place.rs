@@ -7,13 +7,13 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use crate::error::{CrowdedPlace, EmptyUpgrade};
 
 /// The buttons a look places on the command panel, each at its place, the first 1, as the HUD
-/// file's grid orders them (02-engine-core.md, A look places its buttons); at most one at a place.
+/// file's grid orders them (12-client.md, A look places its buttons); at most one at a place.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(transparent)]
 pub struct PanelPlaces(Vec<PanelPlace>);
 
 /// A panel an upgrade puts in place of a look's own: the tag its unit holds while it does, and its
-/// places, at least one (02-engine-core.md, An upgrade swaps a look's panel).
+/// places, at least one (12-client.md, An upgrade swaps a look's panel).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct PanelUpgrade {
     tag: DeclaredName,
@@ -36,7 +36,7 @@ pub struct PanelPlace {
 }
 
 /// What a panel's button does: the action of its unit's slots of the name, or a command
-/// (02-engine-core.md, The panel's commands are the engine's orders).
+/// (12-client.md, The panel's commands are the engine's orders).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PanelButton {
     Action(DeclaredName),
@@ -46,8 +46,8 @@ pub enum PanelButton {
 /// A command of the panel, each an order of the engine: a sale of a building, a stop, an attack
 /// move to a point, a producer's rally to a point, a container's exit of a rider, each place of
 /// one showing the next of its riders in their order, its evacuation of every rider, and a guard
-/// of a point, of every target or of air targets alone (02-engine-core.md, The client orders
-/// entries by the right click; 02-engine-core.md, The guard buttons aim at a point).
+/// of a point, of every target or of air targets alone (12-client.md, The client orders
+/// entries by the right click; 12-client.md, The guard buttons aim at a point).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, EnumAll, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PanelCommand {

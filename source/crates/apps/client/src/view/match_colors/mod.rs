@@ -23,8 +23,8 @@ use crate::view::wearer::Wearer;
 /// each player's, then each tint, in linear light: the build preview's, then each step of the fade
 /// of each tag mark's and of the selection flash's tint, from its first to its whole tint, of each
 /// wearer's color for a tint of the color its unit wears. A mesh's tag names its wearer's place and its tint's in it, so one material serves
-/// every player, and a player's new color repaints no mesh (02-engine-core.md, Match colors in the
-/// one material; 02-engine-core.md, A tag marks its unit).
+/// every player, and a player's new color repaints no mesh (12-client.md, Match colors in the
+/// one material; 12-client.md, A tag marks its unit).
 #[derive(Resource, Debug, Clone, PartialEq)]
 pub(crate) struct MatchColors {
     file: ColorsFile,
@@ -64,7 +64,7 @@ pub(crate) struct Paint {
 }
 
 /// How much of a model shows: all of it, or half, every other pixel of it, as a unit that hides
-/// draws (02-engine-core.md, A hiding unit draws translucent).
+/// draws (12-client.md, A hiding unit draws translucent).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum Opacity {
     #[default]

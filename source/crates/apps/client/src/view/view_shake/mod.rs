@@ -6,7 +6,7 @@ use campfire_client_files::ShakeCarry;
 
 use crate::view::view_dice::ViewDice;
 
-/// The shake of the view (02-engine-core.md, A shake is an effect's): its strength, the way it
+/// The shake of the view (12-client.md, A shake is an effect's): its strength, the way it
 /// pushes along the ground, and the offset of the camera and its pivot it gave at its last step,
 /// as `W3DView`'s shake, of the carry of the mode's effects file. The effects add to it and step
 /// it, and the camera stands at its offset.

@@ -1,8 +1,6 @@
 use core::fmt::Debug;
 use core::time::Duration;
 
-#[cfg(feature = "reflect")]
-use bevy_reflect::Reflect;
 use campfire_math::Num;
 use campfire_net_bytes::Reader;
 use campfire_net_bytes::SerializationError;
@@ -15,8 +13,6 @@ use crate::tick_range_error::TickRangeError;
 /// (11-net-stack/time.md, One number type). It compares at its full precision and travels as
 /// its top 8 bits.
 #[derive(Debug, Copy, Clone, Default, PartialEq, Eq, PartialOrd, Ord)]
-#[cfg_attr(feature = "reflect", derive(Reflect))]
-#[cfg_attr(feature = "reflect", reflect(opaque))]
 pub struct Overstep {
     value: Num,
 }

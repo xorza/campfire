@@ -27,7 +27,7 @@ use crate::view::package_source::PackageAssets;
 
 /// The icons the HUD file's tag marks show over their units' bars, each of a mark whose tag the
 /// match holds, in the marks' order: a unit shows the first whose tag it holds, at the frame of
-/// the match's tick, every icon of a mark at one frame (02-engine-core.md, A tag's mark may show
+/// the match's tick, every icon of a mark at one frame (12-client.md, A tag's mark may show
 /// an icon).
 #[derive(Resource, Debug, Default)]
 pub(crate) struct TagIcons {

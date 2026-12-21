@@ -295,7 +295,7 @@ impl<F: Fn(&str) -> Option<ArchivePath>> LayoutImport<'_, F> {
     /// The kind of the list box or combo box `window`, whose parts draw in images; none, written
     /// to the losses, for one of no data of its kind, or of data past what its kind holds: several
     /// rows taken, an edit box that takes text, columns of no width or past its own, a track that
-    /// draws an image, or no row shown (02-engine-core.md, A list's rows are its screen's).
+    /// draws an image, or no row shown (12-client.md, A list's rows are its screen's).
     fn list(&mut self, window: &WndWindow) -> Result<Option<WindowKind>, ZeroHourError> {
         let parts = &window.parts;
         let track_drawn = [
@@ -599,7 +599,7 @@ impl<F: Fn(&str) -> Option<ArchivePath>> LayoutImport<'_, F> {
     /// left, as `drawCheckBoxText` draws it; of an entry field or a combo box's edit box, past its
     /// margin; of a list's rows, past their columns' margin; each at its middle
     /// from top to bottom, at its font's size in pixels at 96 dots an inch, as `FontCharsClass`
-    /// makes it, an entry field's of no text (02-engine-core.md, An entry field starts empty); none
+    /// makes it, an entry field's of no text (12-client.md, An entry field starts empty); none
     /// for another kind, or, written to the losses, for a font of no size.
     fn text(&mut self, window: &WndWindow) -> Option<WindowText> {
         let align = match window.kind {

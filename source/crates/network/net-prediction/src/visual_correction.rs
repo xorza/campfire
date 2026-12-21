@@ -2,7 +2,6 @@ use core::fmt::Debug;
 use core::time::Duration;
 
 use bevy_ecs::prelude::*;
-use bevy_reflect::Reflect;
 
 /// The visual correction ends once it keeps less than this fraction of its recorded jump: a
 /// thousandth of a jump is below what a render shows, and an f32 decay that went on would only
@@ -14,7 +13,7 @@ pub(crate) const CONVERGED: f32 = 1.0 / 1024.0;
 ///
 /// The slot goes on with a corrected component's prediction history and stays, so a correction
 /// that starts or converges moves no entity between tables.
-#[derive(Component, Debug, Reflect)]
+#[derive(Component, Debug)]
 pub struct VisualCorrection<D>(pub Option<VisualOffset<D>>);
 
 impl<D> Default for VisualCorrection<D> {
@@ -24,7 +23,7 @@ impl<D> Default for VisualCorrection<D> {
 }
 
 /// One decaying correction.
-#[derive(Debug, Reflect)]
+#[derive(Debug)]
 pub struct VisualOffset<D> {
     /// The error between the original visual value and the new visual value.
     /// Will decay over time.

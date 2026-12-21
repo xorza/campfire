@@ -10,9 +10,9 @@ use campfire_threads::Parallel;
 
 use crate::workspace::Workspace;
 use crate::{
-    bans, capabilities, citations, cycles, dev_dependencies, errors, layers, manifests,
-    nextest_filters, platform, re_exports, source_files, suffixes, test_homes, test_modules,
-    test_support, trait_defaults, type_names, world,
+    bans, books, capabilities, citations, cycles, dev_dependencies, errors, layers, locals,
+    manifests, nextest_filters, patches, platform, re_exports, replicon_importers, source_files,
+    suffixes, test_homes, test_modules, test_support, trait_defaults, type_names, world,
 };
 
 /// A rule: its name, which is the path of its check, and the check, which panics on what breaks
@@ -30,7 +30,7 @@ macro_rules! rules {
     };
 }
 
-const RULES: [Rule; 56] = rules![
+const RULES: [Rule; 60] = rules![
     bans::each_banned_call_goes_through_its_proxy_alone,
     bans::a_crates_clippy_toml_is_the_workspaces_with_its_own_entries,
     bans::no_tick_reads_removals_that_age_with_the_app,
@@ -38,6 +38,7 @@ const RULES: [Rule; 56] = rules![
     bans::each_crate_a_match_runs_on_bans_floats,
     bans::no_crate_a_match_runs_on_reads_the_wall_clock,
     bans::no_drawing_of_the_match_reads_the_frames_time,
+    books::a_book_is_read_beside_its_world_by_reference,
     capabilities::genre_words::no_capability_names_a_genres_words,
     capabilities::genre_words::no_crate_names_a_game_outside_its_module,
     capabilities::lookups::a_name_is_looked_up_only_by_a_script_call_or_the_load,
@@ -51,6 +52,7 @@ const RULES: [Rule; 56] = rules![
     dev_dependencies::a_dev_dependency_adds_only_test_support,
     errors::every_error_the_workspace_writes_goes_through_its_report,
     layers::each_crate_requires_only_its_own_layer_or_lower,
+    locals::a_tick_systems_local_is_scratch,
     manifests::common_and_each_proxy_depend_on_their_listed_crates_alone,
     manifests::only_common_names_the_crate_of_its_derives,
     manifests::only_a_proxy_depends_on_the_crates_it_proxies,
@@ -69,10 +71,12 @@ const RULES: [Rule; 56] = rules![
     manifests::each_optional_dependency_is_named_by_dep_and_has_no_implicit_feature,
     manifests::an_optional_dependency_is_named_by_library_code,
     nextest_filters::each_nextest_filter_names_a_test,
+    patches::the_patch_table_holds_the_listed_patches_alone,
     platform::only_the_platform_module_names_an_os,
     re_exports::no_crate_re_exports_another_crate,
     re_exports::no_module_re_exports_its_own_crates_item,
     re_exports::no_module_names_a_sibling_by_the_roots_re_export,
+    replicon_importers::only_the_listed_crates_import_replicon,
     source_files::a_files_imports_go_std_then_other_crates_then_its_own,
     source_files::a_module_is_gated_by_a_bare_cfg_of_test_or_internals,
     suffixes::a_declared_name_keeps_its_suffix,

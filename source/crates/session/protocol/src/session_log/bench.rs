@@ -58,7 +58,7 @@ impl TickPackets {
     fn new(players: u32) -> Self {
         let server = TestKey::server();
         let terms = SessionTerms {
-            server_key: server.x_only_public_key().0,
+            server_key: TestKey::public(&server),
             tick_hz: NonZeroU32::new(30).expect("a rate"),
             inputs: InputRules::LAN,
             seed_commitment: SeedChain::new([9; 32], SegmentCount::MIN).commitment(),
@@ -83,7 +83,7 @@ impl TickPackets {
         let delegations: Vec<Delegation> = (0..players)
             .map(|player_slot| {
                 let granted = DelegationTerms {
-                    session_key: key(player_slot, 1).x_only_public_key().0,
+                    session_key: TestKey::public(&key(player_slot, 1)),
                     server_key: terms.server_key,
                     session_id,
                     seed_contribution: SeedContribution::new([4; 32]),

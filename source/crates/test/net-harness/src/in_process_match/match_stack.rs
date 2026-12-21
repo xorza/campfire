@@ -6,14 +6,16 @@ use bevy_state::app::StatesPlugin;
 use bevy_time::TimePlugin;
 use campfire_app_threads::OneThreadPlugins;
 use campfire_host::internals::TickHashes;
-use campfire_host::{Hosting, JoinRole, Os, Pace, ServerPin, SessionSigner, UnixClock};
+use campfire_host::{Hosting, JoinRole, Os, Pace, ServerPin, UnixClock};
 use campfire_math::TickRate;
-use campfire_net::{LocalPacePlugin, ServerPacePlugin, SimClientPlugin, SimServerPlugins};
+use campfire_net_endpoint::EndpointPlugin;
+use campfire_net_packets::EmulatedWires;
 use campfire_net_prediction::{PredictionSetup, RollbackMode};
 use campfire_net_stepper::StackLayer;
 use campfire_net_sync::LocalTimelineSync;
 use campfire_package::ModePackages;
 use campfire_protocol::internals::TestKey;
+use campfire_session::{LocalPacePlugin, ServerPacePlugin, SimClientSetup, SimServerPlugins};
 use campfire_values::TeamSet;
 
 use crate::in_process_match::InProcessMatch;
@@ -45,8 +47,11 @@ pub(crate) enum Joiner {
 }
 
 impl StackLayer for MatchStack {
-    /// None: each end's plugins hold what both run.
-    fn shared(&self, _: &mut App, _: TickRate) {}
+    /// The emulated wires' endpoints, which the stepper links each end over; each end's plugins
+    /// hold the rest of what both run.
+    fn shared(&self, app: &mut App, _: TickRate) {
+        app.add_plugins(EndpointPlugin::<EmulatedWires>::default());
+    }
 
     /// The client of `client`'s joiner, at the packages' default rate, following the pace and
     /// reading the clock.
@@ -66,12 +71,12 @@ impl StackLayer for MatchStack {
                 RollbackMode::Check,
             ),
         };
-        let sim_client = SimClientPlugin {
+        let sim_client = SimClientSetup {
             main: Arc::new(TestKey::client_signer(keys.main)),
             name: None,
-            session: SessionSigner::new(TestKey::client_signer(keys.session)),
+            session: TestKey::client_signer(keys.session),
             server: ServerPin {
-                key: TestKey::server().x_only_public_key().0,
+                key: TestKey::public(&TestKey::server()),
                 tls_key: InProcessMatch::tls_key(),
                 tick_hz,
             },
@@ -86,7 +91,7 @@ impl StackLayer for MatchStack {
             bot: None,
         };
         app.add_plugins((OneThreadPlugins, TimePlugin, StatesPlugin));
-        app.add_plugins(sim_client);
+        sim_client.install(app);
         app.add_plugins(LocalPacePlugin {
             pace: Arc::clone(&self.pace),
         });

@@ -35,7 +35,7 @@ use crate::window_layouts::window_skins::{LooksWhen, SkinsOf, WindowSkins, srgba
 use crate::window_layouts::window_state::WindowState;
 
 /// A window of a drawn layout, on its entity: its frame, whether the pointer highlights it, its
-/// skins and its text (02-engine-core.md, What a window draws). Bevy's `InteractionDisabled`
+/// skins and its text (12-client.md, What a window draws). Bevy's `InteractionDisabled`
 /// beside it disables it, with its widget's parts.
 #[derive(Component, Debug)]
 pub(crate) struct DrawnWindow {
@@ -93,7 +93,7 @@ impl DrawnWindow {
     /// skins, a check box's box, a slider's
     /// boxes, then its text, so its own children, spawned after, draw over them; a widget is made
     /// Bevy's widget of its kind, which takes no input when the window is disabled
-    /// (02-engine-core.md, Widgets are Bevy's).
+    /// (12-client.md, Widgets are Bevy's).
     pub(crate) fn spawn(
         commands: &mut Commands<'_, '_>,
         window: &LayoutWindow,
@@ -337,7 +337,7 @@ impl DrawnWindow {
 
     /// Shows each combo box's selected row's first cell in its edit box, its window's text, as its
     /// rows or its selection change; a list box's window holds no text of its own
-    /// (02-engine-core.md, A combo box opens its list below).
+    /// (12-client.md, A combo box opens its list below).
     pub(super) fn show_choice(
         lists: Query<'_, '_, (&Self, &DrawnList, &ListRows), Changed<DrawnList>>,
         selected: Query<'_, '_, Has<Selected>>,

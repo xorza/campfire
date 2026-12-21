@@ -10,7 +10,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 pub enum ConditionTest {
     /// The map holds a condition of its name, as a night map holds `night`; of a test of `own`,
     /// unless the unit holds its `lacked` tag, or whatever the map holds while the unit holds its
-    /// `held` tag, as Zero Hour's placed object draws its own night or snow (02-engine-core.md, A
+    /// `held` tag, as Zero Hour's placed object draws its own night or snow (12-client.md, A
     /// unit may hold or lack a map's condition of its own).
     Map {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -47,10 +47,10 @@ pub enum ConditionTest {
     /// producer's door opens before its unit leaves).
     Door { door: u8, stage: DoorStage },
     /// The unit's deploy is at `stage`, as Zero Hour's `UNPACKING`, `DEPLOYED` and `PACKING`
-    /// hold (02-engine-core.md, A door may follow its action's cooldown).
+    /// hold (12-client.md, A door may follow its action's cooldown).
     Deploy { stage: DoorStage },
     /// The unit's steer is at `stage`, as Zero Hour's `CENTER_TO_LEFT`, `LEFT_TO_CENTER`,
-    /// `CENTER_TO_RIGHT` and `RIGHT_TO_CENTER` hold, of a look that steers (02-engine-core.md, A
+    /// `CENTER_TO_RIGHT` and `RIGHT_TO_CENTER` hold, of a look that steers (12-client.md, A
     /// look may steer).
     Steer { stage: SteerStage },
 }

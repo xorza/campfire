@@ -4,7 +4,7 @@ use campfire_common::{Tick, Ticks};
 use campfire_sim::MatchRate;
 
 /// The announcements under way, as Zero Hour's `Eva` keeps its checks, stepped once a tick as
-/// `Eva::update` runs once a logic frame (02-engine-core.md, An announcement waits its turn): each
+/// `Eva::update` runs once a logic frame (12-client.md, An announcement waits its turn): each
 /// due one comes in, unless one of it is under way already, waits to be told, told it is not told
 /// again until its pause ends, and waiting past its expiry it is dropped; while no announcement
 /// speaks, the waiting one of the highest priority is told, the first to come of equals. At most

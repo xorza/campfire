@@ -9,14 +9,14 @@ pub(crate) mod marked_units;
 pub(crate) mod mob_leaders;
 
 /// The player's own units that a right click and the stop key order, in stable id order, each once
-/// (02-engine-core.md, A selection of the player's own units). A click or a drag that meets none of
+/// (12-client.md, A selection of the player's own units). A click or a drag that meets none of
 /// the player's units leaves it as it is; a unit the client no longer holds leaves it, and an empty
 /// selection takes the avatar, so a MOBA's player orders their avatar as before.
 #[derive(Resource, Debug, Default)]
 pub(crate) struct Selection(Vec<StableId>);
 
 /// What the player's pick of a selection, or an order to it, asks it to answer with, as the voice
-/// of its first unit of one (02-engine-core.md, A look names its voices): the selection's own pick
+/// of its first unit of one (12-client.md, A look names its voices): the selection's own pick
 /// asks it, as Zero Hour answers a selection the player makes, never one a death or a despawn
 /// changes.
 #[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,7 +37,7 @@ impl Selection {
 
     /// Selects `units` alone, of any order, each spawn that `led_by` gives a leader of as that
     /// leader, as Zero Hour shares one selection between a mob and its members
-    /// (02-engine-core.md, A member picks as its leader), a unit there more than once selected
+    /// (12-client.md, A member picks as its leader), a unit there more than once selected
     /// once; none leaves the selection as it is. Whether it changed.
     pub(crate) fn pick(
         &mut self,
@@ -63,7 +63,7 @@ impl Selection {
     }
 
     /// Adds `units`, as `pick` takes them, to the units it holds, as Zero Hour's prefer-selection
-    /// key adds them (02-engine-core.md, Shift adds, a double click takes a kind);
+    /// key adds them (12-client.md, Shift adds, a double click takes a kind);
     /// whether it changed.
     pub(crate) fn add(
         &mut self,

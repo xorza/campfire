@@ -18,8 +18,8 @@ use tracing::error;
 use crate::engine_text::{EngineMessage, EngineText};
 use crate::view::client_data::ClientLoad;
 
-/// What the panel draws of its buttons, as the packages' client files give it (02-engine-core.md, A
-/// button's look is its action's; 02-engine-core.md, A look places its buttons): the HUD file's
+/// What the panel draws of its buttons, as the packages' client files give it (12-client.md, A
+/// button's look is its action's; 12-client.md, A look places its buttons): the HUD file's
 /// grid and how a button shows its work's progress, the face of each action whose look gives one
 /// and of each command, the description of each whose look gives one, the places of each unit
 /// type's look's buttons, by type, none for a look that places none, with the places its upgrades
@@ -39,7 +39,7 @@ pub(super) struct PanelLooks {
 }
 
 /// How a button shows the progress of its work: a bar along its foot, or a clock of its color
-/// over it (02-engine-core.md, A button's clock shows what remains).
+/// over it (12-client.md, A button's clock shows what remains).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) enum ProgressLook {
     Bar,
@@ -58,7 +58,7 @@ impl From<ButtonProgress> for ProgressLook {
 }
 
 /// The places of a type's look's buttons, and those each of its upgrades puts in their stead while
-/// its unit holds its tag, in the look's order (02-engine-core.md, An upgrade swaps a look's
+/// its unit holds its tag, in the look's order (12-client.md, An upgrade swaps a look's
 /// panel).
 #[derive(Debug, Default)]
 pub(super) struct TypePlaces {

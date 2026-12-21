@@ -21,7 +21,7 @@ pub struct TrimmedText<const MOST_CHARS: usize>(Box<str>);
 pub type ChatText = TrimmedText<255>;
 
 /// A player's name, as they set it: past any game's entry field, Zero Hour's 12 among them
-/// (02-engine-core.md, The name is a setting).
+/// (12-client.md, The name is a setting).
 pub type PlayerName = TrimmedText<32>;
 
 impl<const MOST_CHARS: usize> TrimmedText<MOST_CHARS> {
@@ -52,7 +52,7 @@ impl PlayerName {
     const OF_KEY_CHARS: usize = 12;
 
     /// The name of a player who set none: the first twelve characters of their main key's NIP-19
-    /// `npub`, as Nostr's clients show a key of no profile (02-engine-core.md, The name is a
+    /// `npub`, as Nostr's clients show a key of no profile (12-client.md, The name is a
     /// setting).
     pub fn of_key(key: &MainKey) -> Self {
         let mut npub = String::new();

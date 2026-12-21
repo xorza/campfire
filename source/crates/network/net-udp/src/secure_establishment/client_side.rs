@@ -8,12 +8,12 @@ use std::sync::Arc;
 use bytes::Bytes;
 use campfire_common::{ChannelBinding, Secret};
 use campfire_net_core::Instant;
-use campfire_net_core::Random;
 use campfire_net_packets::{
     ClientEstablish, ConnectionId, Datagram, Establish, Established, Establishing, Outbound,
     Protection, ReadCost,
 };
 use campfire_net_payload::UnlinkReason;
+use campfire_random::Random;
 use rustls::AlertDescription;
 use rustls::pki_types::ServerName;
 use rustls::quic::{ClientConnection, Connection, KeyChange, Keys, Version};

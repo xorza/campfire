@@ -22,7 +22,7 @@ type Felled = (&'static Toppled, &'static UnitType, &'static Drawing);
 type FelledNow = (Or<(Added<Toppled>, Added<Drawing>)>, Allow<Unpredicted>);
 
 /// Navigation's part of the effects: the fall of a felled unit's drawing, so the effects name no
-/// part of navigation's (02-engine-core.md, The client's part of a capability is its own
+/// part of navigation's (12-client.md, The client's part of a capability is its own
 /// module).
 #[derive(Debug)]
 pub(crate) struct TopplePlaysPlugin;
@@ -37,7 +37,7 @@ impl TopplePlaysPlugin {
     /// Fells the drawing of each unit felled since the last frame whose type's look falls, or drawn
     /// since felled, as one that enters the client's sight, from now, away from its feller at the
     /// speed of its feller's move step at the match's rate; and stands again the drawing of a unit
-    /// whose fall a rollback took back (02-engine-core.md, A dying look may sink, collapse or
+    /// whose fall a rollback took back (12-client.md, A dying look may sink, collapse or
     /// fall).
     fn fell(
         (plays, time, rate): (

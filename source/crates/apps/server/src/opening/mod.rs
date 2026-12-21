@@ -7,12 +7,12 @@ use campfire_host::{Publisher, RestoredSession, ServerBots, ServerDir, ServerSet
 use campfire_mode::{
     OptionPicks, OptionValue, PlayerSlotPick, PlayerSlotPicks, SlotTeams, TeamManifest, TeamPick,
 };
-use campfire_net::{
-    Lobby, LobbyOpening, LobbyStart, PendingRestore, SessionOpening, UncheckedRestore,
-};
 use campfire_package::ModePackages;
 use campfire_protocol::SessionTerms;
 use campfire_runner::SessionRules;
+use campfire_session::{
+    Lobby, LobbyOpening, LobbyStart, PendingRestore, SessionOpening, UncheckedRestore,
+};
 use campfire_visibility::{HostVisibility, Visibility};
 
 use crate::opening::error::OpeningError;

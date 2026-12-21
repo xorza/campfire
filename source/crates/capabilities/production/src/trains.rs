@@ -9,7 +9,7 @@ use campfire_actions::{
     Payer, Price, ProgressIndexes, Purse, SlotCommit, SlotTimes, StartChecked,
 };
 use campfire_common::Tick;
-use campfire_declarations::{ById, RoleForm};
+use campfire_declarations::{BookWorld, ById, RoleForm};
 use campfire_players::{PlayerResources, PlayerRows, PlayerRowsMut, PlayersWorld, ResourceAmount};
 use campfire_sim::{DueIndex, DueUnit, EntityIndex, Keyed, Ordered, SimTick, StableId, UnitDues};
 use campfire_stats::{PlayerModifiers, PoolBook, Stats, StatsWorld, UnitPools};
@@ -273,8 +273,8 @@ impl Trains {
                     break;
                 }
                 world.resource_scope(|world, mut index: Mut<'_, DueIndex<TrainQueue>>| {
-                    world.resource_scope(|world, actions: Mut<'_, ActionBook>| {
-                        let pace = Self::pace(world, &actions, entity);
+                    world.with_book(|world, actions: &ActionBook| {
+                        let pace = Self::pace(world, actions, entity);
                         let mut queue = world.get_mut::<TrainQueue>(entity).expect("a producer");
                         let dues = &mut UnitDues::new(&mut index, trainer, entity);
                         queue.remove(0, now, pace, dues);
@@ -379,7 +379,8 @@ impl Trains {
         dead: Query<'_, '_, (&StableId, &MadeAt), Added<Dead>>,
         mut producers: Query<'_, '_, (&mut HeldPlaces, Option<&mut Doors>)>,
     ) {
-        for (&unit, &MadeAt { producer, place }) in &dead {
+        for (&unit, made) in &dead {
+            let (producer, place) = (made.producer(), made.place());
             let held = index
                 .get(producer)
                 .and_then(|producer| producers.get_mut(producer).ok());

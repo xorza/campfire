@@ -388,7 +388,7 @@ impl UnitDrawings {
 
     /// Adds each received unit's new sim place and facing to its drawing's track, at the tick of
     /// the newest state the client holds, after a stop at its last spot through the newest it held
-    /// the frame before, as the unit stood until then (02-engine-core.md, A received unit is
+    /// the frame before, as the unit stood until then (12-client.md, A received unit is
     /// drawn on the interpolation timeline).
     pub(super) fn follow(
         (newest, mut held): (Res<'_, ReceivedTick>, Local<'_, ReceivedTick>),
@@ -416,7 +416,7 @@ impl UnitDrawings {
 
     /// Moves each root along its glide, by the frame's clocks as they run now, at any speed of a
     /// local match, a dying one by its dying's pose from there, and turns a living one that
-    /// sways by its sway at the time drawn (02-engine-core.md, A drawing sways in the breeze).
+    /// sways by its sway at the time drawn (12-client.md, A drawing sways in the breeze).
     pub(super) fn glide(
         time: Res<'_, Time<ViewClock>>,
         clocks: FrameClocks<'_>,
@@ -453,7 +453,7 @@ impl UnitDrawings {
         }
     }
 
-    /// Hides the drawing of a unit that leaves the world, as a rider does (02-engine-core.md, The
+    /// Hides the drawing of a unit that leaves the world, as a rider does (12-client.md, The
     /// client orders entries by the right click).
     pub(super) fn hide(
         added: On<'_, '_, Add<Disabled>>,

@@ -23,7 +23,7 @@ use crate::shell::campaign_run::CampaignRun;
 pub(crate) struct MatchProgram(pub(crate) PathBuf);
 
 /// The match the shell plays, a process of its own, while which the shell has no window, and the
-/// campaign it is a mission of, whose victory plays the next (02-engine-core.md, A match is the
+/// campaign it is a mission of, whose victory plays the next (12-client.md, A match is the
 /// shell's child process; campaign.md, A mission's end reaches the shell).
 #[derive(Resource, Debug)]
 pub(crate) struct MatchProcess {

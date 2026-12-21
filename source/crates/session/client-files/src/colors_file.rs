@@ -12,7 +12,7 @@ use crate::error::ColorsFileError;
 /// A mode's `client/colors.toml`: the color of each team, in sRGB of 8 bits a channel, by the
 /// team's index, a team past the list taking the list's colors again from its first; and, in a
 /// mode whose players pick their own, the color of each value of that choice; a mode of no file
-/// takes the engine's teams' (02-engine-core.md, Match colors in the one material).
+/// takes the engine's teams' (12-client.md, Match colors in the one material).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ColorsFile {
     teams: Vec<[u8; 3]>,

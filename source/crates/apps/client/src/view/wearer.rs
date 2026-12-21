@@ -2,7 +2,7 @@ use campfire_common::PlayerSlot;
 use campfire_values::Team;
 
 /// Whose color a drawing wears: a player's, of a unit it owns, or a team's, of one no player does
-/// (02-engine-core.md, Match colors in the one material).
+/// (12-client.md, Match colors in the one material).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Wearer {
     Team(Team),

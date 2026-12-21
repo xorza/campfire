@@ -4,7 +4,7 @@ What a third party needs to read and verify session logs, and to build a storefr
 
 ## Scope and versioning
 
-- **The protocol is apart from replication.** State replication between client and server (`net`) is internal, as both run the same engine release; a client and a replay come from the release the log names. The protocol has its own version, which every log and event states.
+- **The protocol is apart from replication.** State replication between client and server (`session`) is internal, as both run the same engine release; a client and a replay come from the release the log names. The protocol has its own version, which every log and event states.
 
 ## Encoding and cryptography
 

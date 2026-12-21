@@ -27,8 +27,8 @@ use bevy::ui::{Node, PositionType, RelativeCursorPosition, Val};
 use campfire_client_files::{Minimap, RadarShown};
 use campfire_mode::MatchStage;
 use campfire_names::MatchNames;
-use campfire_net::PendingOrders;
 use campfire_orders::OrdersDirective;
+use campfire_session::PendingOrders;
 use campfire_sim::{MatchRate, Position, SimTick, Unpredicted};
 use campfire_units::{Dead, Owner, PlayArea, TypeOriginBook};
 use campfire_values::{NameId, Tag, UnitTags, UnitType};
@@ -105,10 +105,10 @@ enum Radar {
 struct MinimapNode;
 
 /// The minimap: a node at the window's bottom left, or in the control bar's window of it once the
-/// bar lays (02-engine-core.md, The HUD's parts draw in the bar's windows), of the terrain, the
+/// bar lays (12-client.md, The HUD's parts draw in the bar's windows), of the terrain, the
 /// fog, the units its player sees and the camera's view, shown while its player holds a radar,
 /// which a click moves the camera from and a right click orders the selection's move from
-/// (02-engine-core.md, A minimap click moves the camera, a right click orders a move).
+/// (12-client.md, A minimap click moves the camera, a right click orders a move).
 #[derive(Debug)]
 pub(crate) struct MinimapPlugin;
 
@@ -224,7 +224,7 @@ impl Frame {
     /// cells of its two ends; none for a segment that misses the grid, or whose end is no point.
     /// The segment is cut on the grid's rectangle before it becomes cells, as Liang and Barsky
     /// clip a line, so a line to a point however far past the minimap keeps its slope and is
-    /// drawn up to the edge (02-engine-core.md, A segment is clipped before it becomes cells). In
+    /// drawn up to the edge (12-client.md, A segment is clipped before it becomes cells). In
     /// `f64`, as an end 10⁹ m away leaves an `f32` no cell's width.
     #[expect(
         clippy::cast_sign_loss,

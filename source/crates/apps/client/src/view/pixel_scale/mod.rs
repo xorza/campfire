@@ -4,7 +4,7 @@ use bevy::transform::components::Transform;
 
 /// How the camera shows the world on a screen: its place, its projection, and the screen's
 /// height in logical pixels, by which a stand's unit is made a pixel at the stand's depth
-/// (02-engine-core.md, Bars in screen space).
+/// (12-client.md, Bars in screen space).
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct PixelScale {
     eye: Transform,

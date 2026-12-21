@@ -1,12 +1,9 @@
-#[cfg(feature = "reflect")]
-use bevy_reflect::Reflect;
 use serde::{Deserialize, Serialize};
 
 /// Why an end closed a link, which an IO layer carries to the peer where its protocol can, in its
 /// close. The codes below [`AppCode::FIRST`] are the stack's own; an app
 /// names its own from there up, and reads a peer's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "reflect", derive(Reflect))]
 #[serde(transparent)]
 pub struct AppCode(u64);
 

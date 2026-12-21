@@ -7,7 +7,7 @@ use campfire_common::{
     AfterLeave, MapName, PackageFingerprint, SegmentSeed, StateHash, Ticks, Version,
 };
 use campfire_threads::Parallel;
-use secp256k1::{Keypair, XOnlyPublicKey};
+use secp256k1::Keypair;
 
 use super::*;
 
@@ -25,6 +25,7 @@ use crate::player_input::PlayerInput;
 use crate::player_slot_change::PlayerSlotChangeKind;
 use crate::player_slot_change::Taken;
 use crate::player_slot_plan::PlayerSlotPlan;
+use crate::public_key::PublicKey;
 use crate::seed_chain::SeedChain;
 use crate::seed_chain::segment_count::SegmentCount;
 use crate::server_input::error::ServerInputDecodeError;
@@ -66,12 +67,12 @@ const DEPENDENCIES: [PackageFingerprint; 2] = [
 ];
 
 /// An x-only key of the bytes `[byte; 32]`, which must be the x of a point on the curve.
-fn x_only(byte: u8) -> XOnlyPublicKey {
-    XOnlyPublicKey::from_byte_array([byte; 32]).unwrap()
+fn x_only(byte: u8) -> PublicKey {
+    PublicKey::from_bytes(&[byte; 32]).unwrap()
 }
 
-fn server_key() -> XOnlyPublicKey {
-    TestKey::server().x_only_public_key().0
+fn server_key() -> PublicKey {
+    TestKey::public(&TestKey::server())
 }
 
 /// Player `player_slot`'s session key.
@@ -83,7 +84,7 @@ fn session_key(player_slot: u32) -> Keypair {
 /// its terms.
 fn delegation_with(player_slot: u32, change: impl FnOnce(&mut DelegationTerms)) -> Delegation {
     let mut terms = DelegationTerms {
-        session_key: session_key(player_slot).x_only_public_key().0,
+        session_key: TestKey::public(&session_key(player_slot)),
         server_key: server_key(),
         session_id: session_id(),
         seed_contribution: SeedContribution::new(CONTRIBUTIONS[player_slot as usize]),
@@ -892,7 +893,7 @@ fn a_delegation_for_another_server_or_session_is_refused() {
     // The id, as the protocol spells it (05-protocol-spec.md, Keys).
     let mut spelled = Hasher::new_derive_key("campfire/session-id/v7");
     spelled
-        .update(&server_key().to_byte_array())
+        .update(&server_key().to_bytes())
         .update(&300_u32.to_le_bytes())
         .update(&2_u64.to_le_bytes())
         .update(&4_u32.to_le_bytes())
@@ -1009,7 +1010,7 @@ fn frame(
 ) -> Vec<u8> {
     let mut bytes = b"campfire/session-log/v15".to_vec();
     let terms = &header.terms;
-    put(&mut bytes, &terms.server_key.to_byte_array());
+    put(&mut bytes, &terms.server_key.to_bytes());
     put(&mut bytes, &terms.tick_hz);
     put(&mut bytes, &terms.inputs.max_lead);
     put(&mut bytes, &terms.inputs.max_payload_len);
@@ -1142,7 +1143,7 @@ fn a_log_file_has_its_layout() {
     let expected = [
         &b"campfire/session-log/v15"[..],
         // The terms, and no session id: it is their hash.
-        &server_key().to_byte_array(),
+        &server_key().to_bytes(),
         // 300 ticks a second = 0b10_0101100: varint 0xAC 0x02. Max input lead 2, payload length
         // 4, inputs per tick 2.
         &[0xAC, 0x02, 2, 4, 2],
@@ -1425,7 +1426,7 @@ fn mixed_terms() -> SessionTerms {
 /// session key of player `key`.
 fn mixed_delegation(main: u32, key: u32) -> Delegation {
     let terms = DelegationTerms {
-        session_key: session_key(key).x_only_public_key().0,
+        session_key: TestKey::public(&session_key(key)),
         server_key: server_key(),
         session_id: mixed_terms().session_id(),
         seed_contribution: SeedContribution::new([6; 32]),
@@ -1681,7 +1682,7 @@ fn a_leave_and_a_join_change_who_controls_a_player_slot_and_the_log_replays_them
     assert_eq!(*delegation.main_key(), main(1));
     assert_eq!(
         delegation.terms().session_key,
-        session_key(1).x_only_public_key().0
+        TestKey::public(&session_key(1))
     );
     let joiner = Controller::Player {
         delegation: &delegation,

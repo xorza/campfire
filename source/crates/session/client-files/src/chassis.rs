@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 
 /// How a unit's drawing pitches, rolls and turns by its locomotor's appearance, as Zero Hour's
 /// `Drawable::calcPhysicsXform` moves it, each step of the effects file: on springs, as a tank's,
-/// a car's or a flier's, or by its thrust, as a missile's (02-engine-core.md, A chassis rides its
+/// a car's or a flier's, or by its thrust, as a missile's (12-client.md, A chassis rides its
 /// locomotor's way).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -12,7 +12,7 @@ pub enum Chassis {
     Thrust(ThrustChassis),
 }
 
-/// A chassis on springs (02-engine-core.md, A chassis follows the ground on springs): the
+/// A chassis on springs (12-client.md, A chassis follows the ground on springs): the
 /// stiffness and the damping of its pitch's and its roll's springs, each a share a step, the
 /// share of each step's change its axes keep, the pitch and the roll a step's change of velocity
 /// along and across its facing, in metres a step, kicks it by, the most it pitches up as it
@@ -35,7 +35,7 @@ pub struct SprungChassis {
     pub rock: Option<Rock>,
 }
 
-/// A floating drawing's rock (02-engine-core.md, A floating drawing rocks with the match's
+/// A floating drawing's rock (12-client.md, A floating drawing rocks with the match's
 /// steps): its pitch's and its roll's sways, each along a sine of the effects' steps since the
 /// match's start, so every floating drawing rocks with every other, turned before its springs'
 /// pose, as Zero Hour's `FloatUpdate` sets its drawing's instance matrix each frame.
@@ -68,7 +68,7 @@ pub struct Wobble {
 
 /// What a chassis rides on: treads, which follow the ground; four wheels, which follow it, bounce
 /// and lift the body as it tilts off it; a motorcycle's two, which do the same but never roll; or
-/// the air, where it levels and tilts by its velocity (02-engine-core.md, A chassis rides its
+/// the air, where it levels and tilts by its velocity (12-client.md, A chassis rides its
 /// locomotor's way).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -93,7 +93,7 @@ pub struct WheelRide {
     pub width: Num,
 }
 
-/// A wheel's suspension (02-engine-core.md, A suspension steers and lowers its wheels): the
+/// A wheel's suspension (12-client.md, A suspension steers and lowers its wheels): the
 /// lowest offset its wheels drop to, in metres up, and the radians its front wheels steer while
 /// its unit turns.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -9,7 +9,7 @@ use campfire_values::UnitType;
 
 /// The door times of each type of producer of doors, as production's part of the looks gives
 /// them as the client starts, so a door's look names no book of production's; none in a mode of
-/// no production (02-engine-core.md, A client module list).
+/// no production (12-client.md, A client module list).
 #[derive(Resource, Debug, Default)]
 pub(crate) struct ProducerDoors(BTreeMap<UnitType, DoorTimes>);
 

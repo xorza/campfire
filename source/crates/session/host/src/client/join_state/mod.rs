@@ -719,14 +719,14 @@ pub(crate) mod internals {
     use std::num::NonZeroU32;
     use std::sync::Arc;
 
+    use campfire_common::TlsKey;
     use campfire_common::{ChannelBinding, PlayerSlot, Tick};
     use campfire_mode::HostPicks;
-    use campfire_net_core::{NetTick, TlsKey};
+    use campfire_net_core::NetTick;
     use campfire_package::ModePackages;
     use campfire_protocol::internals::TestKey;
     use campfire_protocol::{
-        ConnectChallenge, Entropy, InputHash, InputRules, PlayerSlotPlan, SeedChain, SegmentCount,
-        Signer,
+        ConnectChallenge, InputHash, InputRules, PlayerSlotPlan, SeedChain, SegmentCount,
     };
     use campfire_runner::{HostChoices, SessionRules};
     use campfire_values::Team;
@@ -745,12 +745,12 @@ pub(crate) mod internals {
         /// at `tick_hz`, and waits for its offer, as a client stands before it joins.
         pub fn waiting(packages: Arc<ModePackages>, tick_hz: NonZeroU32) -> Self {
             let server = ServerPin {
-                key: TestKey::of(8).x_only_public_key().0,
+                key: TestKey::public(&TestKey::of(8)),
                 tls_key: TlsKey::new([3; 32]),
                 tick_hz,
             };
             Self::new(Joining {
-                main: Arc::new(Signer::new(TestKey::of(1), Entropy::Fixed(6))),
+                main: Arc::new(TestKey::signer_with(TestKey::of(1), 6)),
                 name: None,
                 server,
                 role: JoinRole::Play,
@@ -764,7 +764,7 @@ pub(crate) mod internals {
         pub fn in_match(packages: Arc<ModePackages>, tick_hz: NonZeroU32) -> Self {
             let rules = SessionRules::of(&packages);
             let choices = HostChoices {
-                server_key: TestKey::of(8).x_only_public_key().0,
+                server_key: TestKey::public(&TestKey::of(8)),
                 seed_commitment: SeedChain::new([7; 32], SegmentCount::MIN).commitment(),
                 tick_hz,
                 inputs: InputRules::LAN,
@@ -778,7 +778,7 @@ pub(crate) mod internals {
                 challenge: ConnectChallenge::new([9; 32]),
             };
             let mut state = Self::waiting(packages, tick_hz);
-            let mut signer = Signer::new(TestKey::of(2), Entropy::Fixed(6));
+            let mut signer = TestKey::signer_with(TestKey::of(2), 6);
             let binding = ChannelBinding::new([3; 32]);
             let answer = state.answer(&offer, &binding, &mut signer, TestKey::NOW);
             answer

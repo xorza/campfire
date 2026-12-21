@@ -8,7 +8,7 @@ use tracing::error;
 use crate::player_settings;
 
 /// The player's settings as the shell holds them, read as it opens, and the data directory it
-/// writes them into, as its options menu and its lobby change them (02-engine-core.md, The
+/// writes them into, as its options menu and its lobby change them (12-client.md, The
 /// player's settings are a file).
 #[derive(Resource, Debug)]
 pub(crate) struct ShellSettings {

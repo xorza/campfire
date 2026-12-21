@@ -3,8 +3,8 @@ use bevy::ecs::query::{Allow, Has};
 use bevy::ecs::schedule::IntoScheduleConfigs;
 use bevy::ecs::system::{Query, Res, ResMut};
 use campfire_capabilities::Directive;
-use campfire_net::PendingOrders;
 use campfire_production::{ProductionDirective, RallyTarget, TrainQueue};
+use campfire_session::PendingOrders;
 use campfire_sim::{EntityIndex, Unpredicted};
 use campfire_units::MoveStep;
 
@@ -13,7 +13,7 @@ use crate::selection::Selection;
 use crate::view::float_num;
 
 /// A right click with producers selected and no walker sets their rally point at the unit under
-/// the cursor or the ground point (02-engine-core.md, A command panel from the actions), and takes
+/// the cursor or the ground point (12-client.md, A command panel from the actions), and takes
 /// the click.
 #[derive(Debug)]
 pub(crate) struct RallyClickPlugin;

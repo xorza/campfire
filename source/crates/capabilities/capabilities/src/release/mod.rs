@@ -40,6 +40,7 @@ use crate::books::load_names::LoadNames;
 use crate::books::units_seed::UnitsSeed;
 use crate::bot::bots::Bots;
 use crate::release::api_binder::ApiBinder;
+use crate::release::built_steps::BuiltSteps;
 use crate::release::declaring::{Declaring, ScriptedPart};
 use crate::release::error::{CapabilityError, CheckedBooksError};
 use crate::release::installing::{Installing, ModuleWalk};
@@ -52,6 +53,7 @@ use crate::release::state_clear::StateClear;
 use crate::release::state_only::StateOnly;
 
 mod api_binder;
+mod built_steps;
 #[cfg(feature = "internals")]
 pub(crate) mod client_holds;
 mod declaring;
@@ -277,7 +279,7 @@ impl Release {
         }
         Self::install_systems(&mut sim, &install);
         if !matches!(kind, MatchKind::Rules) {
-            Navigation::load_map(sim.fields().world);
+            BuiltSteps::of(set).run(sim.fields().world);
         }
         match kind {
             MatchKind::Rules | MatchKind::Predicting => {}
@@ -472,7 +474,6 @@ pub(crate) mod internals {
     use campfire_geometry::Bounds;
     use campfire_math::Num;
     use campfire_mode::{MapData, ModeData, ModeInputs, ModeSetup};
-    use campfire_navigation::Navigation;
     use campfire_script::{Hook, ScriptApi, ScriptHost, ScriptUses};
     use campfire_sim::MatchRate;
     use campfire_sim::internals::SimWorldInternals;
@@ -489,6 +490,7 @@ pub(crate) mod internals {
     use crate::books::book_input::BookInput;
     use crate::fixtures::stats::StatsFixtures;
     use crate::release::Release;
+    use crate::release::built_steps::BuiltSteps;
     use crate::release::client_holds::ClientHolds;
     use crate::release::r#match::Match;
     use crate::release::release_catalog::ReleaseCatalog;
@@ -589,7 +591,8 @@ pub(crate) mod internals {
                 world.resource::<MatchFacts>().role.scripts(),
                 "the mode installs into a match that runs scripts"
             );
-            Navigation::load_map(world);
+            let set = world.resource::<MatchFacts>().set;
+            BuiltSteps::of(set).run(world);
             let mut sim = SimWorldBuilder::reopen(world);
             Self::load_mode(&mut sim, setup, inputs);
             if open {

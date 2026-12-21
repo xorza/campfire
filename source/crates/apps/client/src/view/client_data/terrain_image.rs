@@ -12,7 +12,7 @@ use tracing::error;
 
 use crate::view::client_data::ClientLoad;
 
-/// A terrain's texture, composed as a terrain file says (02-engine-core.md, The terrain's texture
+/// A terrain's texture, composed as a terrain file says (12-client.md, The terrain's texture
 /// is composed at load): at each level, each copy of a package texture's rectangle in order, then
 /// each border wrap. A copy whose texture does not read, holds fewer levels than the terrain, or
 /// lacks its rectangle, leaves its place opaque black, logged.

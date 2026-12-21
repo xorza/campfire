@@ -7,8 +7,8 @@ use crate::error::LobbyMenuError;
 /// The shell's lobby: its layout, its list of the sessions listed on the player's relays, its
 /// buttons that join the chosen session and go back to the main menu, its button that hosts a
 /// session, when it has one, where the player sets their name, the list of the players in the
-/// lobby, its chat, and what it shows of the chosen session (02-engine-core.md, The lobby is a
-/// screen of the shell; 02-engine-core.md, The name is a setting; 05-protocol-spec.md, Presence is
+/// lobby, its chat, and what it shows of the chosen session (12-client.md, The lobby is a
+/// screen of the shell; 12-client.md, The name is a setting; 05-protocol-spec.md, Presence is
 /// an addressable event; 05-protocol-spec.md, A line of chat is an ephemeral event;
 /// 05-protocol-spec.md, A listing names its players; 08-sessions.md, The host's server runs in the
 /// client).

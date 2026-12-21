@@ -24,11 +24,13 @@ campfire-log = { workspace = true, features = ["internals"] }
 campfire-math = { workspace = true, features = ["internals"] }
 campfire-measure.workspace = true
 campfire-mode = { workspace = true, features = ["internals"] }
-campfire-net = { workspace = true, features = ["internals"] }
+campfire-session = { workspace = true, features = ["internals"] }
 campfire-net-connection.workspace = true
 campfire-net-core.workspace = true
 campfire-net-emulator = { workspace = true, features = ["internals"] }
+campfire-net-endpoint.workspace = true
 campfire-net-link.workspace = true
+campfire-net-packets.workspace = true
 campfire-net-payload = { workspace = true, features = ["internals"] }
 campfire-net-prediction = { workspace = true, features = ["internals"] }
 campfire-net-replication = { workspace = true, features = ["internals"] }

@@ -14,31 +14,34 @@
 
 use std::env;
 use std::net::SocketAddr;
+use std::num::NonZeroUsize;
 use std::path::Path;
 use std::process::ExitCode;
 use std::sync::Arc;
 
 use bevy_app::Last;
-use campfire_common::ErrorReport;
+use campfire_common::{ErrorReport, TlsKey};
 use campfire_console::GameRole;
 use campfire_host::{
     ConsoleStdio, JournalFailed, KeyFile, Listening, Os, ProcessVitalsLost, Publisher,
     RestoredSession, ServerBots, ServerDir, ServerSetup, exit_code,
 };
 use campfire_log::LogEvent;
-use campfire_logging::{LogTap, Logging};
-use campfire_net::{
-    LobbyOpenError, ServerAppSetup, ServerRun, SessionLister, SessionOpening, UdpLinks,
-};
-use campfire_net_core::TlsKey;
+use campfire_log::LogTap;
+use campfire_logging::Logging;
 use campfire_net_endpoint::Endpoint;
 use campfire_net_port_map::PortMap;
 use campfire_net_socket::ServerSocket;
 use campfire_package::ModePackages;
 use campfire_package_disk::PackageDir;
 use campfire_platform::StopSignals;
+use campfire_process_vitals::ProcessVitals;
 use campfire_protocol::{ListingFields, ListingPhase};
-use campfire_vitals::{CountingAllocator, ProcessVitals};
+use campfire_relays::RelayWriter;
+use campfire_session::{
+    LobbyOpenError, ServerAppSetup, ServerRun, SessionLister, SessionOpening, UdpLinks,
+};
+use campfire_vitals::{CountingAllocator, ProcessReader};
 use tracing::{error, info};
 
 use crate::command_line::{Args, CommandLine, ConsoleArg, ListingArgs};
@@ -60,7 +63,7 @@ static ALLOCATOR: CountingAllocator = CountingAllocator::new();
 const TERMINAL_FILTER: &str = "info,campfire_vitals=warn";
 /// What the log file holds when `CAMPFIRE_LOG_FILTER` does not say: Campfire's messages down to
 /// `debug`, and the stack's rollbacks; of the rest, `info` and above.
-const FILE_FILTER: &str = "info,campfire_server=debug,campfire_host=debug,campfire_net=debug,campfire_runner=debug,\
+const FILE_FILTER: &str = "info,campfire_server=debug,campfire_host=debug,campfire_session=debug,campfire_runner=debug,\
                            campfire_script=debug,campfire_net_prediction=debug";
 
 fn main() -> ExitCode {
@@ -71,7 +74,7 @@ fn main() -> ExitCode {
     .start();
     let process =
         ProcessVitalsLost::report(ProcessVitals::open(&ALLOCATOR, Arc::clone(&log.counts)))
-            .map(Box::new);
+            .map(|process| -> Box<dyn ProcessReader> { Box::new(process) });
     match run(&log.tap, process) {
         Ok(code) => code,
         Err(error) => {
@@ -83,7 +86,7 @@ fn main() -> ExitCode {
 
 /// Starts the server and runs it, its console's events taken from `tap`, its vitals sampling
 /// `process`'s: the exit code of its end, or the refusal that ended its start.
-fn run(tap: &LogTap, process: Option<Box<ProcessVitals>>) -> Result<ExitCode, LaunchError> {
+fn run(tap: &LogTap, process: Option<Box<dyn ProcessReader>>) -> Result<ExitCode, LaunchError> {
     // Caught first, so a signal during the start stops the server at its first frame.
     let stop = StopSignals::catch()?;
     let line =
@@ -167,7 +170,7 @@ fn run(tap: &LogTap, process: Option<Box<ProcessVitals>>) -> Result<ExitCode, La
     .build();
     if let Some(lister) = lister {
         app.insert_resource(lister);
-        app.add_systems(Last, SessionLister::list);
+        app.add_systems(Last, SessionLister::<RelayWriter>::list);
     }
     let exit = session.in_scope(|| app.run());
     // The endpoint closes each link before the mapping goes, whose delete can wait a UPnP request's
@@ -220,7 +223,7 @@ fn lister(
     opening: &Opening,
     local: SocketAddr,
     tls_key: TlsKey,
-) -> Result<SessionLister, LaunchError> {
+) -> Result<SessionLister<RelayWriter>, LaunchError> {
     let address = (listing.address)
         .or_else(|| (!local.ip().is_unspecified()).then_some(local))
         .ok_or(LaunchError::ListedAddress { listening: local })?;
@@ -239,7 +242,12 @@ fn lister(
         phase: ListingPhase::Waiting,
         roster: Vec::new(),
     };
-    Ok(SessionLister::new(listing.relays, fields, opening.server()))
+    let writer = RelayWriter::start(
+        listing.relays,
+        NonZeroUsize::MIN,
+        opening.server().os.entropy,
+    );
+    Ok(SessionLister::new(writer, fields, opening.server()))
 }
 
 /// What the server logs once its transport listens for the session `opening` starts: how a

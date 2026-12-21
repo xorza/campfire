@@ -46,9 +46,9 @@ use crate::window_layouts::window_lines::WindowLines;
 /// The screens of a match's end, of a mode whose package gives them: the banner of the player's
 /// result over the match for its time, none for a draw or a spectator's, then the score screen
 /// over the window, a row of each player from the highest score, or of each side of a map that
-/// declares its players, until its leave button closes the window (02-engine-core.md, A banner,
+/// declares its players, until its leave button closes the window (12-client.md, A banner,
 /// then the score screen; 04-capabilities/games.md, Rows go by score;
-/// 04-capabilities/games.md, A map's players are summed by side; 02-engine-core.md, The score
+/// 04-capabilities/games.md, A map's players are summed by side; 12-client.md, The score
 /// screen's leave ends its match).
 #[derive(Debug)]
 pub(crate) struct EndScreensPlugin;

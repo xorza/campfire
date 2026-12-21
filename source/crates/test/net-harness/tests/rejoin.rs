@@ -10,8 +10,6 @@ use campfire_host::{
 };
 use campfire_math::Num;
 use campfire_mode::PlayersData;
-use campfire_net::internals::SimServerWorldInternals;
-use campfire_net::{CloseCode, LinkLossCause, LinkLost, SimServerWorld, StopRequest};
 use campfire_net_emulator::LinkModel;
 use campfire_net_harness::{InProcessMatch, InProcessSetup};
 use campfire_net_link::Unlinked;
@@ -20,6 +18,8 @@ use campfire_orders::OrdersDirective;
 use campfire_protocol::internals::TestKey;
 use campfire_protocol::{Controller, LeaveReason, ServerInput};
 use campfire_runner::Session;
+use campfire_session::internals::SimServerWorldInternals;
+use campfire_session::{CloseCode, LinkLossCause, LinkLost, SimServerWorld, StopRequest};
 use campfire_sim::StableId;
 use campfire_store::internals::TestDir;
 use campfire_units::{Destination, GroundPoint};

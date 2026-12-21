@@ -1,15 +1,17 @@
 use std::mem;
-use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TryRecvError};
+use std::time::Duration;
 
 use crate::thread_name::ThreadName;
+use crate::unanswered::Unanswered;
 use crate::worker::Worker;
 use crate::worker_lock::WorkerLock;
 
 /// One job at a time on a worker: the caller fills a job and sends it, and the worker does it and
 /// gives it back with its answer, so the next job reuses its buffers and a steady state allocates
-/// nothing. A send and a take never wait for the worker; only `wait` does. A worker that panicked
-/// passes its panic on to the call that next needs it. Dropping the exchange lets the worker
-/// finish the job it holds, then ends it.
+/// nothing. A send and a take never wait for the worker; only `wait` and `wait_within` do. A
+/// worker that panicked passes its panic on to the call that next needs it. Dropping the exchange
+/// lets the worker finish the job it holds, then ends it, unless its holder left it.
 #[derive(Debug)]
 pub struct Exchange<J, A> {
     /// Dropped to close the worker.
@@ -111,6 +113,25 @@ impl<J: Default + Send + 'static, A: Send + 'static> Exchange<J, A> {
             self.worker.resume_panic();
         };
         Some(self.keep(done))
+    }
+
+    /// The answer to the job sent, waiting `wait` at most for it; none when no job was sent. A
+    /// worker that did not answer in time keeps its job, whose answer a later call takes.
+    pub fn wait_within(&mut self, wait: Duration) -> Result<Option<A>, Unanswered> {
+        if !self.pending {
+            return Ok(None);
+        }
+        match self.done.get_mut().recv_timeout(wait) {
+            Ok(done) => Ok(Some(self.keep(done))),
+            Err(RecvTimeoutError::Timeout) => Err(Unanswered { waited: wait }),
+            Err(RecvTimeoutError::Disconnected) => self.worker.resume_panic(),
+        }
+    }
+
+    /// Lets the worker go with no join at the drop: its holder gave up on the job it is at, as
+    /// a write to a disk that stopped answering.
+    pub const fn leave(&mut self) {
+        self.worker.leave();
     }
 
     fn keep(&mut self, done: Done<J, A>) -> A {

@@ -1,14 +1,13 @@
 use core::time::Duration;
 
 use bevy_ecs::prelude::*;
-use bevy_reflect::Reflect;
 use campfire_math::TickRate;
 use campfire_net_core::TickSpan;
 use campfire_net_sync::SyncSetup;
 
 /// How far behind the newest state it holds a client draws its interpolated entities, and how
 /// its timeline keeps that distance.
-#[derive(Resource, Clone, Copy, Debug, Reflect)]
+#[derive(Resource, Clone, Copy, Debug)]
 pub struct InterpolationSetup {
     /// The least delay interpolation applies: big enough that an interpolated entity always has
     /// a server snapshot to interpolate towards. [`Duration::ZERO`] leaves the delay to the ratio.

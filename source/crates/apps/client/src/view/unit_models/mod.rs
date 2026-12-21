@@ -71,8 +71,8 @@ pub(crate) mod turret_nodes;
 /// model as it loads, places each client object still, and dresses each model once its scene
 /// spawns: the nodes its look hides hidden, the node its turret angle turns found, as a look's
 /// hidden nodes are its own, and each mesh tagged with its paint, which it paints again as its
-/// paint changes (02-engine-core.md, Material extras in a glTF extension;
-/// 02-engine-core.md, Match colors in the one material).
+/// paint changes (12-client.md, Material extras in a glTF extension;
+/// 12-client.md, Match colors in the one material).
 #[derive(Debug)]
 pub(crate) struct UnitModelsPlugin;
 
@@ -233,7 +233,7 @@ impl UnitModelsPlugin {
 
     /// Turns the tires of each model by the wheels its drawing's chassis gives it this frame, once
     /// the clips posed the models, as a clip may pose a tire's node each frame
-    /// (`TireNodes::turn`); a drawing of no wheels turns none (02-engine-core.md, Tires need a
+    /// (`TireNodes::turn`); a drawing of no wheels turns none (12-client.md, Tires need a
     /// chassis).
     fn turn_tires(
         mut models: Query<'_, '_, (&ChildOf, &mut TireNodes)>,
@@ -271,7 +271,7 @@ impl UnitModelsPlugin {
     }
 
     /// Draws the models of each unit whose tags changed at half opacity while it hides, and whole
-    /// once it does not (02-engine-core.md, A hiding unit draws translucent); a model spawned for a new
+    /// once it does not (12-client.md, A hiding unit draws translucent); a model spawned for a new
     /// state takes its unit's opacity as it spawns.
     fn follow_hiding(
         units: Retagged<'_, '_>,
@@ -425,7 +425,7 @@ impl UnitModelsPlugin {
     /// Stands each model drawn at a bone where its host's node stands this frame, its animation and
     /// its turret's turn applied: the place and the turn of the node in its unit's drawing, through
     /// each of its parents up to its host, at the model's own scale alone, as a bone's transform in
-    /// the original is rigid, its model's scale moving its pivots alone (02-engine-core.md, A
+    /// the original is rigid, its model's scale moving its pivots alone (12-client.md, A
     /// model may be drawn at another's bone). The node is the first its host's dressing found of
     /// its name's place, taken once: one whose host's scene has not spawned, or holds no such
     /// node, which is logged once, stays as it is, and one whose host went is left for its draw

@@ -22,7 +22,6 @@ bevy_app.workspace = true
 bevy_derive.workspace = true
 bevy_ecs = { workspace = true, features = ["std"] }
 bevy_platform = { workspace = true, features = ["std"] }
-bevy_reflect = { workspace = true, features = ["smallvec", "std"] }
 
 [lints]
 workspace = true

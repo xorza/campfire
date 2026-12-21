@@ -2,28 +2,27 @@ use bevy_app::{App, Plugin};
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::{Entity, MapEntities};
 use bevy_ecs::error::Result;
-use bevy_reflect::Reflect;
 use bevy_replicon::shared::replication::diff::Diffable;
 use serde::{Deserialize, Serialize};
 
 use crate::app_component_ext::AppComponentExt;
 
-#[derive(Component, Serialize, Deserialize, Clone, Debug, PartialEq, Reflect)]
+#[derive(Component, Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct CompA(pub f32);
 
-#[derive(Component, Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Reflect)]
+#[derive(Component, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct CompS(pub String);
 
-#[derive(Component, Serialize, Deserialize, Clone, Debug, PartialEq, Reflect)]
+#[derive(Component, Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct CompReplicateOnce(pub f32);
 
-#[derive(Component, Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Reflect, MapEntities)]
+#[derive(Component, Serialize, Deserialize, Clone, Debug, PartialEq, Eq, MapEntities)]
 pub struct CompMap(#[entities] pub Entity);
 
-#[derive(Component, Serialize, Deserialize, Clone, Debug, PartialEq, Reflect)]
+#[derive(Component, Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct CompSimple(pub f32);
 
-#[derive(Component, Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Reflect)]
+#[derive(Component, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct CompRepliconDiff(pub u32);
 
 impl Diffable for CompRepliconDiff {

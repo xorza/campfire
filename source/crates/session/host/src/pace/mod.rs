@@ -1,12 +1,12 @@
 use std::num::NonZeroU32;
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use campfire_common::EnumAll;
 use campfire_console::GameSpeed;
 use campfire_math::TickRate;
 
-/// The pause and the speed of a match, which a local match's player sets, and the rate its server
-/// sustains, which caps the speed's: every server holds one, and a local match's client shares
+/// The pause and the speed of a match, which a local match's player asks for: every server holds
+/// one, whose speed its rate follows at most what it sustains, and a local match's client shares
 /// its server's, whose pause it applies to its own clock every frame (08-sessions.md, A server
 /// plays at the rate it sustains, and its clients at its rate). None of it enters the log.
 #[derive(Debug)]
@@ -14,8 +14,6 @@ pub struct Pace {
     paused: AtomicBool,
     /// The speed's place in `PaceSpeed::ALL`.
     speed: AtomicU8,
-    /// The rate the server sustains, in whole hertz; 0 until it measured one.
-    sustained_hz: AtomicU32,
 }
 
 /// A local match's game speed: its timelines' rate is the session's times the speed, and the
@@ -63,7 +61,6 @@ impl Default for Pace {
         Self {
             paused: AtomicBool::new(false),
             speed: AtomicU8::new(PaceSpeed::Normal as u8),
-            sustained_hz: AtomicU32::new(0),
         }
     }
 }
@@ -83,19 +80,6 @@ impl Pace {
 
     pub fn set_speed(&self, speed: PaceSpeed) {
         self.speed.store(speed as u8, Ordering::Relaxed);
-    }
-
-    /// The server measured that it sustains `hz`.
-    pub fn sustain(&self, hz: NonZeroU32) {
-        self.sustained_hz.store(hz.get(), Ordering::Relaxed);
-    }
-
-    /// The rate a match's timelines run at, whose session's rate is `session`: its speed's, at
-    /// most the rate its server sustains.
-    pub fn rate(&self, session: TickRate) -> TickRate {
-        let speed = self.speed().rate(session);
-        NonZeroU32::new(self.sustained_hz.load(Ordering::Relaxed))
-            .map_or(speed, |hz| speed.min(TickRate::hertz(hz)))
     }
 
     /// Starts a console's run: plays on at the fastest speed, and gives the speed before, which

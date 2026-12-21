@@ -5,7 +5,7 @@ use campfire_host::JoinState;
 
 /// Ends the app with failure once the client stops: its link failed before it could take its
 /// match up again, the server rewrote its chain, or it refused the session. A client whose link
-/// fails while it plays tries again, which `SimClientPlugin` runs, and logs its loss when it stops.
+/// fails while it plays tries again, which `SimClientSetup` installs, and logs its loss when it stops.
 #[derive(Debug)]
 pub(crate) struct LinkWatchPlugin;
 

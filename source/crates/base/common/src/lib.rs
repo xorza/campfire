@@ -36,6 +36,7 @@ mod segment_seed;
 mod stable_number;
 mod state_hash;
 mod tick;
+mod tls_key;
 mod value32;
 mod version;
 
@@ -59,6 +60,7 @@ pub use crate::segment_seed::SegmentSeed;
 pub use crate::stable_number::StableNumber;
 pub use crate::state_hash::{StateHash, StateHashMeaning};
 pub use crate::tick::{Tick, Ticks};
+pub use crate::tls_key::{TlsKey, TlsKeyMeaning};
 pub use crate::value32::{ContentMeaning, Meaning, Value32};
 pub use crate::version::Version;
 pub use crate::version::error::NotVersion;

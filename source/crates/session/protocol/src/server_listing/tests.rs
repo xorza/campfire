@@ -1,7 +1,6 @@
 use std::num::NonZeroU32;
 
-use campfire_common::{DeclaredName, PackageFingerprint, Version};
-use campfire_net_core::TlsKey;
+use campfire_common::{DeclaredName, PackageFingerprint, TlsKey, Version};
 
 use crate::harness::test_key::TestKey;
 use crate::main_key::MainKey;

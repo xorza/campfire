@@ -3,7 +3,7 @@ use bevy::math::{Quat, Vec3};
 
 /// On the root of a projectile's model drawing, which turns along its flight: the point its sim
 /// place was drawn at last, where its next step starts, and its turn along its last step, which a
-/// chassis turns further (02-engine-core.md, The client draws a projectile with its look).
+/// chassis turns further (12-client.md, The client draws a projectile with its look).
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
 pub(crate) struct ShotHeading {
     pub(crate) from: Vec3,

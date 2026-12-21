@@ -29,6 +29,7 @@ mod packet_session;
 mod packet_session_setup;
 mod packet_session_vitals;
 mod path_state;
+#[cfg(feature = "internals")]
 mod plain_establishment;
 mod protection;
 mod received_window;

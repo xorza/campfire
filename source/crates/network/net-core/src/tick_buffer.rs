@@ -2,9 +2,6 @@ use core::iter::FusedIterator;
 use core::ops::RangeBounds;
 use std::collections::{VecDeque, vec_deque};
 
-#[cfg(feature = "reflect")]
-use bevy_reflect::Reflect;
-
 use crate::net_tick::NetTick;
 use crate::ticked::Ticked;
 
@@ -14,7 +11,6 @@ use crate::ticked::Ticked;
 /// The ticks and the entries are two rings of one length, so a search reads the ticks alone, and
 /// an entry pads to its own alignment, not to a tick's beside it.
 #[derive(Debug)]
-#[cfg_attr(feature = "reflect", derive(Reflect))]
 pub struct TickBuffer<E> {
     ticks: VecDeque<NetTick>,
     entries: VecDeque<E>,

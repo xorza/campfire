@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::SwayLookError;
 
-/// How a look sways in the breeze (02-engine-core.md, A drawing sways in the breeze): its
+/// How a look sways in the breeze (12-client.md, A drawing sways in the breeze): its
 /// top leans toward `toward`, a way on the ground along `x` and `z`, in the world or its
 /// drawing's own frame, by its lean plus its swing times the cosine of a phase that runs a turn
 /// each `period_s` seconds; each drawing draws its lean, its swing and its pace each a factor

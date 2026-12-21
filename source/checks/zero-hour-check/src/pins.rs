@@ -182,7 +182,7 @@ pub(crate) struct BridgeCounts {
 /// How many unit types' looks have a draw of more than one state, and client objects' looks night
 /// or snow variants; how many unit types' looks have no draws, of objects that draw nothing; how
 /// many states the unit types' looks hold, and how many of their sets count conditions no test says
-/// (02-engine-core.md, A set counts the conditions no test says); how many maps are night maps and
+/// (12-client.md, A set counts the conditions no test says); how many maps are night maps and
 /// snowy maps; how many animations the looks name the import converts, and drops for each cause, in
 /// the order of `AnimationDropCause::ALL` (09-zero-hour.md, An animation is a glTF file of its
 /// own); how many states it drops for each cause, in the order of `StateDropCause::ALL`; and how
@@ -217,7 +217,7 @@ pub(crate) struct LookCounts {
 /// The animations the Ranger's look plays, by their files' names: as it stands, holding no
 /// condition; as it walks, `MOVING`; as it fires its rifle, `FIRING_A` and `USING_WEAPON_A`; and
 /// as it dies, `DYING`; each the clips of the state its first draw draws then, as the client
-/// picks it (02-engine-core.md, A look is states of conditions).
+/// picks it (12-client.md, A look is states of conditions).
 #[derive(Debug, Display, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[display("stands {stands:?}, walks {walks:?}, fires {fires:?}, dies {dies:?}")]
 #[serde(deny_unknown_fields)]
@@ -1722,7 +1722,7 @@ pub(crate) struct HealCounts {
 /// and a death effect, how many look states a weapon slot's fire bone, and how many unit looks
 /// play effects by their damage's stages and how many spread systems over their nodes; and how many
 /// systems and lists it drops one or more parts of for each cause, in the order of
-/// `EffectDropCause::ALL` (09-zero-hour.md, Particles and effects; 02-engine-core.md, A look plays
+/// `EffectDropCause::ALL` (09-zero-hour.md, Particles and effects; 12-client.md, A look plays
 /// effects by its unit's damage).
 #[derive(Debug, Display, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[display(
@@ -1750,7 +1750,7 @@ pub(crate) struct EffectCounts {
 /// How many actions the import gives an icon, a key and a cursor's radius, how many unit looks
 /// place buttons on their panels and how many buttons they place, how many commands the grid gives
 /// an icon, and how many buttons it drops or shows in part for each cause, in the order of
-/// `PanelDropCause::ALL` (02-engine-core.md, A look places its buttons; 02-engine-core.md, An aimed
+/// `PanelDropCause::ALL` (12-client.md, A look places its buttons; 12-client.md, An aimed
 /// action shows its radius).
 #[derive(Debug, Display, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[display(
@@ -1824,7 +1824,7 @@ pub(crate) struct ShellCounts {
 /// How many sounds the import converts, how many effect lists, actions' fires and looks name
 /// them, how many files the sounds and the music play, how many playlists the music holds, and how
 /// many events it drops or plays in part for each cause, in the order of `SoundDropCause::ALL`
-/// (02-engine-core.md, An event is the game's, as data).
+/// (12-client.md, An event is the game's, as data).
 #[derive(Debug, Display, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[display(
     "{sounds} sounds, {lists} lists, {fires} fires, {voiced} voiced looks, {files} files, \

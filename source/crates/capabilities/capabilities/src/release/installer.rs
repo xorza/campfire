@@ -289,7 +289,8 @@ impl Declarations for Installer<'_> {
         api,
         hook,
         plan_hook,
-        loaded
+        loaded,
+        built,
     );
 }
 

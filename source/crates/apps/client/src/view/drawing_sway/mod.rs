@@ -12,7 +12,7 @@ use crate::view::float_num::FloatNum;
 use crate::view::view_clock::ViewClock;
 use crate::view::view_dice::ViewDice;
 
-/// On the root of a drawing whose look sways in the breeze (02-engine-core.md, A drawing sways in
+/// On the root of a drawing whose look sways in the breeze (12-client.md, A drawing sways in
 /// the breeze): the frame its way is in, the axis its top leans about, toward its way, and its
 /// lean and its swing in radians and its pace in radians a second, each drawn by its own factor.
 /// A unit's drawing sways while it lives, by its glide; a client object's by `ObjectSway`.

@@ -24,7 +24,7 @@ struct LookScene {
 /// flash, bone or turret of any look names in it: a name is resolved once, as the looks load, to
 /// its place in its file's list, and a spawned model finds its nodes of each place once, as it
 /// is dressed. A name's place never moves: a list only grows, and only as the looks load
-/// (02-engine-core.md, A scene's node names are resolved at the looks' load).
+/// (12-client.md, A scene's node names are resolved at the looks' load).
 #[derive(Resource, Debug, Default)]
 pub(crate) struct LookScenes {
     scenes: Vec<LookScene>,

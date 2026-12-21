@@ -47,13 +47,22 @@ How an app registers its protocol and names what the stack publishes.
   saving of one system run for each type no bench measured, as Bevy's generic systems do.
 - **One plugin group for each kind of app, and no plugin adds another.** `ClientPlugins` and
   `ServerPlugins` list every layer, the shared ones once; a layer whose side takes several
-  plugins gives them as a group of its own, `ServerReplicationPlugins` among them. An IO's
-  endpoint plugin, `EndpointPlugin<UdpIo>` or the emulated network's
-  `EndpointPlugin<EmulatedWires>`, is listed only behind that IO's cargo feature, and Bevy's
-  `TimePlugin` is the app's. A layer adds its registry on both sides and its systems only where
+  plugins gives them as a group of its own, `ServerReplicationPlugins` among them. No IO's
+  endpoint plugin is in a group, and Bevy's `TimePlugin` is the app's. A layer adds its registry on both sides and its systems only where
   they run. Refused: a plugin that adds what it needs under `is_plugin_added`, which hides the
   order of plugins, and gives one plugin two installs.
-- **The stack stays on Bevy's plugins.** Its layers are plugins in groups, as `net` is. Refused:
+- **An IO is added by the crate that names it.** No feature picks a group's contents: the crate
+  that builds an endpoint adds its `EndpointPlugin<Io>` beside it, the client app and the hosted
+  server for `UdpIo`, the session's local link for `EmulatedWires`, and a server's app for the IO
+  of the endpoint its setup holds, so the plugin comes with the type that names it. A server is
+  composed where its socket is bound, so the hosted server is the client app's, as the dedicated
+  server is its binary's. Refused: a feature every app turns on, under which "a glue crate requires
+  no IO crate" holds on its letter alone, and whose off-state no workspace build compiles, as
+  Cargo unifies features ([Cargo, Feature unification](https://doc.rust-lang.org/cargo/reference/features.html#feature-unification));
+  a pre-bound endpoint handed to the session crate, which cannot be made, as the bind needs the
+  key of the server's directory. Source: `bevy_replicon` "doesn't provide any I/O, so you need to
+  add a messaging backend" ([bevy_replicon](https://docs.rs/bevy_replicon/latest/bevy_replicon/)).
+- **The stack stays on Bevy's plugins.** Its layers are plugins in groups, as the session's are. Refused:
   the layers as Campfire's `Module`s, each one entry of a match's list with a capability, books and
   the sim's stages, which a network layer has none of.
 - **A receiver is a required component of its side.** A message's direction makes its

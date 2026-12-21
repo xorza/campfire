@@ -1,9 +1,9 @@
 use std::net::SocketAddr;
 use std::num::NonZeroU32;
 
+use campfire_common::TlsKey;
 use campfire_log::{LogEvent, LogLine};
-use campfire_net_core::TlsKey;
-use secp256k1::XOnlyPublicKey;
+use campfire_protocol::PublicKey;
 use serde::Deserialize;
 use tracing::info;
 
@@ -16,7 +16,7 @@ pub struct Listening {
     #[serde(deserialize_with = "LogLine::text")]
     pub tls_key: TlsKey,
     #[serde(deserialize_with = "LogLine::text")]
-    pub server_key: XOnlyPublicKey,
+    pub server_key: PublicKey,
     pub tick_hz: NonZeroU32,
     pub join: String,
 }

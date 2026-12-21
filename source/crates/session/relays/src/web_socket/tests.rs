@@ -74,9 +74,12 @@ impl Write for Script {
     }
 }
 
+/// The entropy of the tests' clients: every byte it draws 7.
+const DRAWS: Entropy = Entropy::Fixed(7);
+
 /// A client's socket over `chunks`, past its handshake, of messages of at most `max` bytes.
 fn client(chunks: impl IntoIterator<Item = Vec<u8>>, max: usize) -> WebSocket<Script> {
-    WebSocket::new(Script::of(chunks), SocketEnd::Client, max)
+    WebSocket::new(Script::of(chunks), SocketEnd::Client(DRAWS), max)
 }
 
 /// The next read's text, owned.
@@ -213,7 +216,7 @@ fn a_frame_rfc_6455_refuses_fails_the_read() {
     // The stream's end, past the read of a frame's first byte and the timeout after it.
     let mut ended = Script::of([vec![0x81]]);
     ended.ended = true;
-    let mut socket = WebSocket::new(ended, SocketEnd::Client, 9);
+    let mut socket = WebSocket::new(ended, SocketEnd::Client(DRAWS), 9);
     for _ in 0..2 {
         assert_eq!(next(&mut socket).unwrap(), None);
     }
@@ -266,6 +269,13 @@ fn a_frame_s_length_takes_the_fewest_bytes_and_only_a_client_masks() {
     }
     let mut client = client([], 9);
     client.send_text("Hello").unwrap();
+    // The mask is the first 4 bytes its entropy draws, 7 each, and each byte of the payload is
+    // XORed with it: 'H' 0x48 ^ 7 = 0x4f, 'e' 0x65 ^ 7 = 0x62, 'l' 0x6c ^ 7 = 0x6b, 'o' 0x6f ^ 7 =
+    // 0x68.
+    assert_eq!(
+        client.stream.written,
+        [0x81, 0x85, 7, 7, 7, 7, 0x4f, 0x62, 0x6b, 0x6b, 0x68]
+    );
     client.send_text(&"a".repeat(126)).unwrap();
     assert_eq!(
         unmasked(&client.stream.written),
@@ -294,13 +304,13 @@ fn answer(written: &[u8], extra: &str, accept: Option<&str>) -> Vec<u8> {
 fn a_client_opens_on_an_answer_of_its_key_and_reads_on_past_its_head() {
     let url: RelayUrl = "ws://relay.example.com:7777/nostr".parse().unwrap();
     let script = Script::answering(|written| answer(written, "", None));
-    let mut socket = WebSocket::open(script, &url, 9).unwrap();
+    let mut socket = WebSocket::open(script, &url, 9, DRAWS).unwrap();
     let request = String::from_utf8(socket.stream.written.clone()).unwrap();
     let key = (request.lines())
         .find_map(|line| line.strip_prefix("Sec-WebSocket-Key: "))
         .unwrap();
-    // A key of 16 random bytes in base64.
-    assert_eq!(Base64::decode(key).unwrap().len(), 16);
+    // A key of the first 16 bytes its entropy draws, in base64.
+    assert_eq!(key, Base64::encode(&[7; 16]));
     assert_eq!(
         request,
         format!(
@@ -315,7 +325,7 @@ fn a_client_opens_on_an_answer_of_its_key_and_reads_on_past_its_head() {
 fn an_answer_that_opens_no_web_socket_fails_the_open() {
     let url: RelayUrl = "wss://relay.example.com".parse().unwrap();
     let open = |answer: Answer| {
-        WebSocket::open(Script::answering(answer), &url, 9)
+        WebSocket::open(Script::answering(answer), &url, 9, DRAWS)
             .unwrap_err()
             .to_string()
     };

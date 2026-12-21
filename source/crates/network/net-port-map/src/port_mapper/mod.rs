@@ -6,8 +6,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use campfire_common::ErrorReport;
-use campfire_net_core::Random;
 use campfire_platform::{DefaultGateway, SharedPort};
+use campfire_random::Random;
 use tracing::{debug, info, warn};
 
 #[cfg(test)]

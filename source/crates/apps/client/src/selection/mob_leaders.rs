@@ -6,7 +6,7 @@ use campfire_sim::{EntityIndex, StableId};
 use campfire_units::{Leader, SpawnOf};
 
 /// The leaders of the mobs, which a selection takes in place of each of their spawns
-/// (02-engine-core.md, A member picks as its leader).
+/// (12-client.md, A member picks as its leader).
 #[derive(SystemParam)]
 pub(crate) struct MobLeaders<'w, 's> {
     index: Res<'w, EntityIndex>,

@@ -11,14 +11,14 @@ use campfire_values::PackagePath;
 
 use crate::view::system_id::SystemId;
 
-/// An effects file as the client plays it (02-engine-core.md, Effects are a format of the engine):
+/// An effects file as the client plays it (12-client.md, Effects are a format of the engine):
 /// its step and its cap, each system by its id, the systems it names and the group it draws in
 /// resolved once, as the file loads, each sound by its id, and each list by its id, each entry's
-/// system and each of its sounds resolved (02-engine-core.md, A sound is an effect), with what it
+/// system and each of its sounds resolved (12-client.md, A sound is an effect), with what it
 /// makes felt at its place: its shake, its pulses and its scorches, and the tracers it shoots
-/// toward a target, all but its shake of all the lists in one run each (02-engine-core.md, A shake
-/// is an effect's; 02-engine-core.md, A light pulse is a Bevy point light; 02-engine-core.md, A
-/// scorch is a mark of the ground; 02-engine-core.md, A tracer is a streak toward the target).
+/// toward a target, all but its shake of all the lists in one run each (12-client.md, A shake
+/// is an effect's; 12-client.md, A light pulse is a Bevy point light; 12-client.md, A
+/// scorch is a mark of the ground; 12-client.md, A tracer is a streak toward the target).
 #[derive(Resource, Debug)]
 pub(crate) struct EffectBook {
     step: f32,
@@ -70,7 +70,7 @@ pub(crate) struct BookSystem {
 }
 
 /// The particles that draw as one mesh: those of one texture drawn in one blend, or the smudges
-/// (02-engine-core.md, A smudge bends what lies behind it).
+/// (12-client.md, A smudge bends what lies behind it).
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum DrawGroup {
     Painted { texture: PackagePath, blend: Blend },

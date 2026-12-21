@@ -195,7 +195,12 @@ impl<Io: DatagramIo> Endpoint<Io> {
                 let pass = SyncCell::to_inner(pass);
                 let runtime = Arc::clone(&self.runtime);
                 let wake = wake.signal();
-                self.driver = Some(Driver::Thread(Worker::start(Job::Endpoint, move || {
+                let job = if self.runtime.is_client() {
+                    Job::ClientEndpoint
+                } else {
+                    Job::ServerEndpoint
+                };
+                self.driver = Some(Driver::Thread(Worker::start(job, move || {
                     runtime.run(origin, *pass, &wake);
                 })));
             }

@@ -13,8 +13,8 @@ use campfire_client_files::SettingsFile;
 use campfire_common::EnumAll;
 use campfire_declarations::CapabilitySet;
 use campfire_host::{ClientLayout, Pace, ReportCamera};
-use campfire_net::PacedRunnerPlugin;
 use campfire_package::ModePackages;
+use campfire_session::PacedRunnerPlugin;
 use campfire_sim::Capability;
 
 use crate::action_names::ActionNamesPlugin;
@@ -77,7 +77,7 @@ use crate::window_vitals::pass_clocks::PassTimes;
 /// A part of a window's end, one entry of the client's one list: the matches it joins, the
 /// capabilities a mode holds for it, and the plugin it adds, so a client of any mode adds what the
 /// mode's capabilities serve and no system takes a part of a capability the mode lacks
-/// (02-engine-core.md, A client module list).
+/// (12-client.md, A client module list).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, EnumAll)]
 pub(crate) enum ClientModule {
     /// The window, its renderer, and the packages' asset source.

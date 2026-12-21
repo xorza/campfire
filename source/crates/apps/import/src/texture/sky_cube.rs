@@ -2,7 +2,7 @@ use campfire_client_files::{ImageShape, Ktx2Image, TextureFormat};
 
 use crate::texture::dds_file::DdsFile;
 
-/// A sky's five pictures as the one cube a match draws (02-engine-core.md, A map's sky is a cube of
+/// A sky's five pictures as the one cube a match draws (12-client.md, A map's sky is a cube of
 /// six pictures): each side mirrored, as the camera sees it from inside, and a black floor.
 #[derive(Debug)]
 pub(crate) struct SkyCube {

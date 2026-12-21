@@ -34,9 +34,9 @@ impl EffectsPlugin {
     /// Gives each new drawing of a type whose treads play their systems and their track, and of a
     /// type of a chassis its chassis, its wheels too of a chassis on springs whose look turns
     /// tires, then runs, scales or stops each drawing's tread systems by its speed and lays its
-    /// track as it moves, each of a drawing gone going (02-engine-core.md, A tread throws dust
-    /// while it drives; 02-engine-core.md, A tread lays track marks; 02-engine-core.md, A chassis
-    /// follows the ground on springs; 02-engine-core.md, Tires need a chassis). A drawing's root
+    /// track as it moves, each of a drawing gone going (12-client.md, A tread throws dust
+    /// while it drives; 12-client.md, A tread lays track marks; 12-client.md, A chassis
+    /// follows the ground on springs; 12-client.md, Tires need a chassis). A drawing's root
     /// stands in the world, so its transform is its place already in the frame it is spawned.
     pub(super) fn drive(
         (book, plays): (Res<'_, EffectBook>, Res<'_, EffectPlays>),

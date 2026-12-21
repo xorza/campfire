@@ -26,7 +26,7 @@ impl Breeze {
         randomness: 0.2,
     };
 
-    /// The sway it gives a drawing in `frame` (02-engine-core.md, A drawing sways in the breeze):
+    /// The sway it gives a drawing in `frame` (12-client.md, A drawing sways in the breeze):
     /// in the world, the tree buffer's, toward the way it blows, as `W3DTreeBuffer::updateSway` sets
     /// its offsets along its direction; in a drawing's own frame, a `SwayClientUpdate`'s, toward
     /// that way's mirror across the diagonal, as `clientUpdate` turns about `x` by its `x` and

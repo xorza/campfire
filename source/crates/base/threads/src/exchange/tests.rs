@@ -1,4 +1,5 @@
 use std::panic::{self, AssertUnwindSafe};
+use std::time::Instant;
 
 use super::*;
 
@@ -80,4 +81,53 @@ fn a_worker_that_panicked_passes_its_panic_to_the_next_call_that_needs_it() {
         payload(&mut || { while exchange.take().is_none() {} }),
         Some(5)
     );
+}
+
+#[test]
+fn a_bounded_wait_gives_the_answer_in_time_and_none_past_its_bound() {
+    // The worker waits for the word on a job of 0, and answers each job with the next number.
+    let (word, wait) = mpsc::channel::<()>();
+    let mut exchange: Exchange<u32, u32> =
+        Exchange::start(ThreadName::fixture("waits"), move |job: &mut u32| {
+            if *job == 0 {
+                wait.recv().unwrap();
+            }
+            *job + 1
+        });
+    let long = Duration::from_secs(10);
+    assert_eq!(exchange.wait_within(long), Ok(None));
+    exchange.send(|job| *job = 4);
+    assert_eq!(exchange.wait_within(long), Ok(Some(5)));
+    // The worker is at its job past the bound: the wait takes its bound, no less, and the job
+    // stays the exchange's, whose answer a later wait takes.
+    exchange.send(|job| *job = 0);
+    let bound = Duration::from_millis(20);
+    let start = Instant::now();
+    assert_eq!(
+        exchange.wait_within(bound),
+        Err(Unanswered { waited: bound })
+    );
+    assert!(start.elapsed() >= bound);
+    assert!(exchange.is_pending());
+    word.send(()).unwrap();
+    assert_eq!(exchange.wait_within(long), Ok(Some(1)));
+}
+
+#[test]
+fn an_exchange_whose_holder_left_it_drops_while_its_worker_is_at_its_job() {
+    let (word, wait) = mpsc::channel::<()>();
+    let mut exchange: Exchange<u32, u32> =
+        Exchange::start(ThreadName::fixture("left"), move |job: &mut u32| {
+            wait.recv().ok();
+            *job
+        });
+    exchange.send(|job| *job = 1);
+    let bound = Duration::from_millis(1);
+    assert_eq!(
+        exchange.wait_within(bound),
+        Err(Unanswered { waited: bound })
+    );
+    exchange.leave();
+    drop(exchange);
+    drop(word);
 }

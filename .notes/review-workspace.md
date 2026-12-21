@@ -3342,7 +3342,7 @@ Dropped after weighing, so not findings:
 | --- | --- | --- | --- |
 | `package-format/src/package_reader.rs:25`, `package_files.rs:47`, `package-disk/src/package_store.rs:25` | `Arc<FileIndex>` | Kept: an immutable index of up to ~240k rows, shared by the store and each reader it hands out | — |
 | `package-format/src/package_reader.rs:33-36` | `Box<[AtomicBool]>`, `SharedCounter`×3 | Kept: the reader is read from Bevy's IO pool through `Arc<PackageReader>` | — |
-| `package/src/package.rs:25` | `Arc<PackageReader>` | Kept: Bevy's asset source needs a `'static` reader across IO threads (02-engine-core.md, Package assets through a package source) | — |
+| `package/src/package.rs:25` | `Arc<PackageReader>` | Kept: Bevy's asset source needs a `'static` reader across IO threads (12-client.md, Package assets through a package source) | — |
 | `package/src/mode_packages/mod.rs:34`, `mode_read.rs:21` | `Arc<ModeBase>` | Kept: one parsed mode shared by `ModeRead` and each map's `ModePackages` (the import checks each map). A borrow would put a lifetime on a Bevy resource | — |
 | `package/src/mode_packages/mod.rs:41` | `Arc<Books>` | **Replace** (F4) | `load_books: Books`, `fn load_books(&self) -> &Books` |
 | `package/src/mode_packages/mod.rs:48` | `Option<Arc<DataTree>>` | Kept: cloned into each match's `MapData` (`capabilities/mode/src/lib.rs:522`), immutable | — |
@@ -5092,7 +5092,7 @@ The client is in good health where it was measured: the view's hot passes are ch
 
 ##### RC1 — Production systems shaped for partial test apps
 
-- **F1** — several files (listed below) — Structure/Data; **design disagreement: the code is wrong.** The design says no system takes a part of a capability the mode lacks as an `Option` (02-engine-core.md, A client module list; 02-engine-core.md, The client's part of a capability is its own module). These systems do, in modules that need nothing or need another capability:
+- **F1** — several files (listed below) — Structure/Data; **design disagreement: the code is wrong.** The design says no system takes a part of a capability the mode lacks as an `Option` (12-client.md, A client module list; 12-client.md, The client's part of a capability is its own module). These systems do, in modules that need nothing or need another capability:
   - `selecting.rs:98` takes `Option<Res<ById<UnitType, FollowSpec>>>` (production) in Selecting, which needs nothing.
   - `command_panel/mod.rs:271` takes `Option<Res<ById<UnitType, EnterSpec>>>` (interaction) in the panel, which needs production.
   - `command_panel/radius_cursor/mod.rs:29` takes `Option<Res<ById<UnitType, Watch>>>` (vision).
@@ -5210,7 +5210,7 @@ Total: 24.
 | `connection.rs:46`, `client_module/mod.rs:183`, `local_keys.rs:21,26` | `Arc<Pace>` | Kept. It crosses to the local server's thread. | — |
 | `connection.rs:66` | `Arc<LogSeen>` | Kept. The console's thread holds it. | — |
 | `view/package_source/mod.rs:48-50`, `window_vitals/mod.rs:67-68`, `window_vitals/load_vitals.rs:15-16` | `Arc<PackageReader>`, `Arc<PackageLoads>` | Kept. Bevy's asset readers run on IO tasks and need `'static + Send + Sync`, and the vitals read the same counters. | — |
-| `view/package_source/mod.rs:49` | `async_lock::Semaphore` | Kept. It bounds glTF loads across IO tasks (02-engine-core.md, At most four glTF loads at a time). | — |
+| `view/package_source/mod.rs:49` | `async_lock::Semaphore` | Kept. It bounds glTF loads across IO tasks (12-client.md, At most four glTF loads at a time). | — |
 | `view/package_source/mod.rs:151` | `Arc<io::Error>` | Kept. Bevy's `AssetReaderError::Io` fixes this shape. | — |
 | `view/sounds/event_files.rs:16`, `view/sounds/sound_play.rs:23,36` | `Arc<EventSources>` | Kept. Immutable decoded audio, shared with the sources on the audio thread. | — |
 | `view/sounds/sound_play.rs:31` | `PlayStop(Arc<AtomicBool>)` | Kept. The stop flag that the audio thread reads. | — |

@@ -11,7 +11,7 @@ use crate::zero_hour::format::map::water_area::{WaterArea, WaterKind};
 use crate::zero_hour::map::convex_clip::ConvexClip;
 use crate::zero_hour::map::ears;
 
-/// A map's water as the terrain file's surfaces (02-engine-core.md, Water is a surface of the
+/// A map's water as the terrain file's surfaces (12-client.md, Water is a surface of the
 /// terrain file): each area's triangles cut by the ground's, kept where the ground lies below the
 /// water, each vertex of the opacity of its depth; its standing water one surface, its rivers
 /// another, which flows.

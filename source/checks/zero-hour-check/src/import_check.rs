@@ -2017,7 +2017,7 @@ fn listed(counts: &BTreeMap<&str, usize>) -> String {
 }
 
 /// The client file `F` at `path` of `files`, read and decoded in the format its type declares, as
-/// the client reads it (02-engine-core.md, A client file declares its format).
+/// the client reads it (12-client.md, A client file declares its format).
 fn client_file<F: ClientFile>(files: &PackageReader, path: &PackagePath) -> Result<F, CheckError> {
     F::decode(&files.read_file(path)?).map_err(CheckError::ClientFile)
 }

@@ -14,11 +14,26 @@ use crate::doors::Doors;
 use crate::held_places::HeldPlaces;
 
 /// The producer and its place a unit was made at, which it holds while it lives
-/// (04-capabilities/production.md, A jet holds a place).
+/// (04-capabilities/production.md, A jet holds a place): one half of a pairing with the producer's
+/// `HeldPlaces`, so only `production` makes or moves one, and any other crate reads it.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MadeAt {
-    pub producer: StableId,
-    pub place: u8,
+    producer: StableId,
+    place: u8,
+}
+
+impl MadeAt {
+    pub(crate) const fn new(producer: StableId, place: u8) -> Self {
+        Self { producer, place }
+    }
+
+    pub const fn producer(self) -> StableId {
+        self.producer
+    }
+
+    pub const fn place(self) -> u8 {
+        self.place
+    }
 }
 
 /// A unit made at a producer that is gone, taken in at a free place of another: the contract by
@@ -70,4 +85,18 @@ impl SimComponent for MadeAt {
 impl Replication for MadeAt {
     const KIND: DataKind = DataKind::Unit;
     type Sending = SentPredicted;
+}
+
+#[cfg(feature = "internals")]
+pub(crate) mod internals {
+    use campfire_sim::StableId;
+
+    use crate::made_at::MadeAt;
+
+    impl MadeAt {
+        /// A unit's making at the place `place` of `producer`, as a test places one by hand.
+        pub const fn of(producer: StableId, place: u8) -> Self {
+            Self::new(producer, place)
+        }
+    }
 }

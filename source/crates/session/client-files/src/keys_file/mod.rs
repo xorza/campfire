@@ -11,8 +11,8 @@ use crate::client_path;
 
 /// A mode's `client/keys.toml`: the keys of each of the client's actions, each a list of
 /// chords, any of which does it; a field the file does not give keeps the engine's own keys, as
-/// a mode of no file does (02-engine-core.md, Keys are the mode's data). A chord does one action,
-/// or one slot of one row (02-engine-core.md, A chord does one act).
+/// a mode of no file does (12-client.md, Keys are the mode's data). A chord does one action,
+/// or one slot of one row (12-client.md, A chord does one act).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct KeysFile {
     /// The chords that cast the avatar's abilities, one for each of its slots in their order.
@@ -38,7 +38,7 @@ pub struct KeysFile {
     pub save: Vec<Chord>,
     pub load: Vec<Chord>,
     /// The chords that write a report of what the client shows, for a bug the player sees
-    /// (02-engine-core.md, A report is a folder of plain files).
+    /// (12-client.md, A report is a folder of plain files).
     pub report: Vec<Chord>,
     /// The chords that show and hide the panel of the client's vitals (02-engine-core.md, One
     /// overlay, on Ctrl+F10).
@@ -46,7 +46,7 @@ pub struct KeysFile {
     /// The chords that select the player's army, its aircraft and its units of the selection's
     /// types, the next and the previous of its units and of its workers, its next idle worker
     /// and its hero, the one that looks at its base, and the one that looks at the minimap's last
-    /// event (02-engine-core.md, The mode names what each key takes; 02-engine-core.md, Radar
+    /// event (12-client.md, The mode names what each key takes; 12-client.md, Radar
     /// events).
     pub select_army: Vec<Chord>,
     pub select_aircraft: Vec<Chord>,
@@ -60,7 +60,7 @@ pub struct KeysFile {
     pub view_base: Vec<Chord>,
     pub view_event: Vec<Chord>,
     /// The chords that scatter the selection and that make it a formation or break the one it
-    /// holds (02-engine-core.md, Scatter and formation are acts of the keys file).
+    /// holds (12-client.md, Scatter and formation are acts of the keys file).
     pub scatter: Vec<Chord>,
     pub formation: Vec<Chord>,
     /// The chords that start placing the player's beacon and that remove the beacons of the
@@ -71,12 +71,12 @@ pub struct KeysFile {
     /// written while it is open (08-sessions.md, Chat).
     pub chat_everyone: Vec<Chord>,
     pub chat_allies: Vec<Chord>,
-    /// The chords that show and hide the diplomacy screen (02-engine-core.md, The diplomacy
+    /// The chords that show and hide the diplomacy screen (12-client.md, The diplomacy
     /// screen).
     pub diplomacy: Vec<Chord>,
     /// The chords that make, select, add and look at a control group, one for each group in
     /// their order, and the ones that save and recall a view of the camera, one for each view
-    /// (02-engine-core.md, Groups and saved views are the client's).
+    /// (12-client.md, Groups and saved views are the client's).
     pub group_make: Vec<Chord>,
     pub group_select: Vec<Chord>,
     pub group_add: Vec<Chord>,
@@ -99,13 +99,13 @@ pub struct KeysFile {
     pub orbit: KeyModifiers,
     /// The modifiers held with a click or a drag that add to the selection, or take away a click's
     /// units all selected, and with a double click that selects a type on the map, not the screen
-    /// alone, as Zero Hour's prefer-selection key and its alt do (02-engine-core.md,
+    /// alone, as Zero Hour's prefer-selection key and its alt do (12-client.md,
     /// Shift adds, a double click takes a kind).
     pub add: KeyModifiers,
     pub across_map: KeyModifiers,
     /// The modifiers held with a right click that force an attack at the unit under the cursor
     /// or the ground, and that send a waypoint to the ground, the first where both are held
-    /// (02-engine-core.md, Two held modifiers change a click's order).
+    /// (12-client.md, Two held modifiers change a click's order).
     pub force_attack: KeyModifiers,
     pub waypoints: KeyModifiers,
     /// What a press of a button is, a selection's and the camera's.
@@ -201,7 +201,7 @@ struct Unchecked {
 /// down, as Zero Hour's `SelectionTranslator` drags past `Mouse.ini`'s `DragTolerance`, one that
 /// does not drag is a click while it lasts at most `click` seconds, and a click on the unit the
 /// last one clicked, at most `double` seconds after it, is a double click
-/// (02-engine-core.md, Keys are the mode's data).
+/// (12-client.md, Keys are the mode's data).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct Press {
     pub drag: f32,
@@ -537,11 +537,11 @@ impl KeysFile {
 /// keypad's 8, 2, 4 and 6 zoom and turn, as the arrows do with Alt, for a keyboard with no keypad;
 /// the keypad's 5 and Alt with Backspace set the camera back; Control with the middle button orbits
 /// it; Shift adds to the selection and Alt takes a double click's type across the map, as Zero
-/// Hour's do (02-engine-core.md, Every key on a keyboard with no keypad); and a right click with
+/// Hour's do (12-client.md, Every key on a keyboard with no keypad); and a right click with
 /// Control forces an attack and with Shift sends a waypoint, as OpenRA's and StarCraft II's do
-/// (02-engine-core.md, Two held modifiers change a click's order). The selection's sets, its
+/// (12-client.md, Two held modifiers change a click's order). The selection's sets, its
 /// groups, the camera's views, the scatter, the formation and the beacons take none, as a MOBA has
-/// no group and its items take the digits (02-engine-core.md, The selection's and the camera's
+/// no group and its items take the digits (12-client.md, The selection's and the camera's
 /// keys are acts of the keys file).
 impl Default for KeysFile {
     fn default() -> Self {

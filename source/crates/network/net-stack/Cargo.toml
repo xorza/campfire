@@ -8,17 +8,10 @@ license.workspace = true
 kind = "glue"
 
 [features]
-# The endpoint of an emulated network's wires, `net-packets`' `EmulatedWires`, which the plugin
-# groups add; the caller makes the `EmulatedNetwork` through `net-emulator`
-emulator = ["dep:campfire-net-endpoint", "dep:campfire-net-packets"]
-# The OS's sockets of the stack's own UDP protocol, `net-socket`, whose endpoints the plugin groups
-# add
-udp = ["dep:campfire-net-endpoint", "dep:campfire-net-packets", "dep:campfire-net-socket"]
 # The full stack and the test protocol, for every layer's tests
 internals = [
-    "emulator",
-    "udp",
     "dep:bevy",
+    "dep:campfire-net-packets",
     "dep:campfire-app-threads",
     "dep:campfire-net-stepper",
     "campfire-net-endpoint/internals",
@@ -30,7 +23,6 @@ internals = [
     "campfire-net-packets/internals",
     "campfire-net-sync/internals",
     "campfire-net-transport/internals",
-    "campfire-net-socket/internals",
     "campfire-net-timeline/internals",
     "campfire-math/internals",
 ]
@@ -49,9 +41,9 @@ campfire-net-replication.workspace = true
 campfire-net-frame-interpolation.workspace = true
 campfire-net-interpolation.workspace = true
 campfire-net-prediction.workspace = true
-campfire-net-endpoint = { workspace = true, optional = true }
+campfire-net-endpoint.workspace = true
+# The emulated wires of the full stack's fixture
 campfire-net-packets = { workspace = true, optional = true }
-campfire-net-socket = { workspace = true, optional = true }
 
 bevy = { workspace = true, features = ["bevy_state"], optional = true }
 bevy_app.workspace = true

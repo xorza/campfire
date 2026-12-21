@@ -9,7 +9,7 @@ use crate::view::wheel_pose::WheelPose;
 
 /// On a model whose scene holds a tire of its look, not on its drawing's root: its tires, the
 /// radians each spins a metre its drawing rolls, and those its rear spins more a step it slides
-/// (02-engine-core.md, A look's tires turn as its unit drives). It goes with its model, as a
+/// (12-client.md, A look's tires turn as its unit drives). It goes with its model, as a
 /// turret's nodes do.
 #[derive(Component, Debug, Clone, PartialEq)]
 pub(crate) struct TireNodes {
@@ -34,7 +34,7 @@ impl TireNodes {
     /// Turns its tires of `nodes` by `pose`: each moved up its wheel's offset and turned about
     /// its own up by its steer, a front tire's, then about its axle by its spin, in its own frame
     /// past its base, as `W3DTruckDraw` controls a tire's bone by `Adjust_Z_Translation`,
-    /// `Rotate_Z` and `Rotate_Y` after its animation (02-engine-core.md, A tire turns after its
+    /// `Rotate_Z` and `Rotate_Y` after its animation (12-client.md, A tire turns after its
     /// clip). A place or a rotation no longer the one its last turn wrote was posed by its clip,
     /// which its base takes, each apart, as a turret's node takes it. A node is written only when
     /// it changes.

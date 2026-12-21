@@ -85,6 +85,7 @@ impl Declarations for PredictedParts<'_> {
         non_send,
         loaded,
         stages_run_if,
+        built,
         part_with,
     );
 }

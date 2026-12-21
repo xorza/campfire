@@ -27,6 +27,15 @@ const FORMATTED_PER_PROCESS: usize = 4;
 /// a run narrowed to some packages builds these beside them, so its two steps build one selection
 /// and one set of units.
 const GENERATING: [&str; 2] = ["campfire-package-disk", "campfire-capabilities"];
+/// The problem and IO crates whose build with no feature, the one their kind describes, no other
+/// step compiles, as every binary reaches `values` with its ECS on (02-engine-core.md, Every crate
+/// declares its kind).
+const BARE: [&str; 4] = [
+    "campfire-values",
+    "campfire-package-format",
+    "campfire-package-disk",
+    "campfire-client-files",
+];
 /// The binaries a release ships.
 const SHIPPED: [&str; 4] = [
     "campfire-client",
@@ -72,12 +81,18 @@ impl Lanes<'_> {
         }])
     }
 
-    /// The format, the lint, the tests, the shipped build's lint and `cross`; in CI the lockfile
-    /// before them, and the build of every bench and the LAN check too (02-engine-core.md, The
-    /// LAN match and the benches' build are CI's).
+    /// The format, the lint, the tests, the shipped build's lint, the bare crates' lint and
+    /// `cross`; in CI the lockfile before them, and the build of every bench and the LAN check too
+    /// (02-engine-core.md, The LAN match and the benches' build are CI's).
     pub(crate) fn gate(&self, cross: Vec<BuildStep>) -> Vec<BuildStep> {
         let mut steps = Vec::from_iter(self.lockfile());
-        steps.extend([self.fmt(), self.lint(), self.tests(&[], &[]), self.ship()]);
+        steps.extend([
+            self.fmt(),
+            self.lint(),
+            self.tests(&[], &[]),
+            self.ship(),
+            self.bare(),
+        ]);
         if self.ci {
             steps.push(self.benches());
             steps.extend(self.lan());
@@ -198,6 +213,16 @@ impl Lanes<'_> {
     /// unifies `internals`, with their default features.
     fn ship(&self) -> BuildStep {
         BuildStep::process("ship", "cargo", self.clippy(Vec::new()))
+    }
+
+    /// The lint of the crates of `BARE`, with no feature.
+    fn bare(&self) -> BuildStep {
+        let mut selection = Vec::new();
+        for name in BARE {
+            selection.extend(words(["-p", name]));
+        }
+        selection.extend(words(["--no-default-features"]));
+        BuildStep::process("bare", "cargo", self.clippy(selection))
     }
 
     /// Clippy's lint of what `selection` selects, every crate's errors and every warning an error.

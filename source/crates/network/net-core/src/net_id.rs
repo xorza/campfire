@@ -1,5 +1,3 @@
-#[cfg(feature = "reflect")]
-use bevy_reflect::Reflect;
 use campfire_net_bytes::Reader;
 use campfire_net_bytes::SerializationError;
 use campfire_net_bytes::ToBytes;
@@ -9,7 +7,6 @@ use campfire_net_bytes::WriteInteger;
 /// The id a protocol registry gives each registered type, in registration order: what names a
 /// message, a component or a channel on the wire. A varint of the `u16`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-#[cfg_attr(feature = "reflect", derive(Reflect))]
 pub struct NetId(u16);
 
 impl NetId {

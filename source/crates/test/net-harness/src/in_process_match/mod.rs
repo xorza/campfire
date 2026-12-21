@@ -8,7 +8,7 @@ use bevy_ecs::world::{EntityRef, World};
 use bevy_time::{Time, Virtual};
 use campfire_bots::{BotNames, BotScript, OrderScript};
 use campfire_capabilities::{Directive, Order};
-use campfire_common::PlayerSlot;
+use campfire_common::{PlayerSlot, TlsKey};
 use campfire_harness::HashTrail;
 use campfire_host::internals::SimClientWorldInternals;
 use campfire_host::internals::TickHashes;
@@ -17,14 +17,8 @@ use campfire_host::{
     SessionDir, UnixClock,
 };
 use campfire_log::internals::LogCheck;
-use campfire_net::internals::SimServerWorldInternals;
-use campfire_net::{
-    ClientConsole, Lobby, LobbyOpening, LobbySetup, PendingOrders, PendingRestore, SessionOpening,
-    SimServerWorld, UdpLinks, UncheckedRestore,
-};
 use campfire_net_core::Instant;
 use campfire_net_core::LinkDirection;
-use campfire_net_core::TlsKey;
 use campfire_net_emulator::{DirectionCounts, DuplexModel, Phase, StreamSeed};
 use campfire_net_link::Unlink;
 use campfire_net_payload::UnlinkReason;
@@ -35,6 +29,11 @@ use campfire_package::ModePackages;
 use campfire_protocol::internals::TestKey;
 use campfire_protocol::{AppliedInput, InputRules, SeedChain, SegmentCount, ServerInput};
 use campfire_runner::Session;
+use campfire_session::internals::SimServerWorldInternals;
+use campfire_session::{
+    ClientConsole, Lobby, LobbyOpening, LobbySetup, PendingOrders, PendingRestore, SessionOpening,
+    SimServerWorld, UdpLinks, UncheckedRestore,
+};
 use campfire_sim::{EntityIndex, MatchRate, SimTick, SimWorld, StableId};
 use campfire_test_packages::{PackageTree, TestMode};
 use campfire_units::internals::UnitsWorldInternals;

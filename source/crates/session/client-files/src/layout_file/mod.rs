@@ -17,7 +17,7 @@ pub(crate) mod window_kind;
 /// A package's `client/layouts/<name>.toml`: a screen's windows, a tree of them, each its
 /// rectangle in the layout's size, its kind, what it draws in each state, its text and whether it
 /// starts hidden or disabled, which the client draws scaled to its window and its screens bind by
-/// name (02-engine-core.md, A window layout is client data). Each window comes after its parent.
+/// name (12-client.md, A window layout is client data). Each window comes after its parent.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct LayoutFile {
     size: [NonZeroU16; 2],
@@ -63,7 +63,7 @@ pub struct ByState<T> {
 
 /// What a window draws in a state: nothing; a fill of a color in sRGB with its alpha inside a
 /// border a pixel wide of another; an image stretched over the window; or a bar of three images,
-/// its ends at their widths and its middle between them, as a button draws (02-engine-core.md, What
+/// its ends at their widths and its middle between them, as a button draws (12-client.md, What
 /// a window draws).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]

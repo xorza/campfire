@@ -3,9 +3,6 @@
 use core::ops::{Add, AddAssign, Sub};
 use core::time::Duration;
 
-#[cfg(feature = "reflect")]
-use bevy_reflect::Reflect;
-
 /// A moment on an app's network clock: the time since the app's first update, in nanoseconds
 /// (11-net-stack/time.md, The stack's own `Instant`, a `Duration` since the app's first update).
 ///
@@ -13,7 +10,6 @@ use bevy_reflect::Reflect;
 /// on every run of a test, and two instants of one app subtract to the time between them. A `u64`
 /// of nanoseconds spans 584 years at the precision of a `Duration`, in half its size.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[cfg_attr(feature = "reflect", derive(Reflect))]
 pub struct Instant(u64);
 
 impl Instant {

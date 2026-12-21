@@ -10,7 +10,7 @@ impl SetMatch {
     /// The state a unit draws of states whose sets match it as `states` gives, each state's sets
     /// in order: the one of the set of the most conditions in common with the unit's, of a tie the
     /// fewest the unit lacks, of a tie the first, as Zero Hour's
-    /// `SparseMatchFinder::findBestInfoSlow` finds it (02-engine-core.md, A look is states of
+    /// `SparseMatchFinder::findBestInfoSlow` finds it (12-client.md, A look is states of
     /// conditions); the first for no set.
     pub fn best<S>(states: impl IntoIterator<Item = S>) -> usize
     where

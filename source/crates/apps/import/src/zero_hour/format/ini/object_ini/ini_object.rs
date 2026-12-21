@@ -720,7 +720,7 @@ impl IniObject {
     /// Its upgrade modules, in the order it gives them.
     /// Whether a `GrantUpgradeCreate` of its own grants each trigger of `module`, one of its own,
     /// as the USA's command center and the GLA's radar van grant their radars'
-    /// (02-engine-core.md, A minimap by a radar tag).
+    /// (12-client.md, A minimap by a radar tag).
     pub(crate) fn grants_itself(&self, module: &IniUpgradeModule) -> bool {
         !module.triggers.is_empty()
             && module
@@ -869,7 +869,7 @@ impl IniObject {
 
     /// The decal its power's attack shows about its point while it attacks, of a
     /// `RadiusDecalUpdate` and a power whose list of `lists` orders it the attack, as
-    /// `AttackNugget::create` hands its `RadiusDecalUpdate` the decal (02-engine-core.md, A radius
+    /// `AttackNugget::create` hands its `RadiusDecalUpdate` the decal (12-client.md, A radius
     /// is a decal on the ground); none of no texture or of no radius past 0, which
     /// `createRadiusDecal` draws none of.
     pub(crate) fn attack_decal<'l>(&self, lists: &'l CreationListIni) -> Option<&'l IniAttack> {

@@ -173,9 +173,10 @@ impl Sorties {
     /// place of a producer of no runways flies from there, as nothing would take it off.
     pub(crate) fn park(world: &mut World, entities: &[Entity]) {
         for &entity in entities {
-            let Some(&MadeAt { producer, place }) = world.get::<MadeAt>(entity) else {
+            let Some(&made) = world.get::<MadeAt>(entity) else {
                 continue;
             };
+            let (producer, place) = (made.producer(), made.place());
             let Some(producer) = world.resource::<EntityIndex>().get(producer) else {
                 continue;
             };
@@ -289,7 +290,7 @@ impl Sorties {
                 .map(|home| home.reload_ticks())
                 .max()
                 .unwrap_or(Ticks::ZERO);
-            let producer = index.get(made.producer);
+            let producer = index.get(made.producer());
             // An airfield of a team its own does not regard as friendly is no home: one that flies
             // takes another, as `findSuitableAirfield` takes one of `ALLOW_ALLIES`.
             let allied = |of: Team| relations.between(team, of) == Relation::Friendly;
@@ -304,7 +305,7 @@ impl Sorties {
             // lets its own go, as Zero Hour's `doLandingCommand` reserves a place and releases the
             // old (04-capabilities/airfields.md, A hurt aircraft lands at its airfield to heal).
             let docks = dock.get().filter(|_| sortie.flies());
-            if let Some(target) = docks.filter(|&target| target != made.producer)
+            if let Some(target) = docks.filter(|&target| target != made.producer())
                 && let Some(entity) = index.get(target)
                 && let Ok((_, (_, &of), (_, held, _))) = fields.get(entity)
                 && allied(of)
@@ -312,7 +313,7 @@ impl Sorties {
             {
                 if let Some(old) = field {
                     let (.., (_, mut held, _)) = fields.get_mut(old).expect("an airfield");
-                    held.release(made.place, id);
+                    held.release(made.place(), id);
                 }
                 Self::take_place(
                     &mut fields,
@@ -358,12 +359,12 @@ impl Sorties {
                         .get(field_type)
                         .expect("an airfield's type has its airfield");
                     home_at.set_if_neq(HomeAt::at(stands.at));
-                    let place = airfield.places[usize::from(made.place)];
+                    let place = airfield.places[usize::from(made.place())];
                     let strip = airfield.runways[usize::from(place.runway)];
                     let parked = producers
                         .get(field_type)
                         .expect("an airfield produces")
-                        .places[usize::from(made.place)];
+                        .places[usize::from(made.place())];
                     let flight = flights.get(unit_type).expect("a sortie's type flies");
                     let home = Home::Field {
                         prep: stands.point(place.prep),
@@ -413,7 +414,7 @@ impl Sorties {
                     .as_ref()
                     .is_some_and(|progress| progress.attack_target().is_some()),
                 going: destination.get(),
-                docks: docks.is_some_and(|target| made.producer == target),
+                docks: docks.is_some_and(|target| made.producer() == target),
                 empty,
                 move_step,
                 reload,
@@ -515,7 +516,8 @@ impl Sorties {
         dead: DeadSorties<'_, '_>,
         mut fields: Query<'_, '_, (&UnitType, &mut Runways)>,
     ) {
-        for (&unit, &MadeAt { producer, place }) in &dead {
+        for (&unit, made) in &dead {
+            let (producer, place) = (made.producer(), made.place());
             let field = index
                 .get(producer)
                 .and_then(|producer| fields.get_mut(producer).ok());
@@ -562,7 +564,7 @@ impl Sorties {
     ) {
         for &field in &ended {
             for (&unit, made, sortie) in &units {
-                if made.producer == field && sortie.held() {
+                if made.producer() == field && sortie.held() {
                     commands.queue(move |world: &mut World| world.drain_life(unit));
                 }
             }
@@ -587,13 +589,14 @@ impl Sorties {
             let Ok(unit) = world.get_entity(entity) else {
                 continue;
             };
-            let (Some(&id), Some(&MadeAt { producer, place }), true) = (
+            let (Some(&id), Some(&made), true) = (
                 unit.get::<StableId>(),
                 unit.get::<MadeAt>(),
                 unit.contains::<Sortie>(),
             ) else {
                 continue;
             };
+            let (producer, place) = (made.producer(), made.place());
             let Some(producer) = world.entity_of(producer) else {
                 continue;
             };
@@ -719,7 +722,7 @@ impl Sorties {
                         hit: None,
                     }))
                 }
-                _ if sortie.rests() && life.current() < life.max() => heal(made.producer, id),
+                _ if sortie.rests() && life.current() < life.max() => heal(made.producer(), id),
                 _ => None,
             },
         ));

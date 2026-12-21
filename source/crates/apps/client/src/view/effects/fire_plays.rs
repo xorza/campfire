@@ -93,12 +93,12 @@ impl EffectsPlugin {
     }
 
     /// Plays each shot its drawing fired this frame: its fire's sound at its unit's drawing, or a
-    /// loop of it the drawing holds that long past the shot (02-engine-core.md, A loop is held),
+    /// loop of it the drawing holds that long past the shot (12-client.md, A loop is held),
     /// its fire effect where the shot fired, the systems it attaches following the drawing, the
-    /// tracers it shoots toward the shot's end, as the beam's (02-engine-core.md, A tracer is a
+    /// tracers it shoots toward the shot's end, as the beam's (12-client.md, A tracer is a
     /// streak toward the target), its hit of a weapon of no projectile at its target's drawing
-    /// (02-engine-core.md, A shot's effect at its barrel), and its beam from where it fired to its
-    /// target's drawing, or to the ground its attack aims at (02-engine-core.md, A beam is a look
+    /// (12-client.md, A shot's effect at its barrel), and its beam from where it fired to its
+    /// target's drawing, or to the ground its attack aims at (12-client.md, A beam is a look
     /// of its shot). A slot's shot aims at what its unit's attack aims at, a defense's at the unit
     /// it struck; a target the client does not hold is struck by no hit and drawn no beam.
     pub(super) fn play_fires(

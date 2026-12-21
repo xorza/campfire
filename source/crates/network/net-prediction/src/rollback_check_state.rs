@@ -1,12 +1,11 @@
 use bevy_ecs::prelude::*;
-use bevy_reflect::Reflect;
 use campfire_net_connection::NetworkingState;
 use campfire_net_core::NetTick;
 
 use crate::rollback_kind::RollbackKind;
 
 /// A one-shot rollback asked for from outside the check's policy, and what it is for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Reflect)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ForcedRollback {
     pub(crate) tick: NetTick,
     pub(crate) kind: RollbackKind,
@@ -14,7 +13,7 @@ pub(crate) struct ForcedRollback {
 
 /// What the rollback check keeps from one frame to the next, and nothing a frame's check alone
 /// reads: that is the `RollbackCheck`.
-#[derive(Resource, Clone, Debug, Default, Reflect)]
+#[derive(Resource, Clone, Debug, Default)]
 pub struct RollbackCheckState {
     /// The latest completed confirmed tick the check consumed: scanned, or rolled back to on
     /// each new state. A tick at or before it is not checked again.

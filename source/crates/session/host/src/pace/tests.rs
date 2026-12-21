@@ -38,41 +38,6 @@ fn a_pace_holds_what_it_was_set_to_and_each_speed_scales_the_rate() {
     assert_eq!((pace.is_paused(), pace.speed()), (true, PaceSpeed::Half));
 }
 
-/// The pace's rate is its speed's until the server measured one, then the lesser of the two:
-/// at 21 Hz, a server that sustains 100 Hz caps the fastest speed's 336 Hz and leaves the
-/// quadruple speed's 84 Hz, and one that sustains 10 Hz caps half speed's 10.5 Hz too.
-#[test]
-fn a_paces_rate_is_its_speeds_at_most_what_its_server_sustains() {
-    let rate = |ticks, seconds| {
-        TickRate::new(
-            NonZeroU32::new(ticks).unwrap(),
-            NonZeroU32::new(seconds).unwrap(),
-        )
-    };
-    let session = rate(21, 1);
-    let pace = Pace::default();
-    pace.set_speed(PaceSpeed::Fastest);
-    assert_eq!(pace.rate(session), rate(336, 1));
-    pace.sustain(NonZeroU32::new(100).unwrap());
-    let rates = PaceSpeed::ALL.map(|speed| {
-        pace.set_speed(speed);
-        pace.rate(session)
-    });
-    assert_eq!(
-        rates,
-        [
-            rate(21, 2),
-            rate(21, 1),
-            rate(42, 1),
-            rate(84, 1),
-            rate(100, 1)
-        ]
-    );
-    pace.sustain(NonZeroU32::new(10).unwrap());
-    pace.set_speed(PaceSpeed::Half);
-    assert_eq!(pace.rate(session), rate(10, 1));
-}
-
 #[test]
 fn each_speed_is_the_consoles_speed_of_its_name_and_back() {
     let console = PaceSpeed::ALL.map(GameSpeed::from);

@@ -3,7 +3,7 @@ use std::num::NonZeroU32;
 use serde::de::Error;
 use serde::{Deserialize, Deserializer, Serialize};
 
-/// A mark the minimap draws round a place (02-engine-core.md, Radar events): a triangle, each side
+/// A mark the minimap draws round a place (12-client.md, Radar events): a triangle, each side
 /// shading from the first color to the second, in sRGB and alpha; shown for `life_ms`, fading out
 /// over its last `fade_ms`; its corners at `radius[0]` of the minimap's cells from the place,
 /// shrinking at the pace that would end it at `shrink_ms`, to `radius[1]` at the least; and turning

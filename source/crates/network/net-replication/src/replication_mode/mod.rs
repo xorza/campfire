@@ -1,5 +1,4 @@
 use bevy_ecs::prelude::*;
-use bevy_reflect::Reflect;
 use campfire_net_connection::NetworkTarget;
 use campfire_net_connection::RemoteId;
 use smallvec::SmallVec;
@@ -10,7 +9,7 @@ use smallvec::SmallVec;
 /// the set of link entities (connections) through which the entity will
 /// be sent. Most users should use the convenience constructors on
 /// `Replicate` rather than constructing a mode directly.
-#[derive(Clone, Debug, PartialEq, Eq, Reflect)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ReplicationMode {
     /// Replicates to the links whose peer the [`NetworkTarget`] names.
     Target(NetworkTarget),

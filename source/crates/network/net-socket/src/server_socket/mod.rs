@@ -1,9 +1,9 @@
 use core::net::SocketAddr;
 
-use campfire_net_core::Random;
-use campfire_net_core::TlsKey;
+use campfire_common::TlsKey;
 use campfire_net_packets::{DatagramIo, EndpointPieces};
 use campfire_net_udp::{AdmissionSetup, UdpServer};
+use campfire_random::Random;
 
 use crate::bind_error::BindError;
 use crate::udp_io::UdpIo;

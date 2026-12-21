@@ -8,7 +8,7 @@ use campfire_sim::MatchRate;
 
 /// The context of the match's clock, `Time<ViewClock>`, which every drawing and sound of the
 /// match moves by: it runs as many seconds as the sim's ticks last at the session's rate, at any
-/// speed of a local match, and stands at a pause (02-engine-core.md, The match is drawn by its own
+/// speed of a local match, and stands at a pause (12-client.md, The match is drawn by its own
 /// clock). It holds how long a tick lasts by it.
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct ViewClock {

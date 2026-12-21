@@ -78,7 +78,7 @@ pub(crate) struct Cooling {
 }
 
 // Each length is in pixels of the screen, as a stand's scale makes one of its units a pixel
-// (02-engine-core.md, Bars in screen space).
+// (12-client.md, Bars in screen space).
 /// How far above its stand's point, the top of its unit's drawing, the life bar stands.
 const ABOVE: f32 = 16.0;
 /// A bar's thickness, and the step from one row to the next.
@@ -179,7 +179,7 @@ pub(crate) struct Layout {
 impl Layout {
     /// The badge of its unit's level on its stand: left of the life bar, at its height, in front
     /// of the bars, as Zero Hour's `Drawable::drawVeterancy` draws its chevron by the health bar
-    /// (02-engine-core.md, A level shows its icon).
+    /// (12-client.md, A level shows its icon).
     pub(crate) fn badge() -> Transform {
         let left = -(WIDE / 2.0 + BADGE_GAP + BADGE / 2.0);
         Transform::from_translation(Vec3::new(left, FRONT, -ABOVE))
@@ -189,7 +189,7 @@ impl Layout {
     /// The icon of a tag's mark, of `width` by `height` pixels, on its stand: its left edge at the
     /// life bar's left end and its bottom on the bar's top, in front of the bars, as Zero Hour's
     /// `Drawable::drawDisabled` draws its icon at the health bar's left over its top
-    /// (02-engine-core.md, A tag's mark may show an icon).
+    /// (12-client.md, A tag's mark may show an icon).
     pub(crate) fn tag_icon(width: f32, height: f32) -> Transform {
         let left = -WIDE / 2.0 + width / 2.0;
         let up = -(ABOVE + THICKNESS / 2.0 + height / 2.0);

@@ -3,9 +3,9 @@ use std::num::NonZeroU32;
 use campfire_common::DeclaredName;
 use serde::{Deserialize, Serialize};
 
-/// The sound of an action's shot, by its name in the effects file (02-engine-core.md, A sound is
+/// The sound of an action's shot, by its name in the effects file (12-client.md, A sound is
 /// an effect), and how long past each shot its play lasts, none for a play no shot holds: a loop a
-/// shot starts when none plays, and each shot holds (02-engine-core.md, A loop is held).
+/// shot starts when none plays, and each shot holds (12-client.md, A loop is held).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FireSound {

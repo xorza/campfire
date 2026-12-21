@@ -152,8 +152,8 @@ impl PickScene {
 
     /// Writes to `out` each unit that `ray` meets, ranked by tier, then depth, then stable id: the
     /// nearest of its parts' triangles but those of a material that lets rays through, or the
-    /// cylinder of its least radius round its axis (02-engine-core.md, A unit is picked by its
-    /// drawn triangles; 02-engine-core.md, A least size on screen). A part's box, which holds its
+    /// cylinder of its least radius round its axis (12-client.md, A unit is picked by its
+    /// drawn triangles; 12-client.md, A least size on screen). A part's box, which holds its
     /// triangles, spares their test when it lies no nearer than the unit's nearest hit yet.
     pub(super) fn hits(&self, ray: Ray3d, assets: PartAssets<'_>, out: &mut Vec<UnitHit>) {
         out.clear();

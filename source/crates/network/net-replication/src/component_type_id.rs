@@ -1,10 +1,9 @@
 use core::any::TypeId;
 
-use bevy_reflect::Reflect;
 use campfire_net_core::RegisteredType;
 
 /// [`ComponentTypeId`] is an internal wrapper around the type of the component
-#[derive(Debug, Eq, Hash, Copy, Clone, PartialEq, PartialOrd, Ord, Reflect)]
+#[derive(Debug, Eq, Hash, Copy, Clone, PartialEq, PartialOrd, Ord)]
 pub struct ComponentTypeId(pub TypeId);
 
 impl ComponentTypeId {

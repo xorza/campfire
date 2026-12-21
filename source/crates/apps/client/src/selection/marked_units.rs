@@ -8,7 +8,7 @@ use crate::selection::Selection;
 
 /// The units marked as selected, by the HUD's bars and rings and the view's flash, in stable id
 /// order, each once: each the player selected, a selected leader as its living spawns
-/// (02-engine-core.md, A member picks as its leader).
+/// (12-client.md, A member picks as its leader).
 #[derive(Resource, Debug, Default)]
 pub(crate) struct MarkedUnits(Vec<StableId>);
 

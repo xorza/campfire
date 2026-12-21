@@ -2,10 +2,11 @@ use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use campfire_common::{DomainHasher, HashDomain, HashOutput};
-use secp256k1::{Keypair, XOnlyPublicKey, schnorr};
+use secp256k1::{Keypair, schnorr};
 use zeroize::Zeroizing;
 
 use crate::entropy::Entropy;
+use crate::public_key::PublicKey;
 use crate::signature::Signature;
 use crate::signed::{self, Signed};
 
@@ -40,7 +41,13 @@ struct AuxRandom(Zeroizing<[u8; 32]>);
 const AUX_DOMAIN: HashDomain<AuxRandom> = HashDomain::new("campfire/signature-aux/v1");
 
 impl Signer {
-    pub fn new(key: Keypair, entropy: Entropy) -> Self {
+    /// The signer of a new key from `entropy`'s random bytes, as a player's session key, or a
+    /// key a key file is created with.
+    pub fn generate(entropy: Entropy) -> Self {
+        Self::new(entropy.keypair(), entropy)
+    }
+
+    pub(crate) fn new(key: Keypair, entropy: Entropy) -> Self {
         Self {
             key,
             entropy,
@@ -59,8 +66,8 @@ impl Signer {
         Zeroizing::new(self.key.to_secret_bytes())
     }
 
-    pub fn public_key(&self) -> XOnlyPublicKey {
-        self.key.x_only_public_key().0
+    pub fn public_key(&self) -> PublicKey {
+        PublicKey::new(self.key.x_only_public_key().0)
     }
 
     pub const fn entropy(&self) -> Entropy {

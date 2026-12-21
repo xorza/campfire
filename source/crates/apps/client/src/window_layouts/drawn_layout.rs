@@ -18,7 +18,7 @@ use crate::window_layouts::window_parts::WindowParts;
 
 /// A layout the client draws, on its root: its size, each window's entity by its place among the
 /// layout's, and the fit and the window's texels to a pixel it last drew at, none before its first;
-/// it stands centered unless its root holds another anchor (02-engine-core.md, A window layout is
+/// it stands centered unless its root holds another anchor (12-client.md, A window layout is
 /// client data).
 #[derive(Component, Debug)]
 #[require(LayoutAnchor)]

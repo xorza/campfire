@@ -25,9 +25,9 @@ use bevy::transform::components::Transform;
 use campfire_capabilities::Order;
 use campfire_declarations::ClientForm;
 use campfire_math::{Num, Vec3 as SimVec3};
-use campfire_net::PendingOrders;
 use campfire_orders::OrdersDirective;
 use campfire_production::{BuildBook, Placement, Placer};
+use campfire_session::PendingOrders;
 use campfire_sim::{EntityIndex, Position, Unpredicted};
 use campfire_units::{BuildTarget, GroundPoint, Owner, UnitGrid};
 use campfire_values::Team;
@@ -48,7 +48,7 @@ use crate::view::unit_looks::look_scenes::LookScenes;
 use crate::view::wearer::Wearer;
 use crate::view::worn::Worn;
 
-/// The build preview (02-engine-core.md, A command panel from the actions): while the player places
+/// The build preview (12-client.md, A command panel from the actions): while the player places
 /// a build, its building's look follows the ground point under the cursor, at its type's angle,
 /// over its footprint drawn green where it may stand and red where it overlaps a wall or a body the
 /// client holds; a left click on green orders the build there, and a right click or the key map's

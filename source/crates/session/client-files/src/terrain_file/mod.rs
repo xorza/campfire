@@ -10,11 +10,11 @@ use crate::error::TerrainFileError;
 use crate::map_lights::MapLights;
 use crate::water_surface::WaterSurface;
 
-/// A map's terrain, `client/maps/<name>/terrain.bin`, through `Binary` (02-engine-core.md, Client):
+/// A map's terrain, `client/maps/<name>/terrain.bin`, through `Binary` (12-client.md, Client):
 /// a ground quad for each cell of the map's height grid and the overlays drawn over them, each with
 /// its own coordinates in its texture; the decals drawn over both; the texture, composed of package
 /// textures as the client loads it; the surface it is lit as; the lights its ground is drawn in,
-/// which the client bakes at its grid's samples (02-engine-core.md, The terrain's light is baked
+/// which the client bakes at its grid's samples (12-client.md, The terrain's light is baked
 /// at its samples); and its water's surfaces, in drawing order. It names no rule of a game.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(transparent)]

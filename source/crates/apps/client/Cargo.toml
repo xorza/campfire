@@ -22,6 +22,7 @@ internals = [
     "campfire-host/internals",
     "campfire-interaction/internals",
     "campfire-items/internals",
+    "campfire-log/internals",
     "campfire-logging/internals",
     "campfire-math/internals",
     "dep:campfire-measure",
@@ -33,7 +34,7 @@ internals = [
     "campfire-net-socket/internals",
     "campfire-net-sync/internals",
     "campfire-net-timeline/internals",
-    "campfire-net/internals",
+    "campfire-session/internals",
     "campfire-orders/internals",
     "campfire-package-disk/internals",
     "campfire-package-format/internals",
@@ -49,6 +50,7 @@ internals = [
     "campfire-sim/internals",
     "campfire-stats/internals",
     "campfire-store/internals",
+    "campfire-threads/internals",
     "campfire-units/internals",
     "campfire-values/internals",
     "campfire-vision/internals",
@@ -73,13 +75,13 @@ campfire-geometry.workspace = true
 campfire-host.workspace = true
 campfire-interaction.workspace = true
 campfire-items.workspace = true
+campfire-log.workspace = true
 campfire-logging.workspace = true
 campfire-math.workspace = true
 campfire-mode.workspace = true
 campfire-navigation.workspace = true
-campfire-net = { workspace = true, features = ["hosting"] }
+campfire-session.workspace = true
 campfire-net-connection.workspace = true
-campfire-net-core.workspace = true
 campfire-net-endpoint.workspace = true
 campfire-net-port-map.workspace = true
 campfire-net-prediction.workspace = true
@@ -90,6 +92,7 @@ campfire-package.workspace = true
 campfire-package-disk.workspace = true
 campfire-package-format.workspace = true
 campfire-platform.workspace = true
+campfire-process-vitals.workspace = true
 campfire-players.workspace = true
 campfire-protocol.workspace = true
 campfire-relays.workspace = true
@@ -100,6 +103,7 @@ campfire-runner.workspace = true
 campfire-sim.workspace = true
 campfire-stats.workspace = true
 campfire-store.workspace = true
+campfire-threads.workspace = true
 campfire-units.workspace = true
 campfire-values = { workspace = true, features = ["ecs"] }
 campfire-vision.workspace = true
@@ -155,10 +159,9 @@ clap = { workspace = true, features = [
     "usage",
 ] }
 fluent-bundle.workspace = true
-# For its sources alone: a play chains its files and its silences as one (02-engine-core.md, A play
+# For its sources alone: a play chains its files and its silences as one (12-client.md, A play
 # is one source).
 rodio.workspace = true
-secp256k1 = { workspace = true, features = ["std"] }
 serde = { workspace = true, features = ["derive", "std"] }
 thiserror = { workspace = true, features = ["std"] }
 tracing = { workspace = true, features = ["attributes", "std"] }

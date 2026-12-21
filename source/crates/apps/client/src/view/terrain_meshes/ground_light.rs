@@ -5,7 +5,7 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use campfire_client_files::MapLights;
 
 /// A ground's light baked at its grid's samples, a texel each, as a fixed-function renderer lights
-/// a vertex and as `doTheLight` lights each of the terrain's (02-engine-core.md, The terrain's
+/// a vertex and as `doTheLight` lights each of the terrain's (12-client.md, The terrain's
 /// light is baked at its samples): the ambient color plus each light's color times its share at
 /// the sample's normal, the dot of the normal and the way back to the light, held from 0 to 1,
 /// each channel then held from 0 to 1 and truncated to a byte, an sRGB code, which the light's

@@ -4,7 +4,7 @@ use campfire_common::{PlayerSlot, Tick};
 use campfire_sim::StableId;
 use campfire_values::ActionId;
 
-/// The public cooldowns the client watches for its announcer (02-engine-core.md, An announcement
+/// The public cooldowns the client watches for its announcer (12-client.md, An announcement
 /// tells what its player's client sees): every player's, as each step finds them, up to `MOST`,
 /// and the moments of the last step, each of its cooldown's action and whose it is. A cooldown
 /// new to a player the client saw before comes, as Zero Hour's superweapon is detected as its

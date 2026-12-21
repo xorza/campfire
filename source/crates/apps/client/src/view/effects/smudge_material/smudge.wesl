@@ -3,7 +3,7 @@
 // vertices' jitter, a share of the square's side along each of its sides, and mixed in by its
 // vertices' alpha there; the move and the mix fall to none at its edges, as Zero Hour's smudge
 // fans its square from a middle vertex. A move along an axis of the screen past whose edge a
-// corner of the square lies is none, so no sample leaves the screen (02-engine-core.md, A smudge
+// corner of the square lies is none, so no sample leaves the screen (12-client.md, A smudge
 // bends what lies behind it).
 import bevy_pbr::render::{
     forward_io::VertexOutput,

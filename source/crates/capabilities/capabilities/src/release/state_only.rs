@@ -72,6 +72,7 @@ impl<T: StateTypes> Declarations for StateOnly<'_, T> {
         non_send,
         loaded,
         stages_run_if,
+        built,
         server_part,
         part_with,
     );

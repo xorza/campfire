@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::hud_file::tag_icon::TagIcon;
 
-/// What marks a unit that holds the tag `tag` (02-engine-core.md, A tag marks its unit): the color
+/// What marks a unit that holds the tag `tag` (12-client.md, A tag marks its unit): the color
 /// `tint` adds to its models' light, faded in as the unit gains the tag and out as it loses it,
 /// each over `fade_ms`, or, with `blink_ms`, coming whole as the unit gains the tag and each so
 /// many milliseconds it holds it, and fading out over `fade_ms` each time; whether it stills the clips of its draws that keep no animation of their

@@ -1,5 +1,4 @@
 use bevy_app::{App, Plugin};
-use bevy_reflect::Reflect;
 use campfire_net_channels::Channel;
 use campfire_net_channels::ChannelMode;
 use campfire_net_channels::ChannelSetup;
@@ -10,23 +9,23 @@ use campfire_net_core::NetId;
 use crate::app_channel_ext::AppChannelExt;
 use crate::channel_registry::ChannelRegistry;
 
-#[derive(Debug, Reflect)]
+#[derive(Debug)]
 pub struct Channel1;
 impl Channel for Channel1 {}
 
-#[derive(Debug, Reflect)]
+#[derive(Debug)]
 pub struct ChannelSequencedUnreliable;
 impl Channel for ChannelSequencedUnreliable {}
 
-#[derive(Debug, Reflect)]
+#[derive(Debug)]
 pub struct ChannelUnorderedReliable;
 impl Channel for ChannelUnorderedReliable {}
 
-#[derive(Debug, Reflect)]
+#[derive(Debug)]
 pub struct ChannelSequencedReliable;
 impl Channel for ChannelSequencedReliable {}
 
-#[derive(Debug, Reflect)]
+#[derive(Debug)]
 pub struct ChannelOrderedReliable;
 impl Channel for ChannelOrderedReliable {}
 

@@ -8,8 +8,8 @@ use bevy::math::Vec3;
 use crate::view::effects::effect_plays::{BeamLayerPlay, BeamPlay, ShotBeamPlay};
 use crate::view::effects::particle_quads::{GroupQuads, StripCross};
 
-/// The beams the match's shots draw (02-engine-core.md, A beam is a look of its
-/// shot), the oldest first, the beams its units draw from orbit this frame (02-engine-core.md, A
+/// The beams the match's shots draw (12-client.md, A beam is a look of its
+/// shot), the oldest first, the beams its units draw from orbit this frame (12-client.md, A
 /// beam may fall from orbit), and the quads of each of their textures' groups.
 #[derive(Resource, Debug)]
 pub(crate) struct BeamRun {

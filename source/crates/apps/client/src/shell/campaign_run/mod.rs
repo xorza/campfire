@@ -29,7 +29,7 @@ impl CampaignRun {
 
     /// The command line that plays its mission, of the mode and in the data directory of `args`:
     /// a local match on the mission's map at its option, which writes its outcome for the shell
-    /// (02-engine-core.md, A session starts by its command line).
+    /// (12-client.md, A session starts by its command line).
     pub(crate) fn line(&self, args: &ShellArgs) -> Vec<OsString> {
         let OptionValue { name, value } = &self.option;
         vec![

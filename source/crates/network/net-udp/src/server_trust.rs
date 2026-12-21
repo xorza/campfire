@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use campfire_net_core::TlsKey;
+use campfire_common::TlsKey;
 use rustls::client::Resumption;
 use rustls::client::danger::ServerCertVerifier;
 use rustls::crypto::CryptoProvider;

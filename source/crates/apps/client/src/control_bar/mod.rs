@@ -27,7 +27,7 @@ use crate::window_layouts::layout_sources::LayoutSources;
 /// The control bar, of a mode whose HUD file gives one: the layout of the own player's pick of its
 /// choice, or of no pick for a spectator, drawn on the window's bottom, whose windows the HUD's
 /// parts move into as it lays, and the pick's powers' shortcut bar, in the window's bottom right
-/// corner (02-engine-core.md, The control bar is a layout; 02-engine-core.md, The powers' shortcut
+/// corner (12-client.md, The control bar is a layout; 12-client.md, The powers' shortcut
 /// bar).
 #[derive(Debug)]
 pub(crate) struct ControlBarPlugin;

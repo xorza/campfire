@@ -86,7 +86,7 @@ impl MatchBuild {
 
 #[cfg(feature = "internals")]
 pub(crate) mod internals {
-    use campfire_capabilities::Match;
+    use campfire_capabilities::{Match, MatchSetup};
     use campfire_common::SegmentSeed;
     use campfire_log::internals::LogCheck;
     use campfire_mode::HostPicks;
@@ -121,12 +121,17 @@ pub(crate) mod internals {
         pub fn test_target_without_sync_points(packages: &ModePackages, players: u32) -> Match {
             let log = LogCheck::start();
             let rate = Self::rate(packages);
-            let spec = Self::spec(packages, SegmentSeed::ZERO, rate, players);
+            let spec = Self::test_spec(packages, rate, players);
             let player_slots = usize::try_from(players).expect("a player count fits usize");
             let picks = HostPicks::defaults(packages.data(), player_slots);
             let spec = spec.without_sync_points();
             let target = Self::restore_target_of(spec, packages, players, &picks);
             target.with_log(log)
+        }
+
+        /// The spec `spec` gives of the zero seed.
+        pub fn test_spec(packages: &ModePackages, rate: MatchRate, players: u32) -> MatchSetup {
+            Self::spec(packages, SegmentSeed::ZERO, rate, players)
         }
 
         /// The default tick rate of the mode `packages` holds.

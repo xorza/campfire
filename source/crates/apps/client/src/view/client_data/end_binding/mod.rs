@@ -8,7 +8,7 @@ use crate::layout_bind_error::LayoutBindError;
 /// The mode's own package's end, `client/end.toml`, bound to the layouts it names: its banners'
 /// layouts and how long one shows, the score screen's, the place of each window its rows, its
 /// cells, its leave button and its sides' backdrop take there, and what it shows of the players'
-/// picks, each window found once, as the client starts (02-engine-core.md, The end's screens are
+/// picks, each window found once, as the client starts (12-client.md, The end's screens are
 /// client data).
 #[derive(Debug)]
 pub(crate) struct EndBinding {

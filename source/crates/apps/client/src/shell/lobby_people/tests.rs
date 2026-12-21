@@ -1,6 +1,5 @@
 use campfire_protocol::internals::TestKey;
 use campfire_protocol::{PresenceFields, PresenceState, Signer};
-use secp256k1::Keypair;
 
 use super::*;
 
@@ -8,11 +7,9 @@ const MODE: PackageFingerprint = PackageFingerprint::new([7; 32]);
 
 const AT: u64 = TestKey::NOW;
 
-/// The signer of the player `player`, whose secret is 32 bytes of 1 but its last two, `player`.
+/// The signer of the player `player`.
 fn signer(player: u16) -> Signer {
-    let mut secret = [1; 32];
-    secret[30..].copy_from_slice(&player.to_be_bytes());
-    TestKey::client_signer(Keypair::from_secret_bytes(secret).unwrap())
+    TestKey::client_signer(TestKey::numbered(player))
 }
 
 /// The presence of the player `player` in the lobby of `mode`, `state`, named `name`, signed at
@@ -43,7 +40,7 @@ fn here(people: &LobbyPeople, now: u64) -> Vec<String> {
 }
 
 fn key(player: u16) -> MainKey {
-    MainKey::new(signer(player).public_key().to_byte_array())
+    MainKey::new(signer(player).public_key().to_bytes())
 }
 
 #[test]

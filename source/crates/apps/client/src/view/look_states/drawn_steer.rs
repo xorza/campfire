@@ -5,7 +5,7 @@ use campfire_math::Num;
 use campfire_units::Facing;
 
 /// A unit's steer as its drawing holds it, of a look that steers, as Zero Hour's
-/// `AnimationSteeringUpdate` holds its turn's model condition (02-engine-core.md, A look may
+/// `AnimationSteeringUpdate` holds its turn's model condition (12-client.md, A look may
 /// steer): the least time it holds a stage; its stage, none while centered, and when it took it;
 /// and the facing it last saw its unit at, when it saw that facing change, and which way it turned
 /// then.

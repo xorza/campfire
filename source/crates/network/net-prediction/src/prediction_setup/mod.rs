@@ -1,5 +1,4 @@
 use bevy_ecs::prelude::*;
-use bevy_reflect::Reflect;
 use campfire_net_connection::NetworkingState;
 
 use crate::correction_policy::CorrectionPolicy;
@@ -7,7 +6,7 @@ use crate::rollback_setup::RollbackSetup;
 
 /// The settings of prediction and rollback, whose presence turns them on: the prediction systems
 /// run only while this resource exists and the app's network topology is a client.
-#[derive(Resource, Debug, Default, Reflect)]
+#[derive(Resource, Debug, Default)]
 pub struct PredictionSetup {
     /// When a rollback starts.
     pub rollback_setup: RollbackSetup,

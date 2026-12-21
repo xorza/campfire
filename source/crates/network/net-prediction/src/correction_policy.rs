@@ -2,7 +2,6 @@ use core::fmt::Debug;
 use core::time::Duration;
 
 use bevy_ecs::prelude::*;
-use bevy_reflect::Reflect;
 
 use crate::correction_ease::CorrectionEase;
 use crate::visual_correction::CONVERGED;
@@ -20,7 +19,7 @@ use crate::visual_correction::CONVERGED;
 /// window runs its own curve instead, and the two combine by taking whichever gives the error up
 /// more slowly at that instant, so a blend is never shortened by this schedule and a rollback
 /// arriving late in a window is never dumped by the curve's tail.
-#[derive(Component, Debug, Clone, Copy, Reflect)]
+#[derive(Component, Debug, Clone, Copy)]
 pub struct CorrectionPolicy {
     /// How the error is given up.
     ///

@@ -1,7 +1,6 @@
 use core::time::Duration;
 
 use bevy_ecs::prelude::*;
-use bevy_reflect::Reflect;
 
 use crate::correction_ease::CorrectionEase;
 
@@ -9,7 +8,7 @@ use crate::correction_ease::CorrectionEase;
 ///
 /// While present, a new [`TimelineSwitch`](crate::timeline_switch::TimelineSwitch) inserted on the
 /// entity is dropped.
-#[derive(Component, Debug, Clone, Copy, PartialEq, Reflect)]
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
 pub struct SwitchBlend {
     /// Visual-clock reading the blend started at.
     start: Duration,

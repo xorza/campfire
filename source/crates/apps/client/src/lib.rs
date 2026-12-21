@@ -9,20 +9,23 @@ use std::sync::Arc;
 use bevy::app::App;
 use campfire_bots::{BotNames, BotScript};
 use campfire_client_files::SettingsFile;
-use campfire_common::ErrorReport;
+use campfire_common::{ErrorReport, ExitStatus};
 use campfire_console::GameRole;
 use campfire_host::{
-    ConsoleStdio, KeyFile, KeyFileError, OrderFile, Os, ProcessVitalsLost, SessionSigner,
-    VitalsPeriod, VitalsSampler, exit_code,
+    ConsoleStdio, KeyFile, KeyFileError, OrderFile, Os, ProcessVitalsLost, VitalsPeriod,
+    VitalsSampler, exit_code,
 };
-use campfire_logging::{LogTap, Logging};
-use campfire_net::{ClientConsole, SimClientPlugin};
+use campfire_log::LogTap;
+use campfire_logging::Logging;
 use campfire_net_connection::Connect;
 use campfire_package::ModePackages;
 use campfire_package_disk::PackageDir;
+use campfire_process_vitals::ProcessVitals;
 use campfire_protocol::Signer;
+use campfire_session::{ClientConsole, SimClientSetup};
 use campfire_store::SecretFile;
-use campfire_vitals::{CountingAllocator, ProcessVitals};
+use campfire_threads::JoinOutcome;
+use campfire_vitals::CountingAllocator;
 use tracing::error;
 
 pub use crate::client_vitals::ClientVitals;
@@ -38,6 +41,7 @@ use crate::connection::Connection;
 use crate::error::ClientLaunchError;
 use crate::link_watch::LinkWatchPlugin;
 use crate::outcome_out::OutcomeOutPlugin;
+use crate::server_watch::ServerWatch;
 use crate::shell::ShellPlugin;
 
 mod action_names;
@@ -57,6 +61,7 @@ mod end_screens;
 mod engine_text;
 mod error;
 mod gather_click;
+mod hosted_server;
 mod hud;
 mod input_map;
 mod input_mode;
@@ -84,6 +89,7 @@ mod right_click;
 mod selecting;
 mod selection;
 mod selection_keys;
+mod server_watch;
 mod shell;
 mod shop_panel;
 #[cfg(test)]
@@ -106,7 +112,7 @@ const TERMINAL_FILTER: &str = "info,wgpu=error,wgpu_hal=off,naga=warn,campfire_v
 /// What the log file holds when `CAMPFIRE_LOG_FILTER` does not say: Campfire's messages down to
 /// `debug`, and the network stack's rollbacks; of the rest, `info` and above, without the
 /// renderer's validation layers.
-const FILE_FILTER: &str = "info,campfire_client=debug,campfire_host=debug,campfire_net=debug,campfire_script=debug,\
+const FILE_FILTER: &str = "info,campfire_client=debug,campfire_host=debug,campfire_session=debug,campfire_script=debug,\
                            campfire_net_prediction=debug,wgpu=warn,wgpu_hal=off,naga=warn";
 
 /// Runs the client as its command line asks, its process's vitals counted by `allocator`, its
@@ -173,13 +179,10 @@ fn launch(tap: &LogTap, process: Option<ProcessVitals>) -> Result<ExitCode, Clie
             passes: args.passes,
         },
     };
-    let sim_client = SimClientPlugin {
+    let sim_client = SimClientSetup {
         main,
         name,
-        session: SessionSigner::new(Signer::new(
-            Os::SYSTEM.entropy.keypair(),
-            Os::SYSTEM.entropy,
-        )),
+        session: Signer::generate(Os::SYSTEM.entropy),
         server: connection.pin(),
         role,
         hosting: connection.hosting(),
@@ -192,12 +195,13 @@ fn launch(tap: &LogTap, process: Option<ProcessVitals>) -> Result<ExitCode, Clie
 
     let mut app = App::new();
     end.add(&mut app, &packages);
-    app.add_plugins((sim_client, LinkWatchPlugin));
+    sim_client.install(&mut app);
+    app.add_plugins(LinkWatchPlugin);
     ClientVitals::install(&mut app, VitalsPeriod::of_env());
     if let Some(process) = process {
         app.world_mut()
             .resource_mut::<VitalsSampler<ClientVitals>>()
-            .hold(process);
+            .hold(Box::new(process));
     }
     if let Some(stdio) = stdio {
         app.insert_resource(stdio);
@@ -206,12 +210,20 @@ fn launch(tap: &LogTap, process: Option<ProcessVitals>) -> Result<ExitCode, Clie
     if outcome == Some(OutcomeArg::Stdout) {
         app.add_plugins(OutcomeOutPlugin);
     }
-    let client = SimClientPlugin::spawn(app.world_mut());
+    let client = SimClientSetup::spawn(app.world_mut());
     connection.link(&mut app, client)?;
     app.world_mut().trigger(Connect { entity: client });
+    if let Some(watch) = connection.watch() {
+        ServerWatch::install(&mut app, watch);
+    }
     let exit = app.run();
-    // Dropped, a local server ends the session and publishes its log.
-    drop(connection);
+    // Stopped, a local server ends the session and publishes its log.
+    if connection.stop() == Some(JoinOutcome::Left) {
+        error!("the client's own server did not stop in time, and may not have published its log");
+        if exit.is_success() {
+            return Ok(ExitCode::from(ExitStatus::Failure));
+        }
+    }
     Ok(exit_code(exit))
 }
 
@@ -220,7 +232,7 @@ fn launch(tap: &LogTap, process: Option<ProcessVitals>) -> Result<ExitCode, Clie
 fn main_key(args: &Args) -> Result<Signer, KeyFileError> {
     let entropy = Os::SYSTEM.entropy;
     let Some(path) = &args.key else {
-        return Ok(Signer::new(entropy.keypair(), entropy));
+        return Ok(Signer::generate(entropy));
     };
     KeyFile::read_or_create(&SecretFile::at(path.clone()), entropy)
 }

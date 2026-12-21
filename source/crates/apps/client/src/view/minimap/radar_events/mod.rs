@@ -30,7 +30,7 @@ type NewTags<'w, 's> = Query<
     (Changed<StatusTags>, Allow<Unpredicted>),
 >;
 
-/// The minimap's events (02-engine-core.md, Radar events; 04-capabilities/control.md, Beacons): the
+/// The minimap's events (12-client.md, Radar events; 04-capabilities/control.md, Beacons): the
 /// HUD's marks of an attack, of a beacon that comes and of a beacon's pulse, each none for no mark;
 /// the attacks on its player's units, the beacons that came and the marks of the mode's scripts, up
 /// to `MOST`, the oldest replaced, as Zero Hour's `Radar` keeps its `MAX_RADAR_EVENTS`; the place of
@@ -81,7 +81,7 @@ pub(super) struct EventTime {
 }
 
 /// An attack's event the minimap marked on a unit of the player's, which the announcer tells
-/// (02-engine-core.md, An announcement tells what its player's client sees).
+/// (12-client.md, An announcement tells what its player's client sees).
 #[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct AttackMarked {
     pub(crate) unit: Entity,

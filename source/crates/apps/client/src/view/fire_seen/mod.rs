@@ -58,13 +58,13 @@ pub(crate) struct DrawnShot {
 
 /// On the root of the drawing of a unit of slots or defenses, from its spawn: the latest tick the
 /// client saw each slot of its unit ready at, a rise past which is a shot, and the tick it saw
-/// each slot's last shot in, the one tick its effect and its look's phase name (02-engine-core.md,
+/// each slot's last shot in, the one tick its effect and its look's phase name (12-client.md,
 /// The client derives an attack's phase), a rollback that sets a slot back and fires it again
 /// playing no second shot; the tick each defense of its unit fired its last shot the client saw
-/// in, another tick a shot (02-engine-core.md, A beam is a look of its shot); the
+/// in, another tick a shot (12-client.md, A beam is a look of its shot); the
 /// barrel of its look each weapon slot of its look fires its next shot from
-/// (02-engine-core.md, A shot's effect at its barrel); and the barrel of its type each of its
-/// unit's slots launches its next projectile from (02-engine-core.md, A predicted shot draws a
+/// (12-client.md, A shot's effect at its barrel); and the barrel of its type each of its
+/// unit's slots launches its next projectile from (12-client.md, A predicted shot draws a
 /// stand-in).
 #[derive(Component, Debug, Default)]
 pub(crate) struct FireSeen {
@@ -136,7 +136,7 @@ impl FireSeen {
     /// Sees the shots of the units the client predicts, in each tick it runs: a rise of a slot's
     /// ready tick is a shot in a tick the client predicts the first time, and a tick a rollback
     /// replays updates the ready ticks it holds alone, so a shot the replay moves to a later tick
-    /// plays once (02-engine-core.md, A shot plays in its tick's first prediction).
+    /// plays once (12-client.md, A shot plays in its tick's first prediction).
     pub(crate) fn see_predicted(
         (run, tick): (Res<'_, TickRun>, Res<'_, SimTick>),
         units: Predicted<'_, '_>,

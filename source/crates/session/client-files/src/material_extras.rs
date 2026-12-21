@@ -5,7 +5,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 /// `MaterialExtras::EXTENSION` on it: how its color meets what is behind it, whether it writes
 /// depth, its order over the primitive it covers, and how the color its unit wears paints it. The
 /// rest of the material, its colors, its texture and how it wraps, its factors, whether it is lit
-/// and two-sided, is glTF's own (02-engine-core.md, Material extras in a glTF extension).
+/// and two-sided, is glTF's own (12-client.md, Material extras in a glTF extension).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct MaterialExtras {
     pub blend: Blend,
@@ -19,7 +19,7 @@ pub struct MaterialExtras {
 }
 
 /// How the color its unit wears, its player's or its team's, colors a material, either or both
-/// (02-engine-core.md, Match colors in the one material): `tint`, its color times the worn one, as
+/// (12-client.md, Match colors in the one material): `tint`, its color times the worn one, as
 /// a mesh Zero Hour names `HOUSECOLOR` takes its player's color; and `hue_mask`, where its
 /// texture's alpha is below one, a mask and no see-through, its color of the worn one's hue and of
 /// its saturation times the worn one's, as Zero Hour's textures of `ZHCA` are recolored.

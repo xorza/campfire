@@ -52,17 +52,18 @@ impl Unit {
         self.at
     }
 
-    /// The unit's place among its view's rows; a unit the call creates has none yet, and fails
-    /// the call. Only the script crate reads it bare: any other code names the kind it reads
-    /// through `admit`.
+    /// The unit's place among its view's rows; a unit the call creates has none yet, and a handle
+    /// whose row holds another unit, or none, outlived its call: each fails the call, in every
+    /// build, as a script holds the handle. Only the script crate reads it bare: any other code
+    /// names the kind it reads through `admit`.
     pub(crate) fn row_index(&self) -> Checked<usize> {
         match self.at {
             UnitAt::Row(row) => {
-                debug_assert_eq!(
-                    self.view.read_row(row, |read| read.id),
-                    self.id,
-                    "a handle's row is its unit's, as a handle lives only within its call"
-                );
+                let rows = self.view.rows();
+                let held = rows.units().get(row).is_some_and(|read| read.id == self.id);
+                if !held {
+                    return Err(ApiError::Stale.fail().into());
+                }
                 Ok(row)
             }
             UnitAt::Created(_) => Err(ApiError::Unspawned.fail().into()),
@@ -113,5 +114,65 @@ pub(crate) mod internals {
                 .map(|unit| unit.try_cast::<Self>().unwrap().id)
                 .collect()
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::num::NonZeroU32;
+
+    use campfire_common::PlayerSlot;
+    use campfire_geometry::Shape;
+    use campfire_math::Vec3;
+    use campfire_sim::MatchRate;
+    use campfire_values::{Team, UnitTags};
+    use campfire_visibility::Visibility;
+
+    use super::*;
+    use crate::script_host::error::ScriptError;
+    use crate::scripts::error::{CallError, FailureKind};
+
+    #[test]
+    fn a_handle_whose_row_holds_another_unit_fails_its_call_and_reads_nothing() {
+        let view = View::new(
+            MatchRate::new(NonZeroU32::new(30).unwrap()),
+            Visibility::DEFAULT,
+            |_| {},
+        );
+        let [a, b] = [1, 2].map(|slot| StableId::of_player(PlayerSlot::new(slot)));
+        let row = |id| UnitRow {
+            id,
+            position: Vec3::ZERO,
+            team: Team::new(0),
+            shape: Shape::POINT,
+            spawn: None,
+            unit_type: UnitType::new(0),
+            owner: None,
+            maker: None,
+            alive: true,
+            targetable: true,
+            tags: UnitTags::default(),
+        };
+        view.rows_mut().units_mut().push(row(a));
+        let held = Unit::new(a, 0, view.clone());
+        assert_eq!(held.read(|read| read.id).unwrap(), a);
+        // A later read put `b` in the row, and left none past it.
+        view.rows_mut().units_mut()[0] = row(b);
+        let stale = |unit: &Unit| {
+            let mut read = false;
+            let error = unit.read(|_| read = true).unwrap_err();
+            let kind = CallError::from_script(ScriptError::from_eval(error)).kind();
+            (kind, read)
+        };
+        let refused = (FailureKind::Api(ApiError::Stale), false);
+        assert_eq!(stale(&held), refused);
+        assert_eq!(stale(&Unit::new(a, 1, view.clone())), refused);
+        // A unit the call creates has no row yet.
+        let created = Unit::created(a, UnitType::new(0), view);
+        let unspawned = created.read(|read| read.id).unwrap_err();
+        assert_eq!(
+            CallError::from_script(ScriptError::from_eval(unspawned)).kind(),
+            FailureKind::Api(ApiError::Unspawned)
+        );
     }
 }

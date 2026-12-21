@@ -8,7 +8,7 @@ use campfire_actions::{
     ActionBook, ActionKind, ActionSlots, Cooldowns, Payer, PlayerCooldowns, SlotCommit, SlotTimes,
 };
 use campfire_common::Tick;
-use campfire_declarations::{ById, RoleForm};
+use campfire_declarations::{BookWorld, ById, RoleForm};
 use campfire_geometry::Placed;
 use campfire_math::Num;
 use campfire_players::{PlayerResources, PlayerRows, PlayersWorld, ResourceAmount};
@@ -75,9 +75,9 @@ impl Construction {
     /// its site completes (04-capabilities/actions.md, An action may start cooling).
     fn start_cooling(world: &mut World, entity: Entity) {
         let now = world.resource::<SimTick>().start();
-        world.resource_scope(|world, book: Mut<'_, ActionBook>| {
+        world.with_book(|world, book: &ActionBook| {
             Cooldowns::with(world, entity, |slots, mut cooldowns| {
-                cooldowns.start(slots, &book, now);
+                cooldowns.start(slots, book, now);
             });
         });
     }

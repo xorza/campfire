@@ -11,8 +11,8 @@ use bevy::input::mouse::MouseButton;
 use bevy::state::state::State;
 use campfire_actions::{ActionBook, ActionSlots, SlotKindBook, SlotKinds, UseGroup};
 use campfire_capabilities::{Directive, Order};
-use campfire_net::PendingOrders;
 use campfire_orders::OrdersDirective;
+use campfire_session::PendingOrders;
 use campfire_sim::{EntityIndex, StableId, Unpredicted};
 use campfire_values::{Relation, Team, UnitTags};
 
@@ -31,7 +31,7 @@ pub(crate) mod cast_takes;
 /// click modules of the mode's capabilities look at first, and orders what no module took, the
 /// selection, as one group order, to attack an enemy under the cursor, and anywhere else but the
 /// UI to walk there, or by a click with a modifier held, before any module, to force an attack or
-/// send a waypoint; the stop chord stops it (02-engine-core.md, A selection of the player's own
+/// send a waypoint; the stop chord stops it (12-client.md, A selection of the player's own
 /// units), the scatter's and the formation's chords scatter it and make or break its formation,
 /// and the beacon's delete chord removes its beacons; while the player places a build, the right
 /// click is the preview's. The key map's cast chords cast the avatar's abilities, the slots of the
@@ -147,7 +147,7 @@ impl OrdersPlugin {
 
     /// Orders the selection by a click with a modifier held, which it takes: to force an attack
     /// at the unit under the cursor, or else at the ground point, or to send a waypoint there
-    /// (02-engine-core.md, Two held modifiers change a click's order).
+    /// (12-client.md, Two held modifiers change a click's order).
     fn modified(
         (keys, input): (Res<'_, ButtonInput<KeyCode>>, Res<'_, InputMap>),
         selection: Res<'_, Selection>,

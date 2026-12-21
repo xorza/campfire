@@ -7,7 +7,7 @@ use bevy::ecs::system::{Res, ResMut};
 use bevy::input::ButtonInput;
 use bevy::input::keyboard::KeyCode;
 use campfire_host::{JournalCommand, Pace, PaceSpeed};
-use campfire_net::PendingJournalCommands;
+use campfire_session::PendingJournalCommands;
 
 use crate::input_map::{Act, InputMap};
 use crate::report::ReportTaken;

@@ -7,7 +7,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use campfire_common::{Bytes32, PlayerSlot, Tick};
 use campfire_host::{ClientFrame, InputLogged, Listening, MatchStarted, OrdersSent, ServerFrame};
-use campfire_protocol::{RelayUrl, ServerListing};
+use campfire_protocol::{Entropy, RelayUrl, ServerListing};
 use campfire_relays::internals::TestRelay;
 use campfire_relays::{NostrFilter, RelayReader};
 
@@ -248,7 +248,7 @@ impl<'a> LanMatch<'a> {
             kinds: vec![ServerListing::KIND],
             tags: Vec::new(),
         };
-        let mut reader = RelayReader::start(vec![relay.clone()], &filter);
+        let mut reader = RelayReader::start(vec![relay.clone()], &filter, Entropy::System);
         while Instant::now() < deadline {
             let mut events = Vec::new();
             reader.drain(&mut events);

@@ -79,12 +79,12 @@ impl EffectsPlugin {
 
     /// Plays each death as it starts, where its unit's drawing stood as the unit died, the unit
     /// despawned since or not: the dies of its kind whose test its unit's tags passed
-    /// (02-engine-core.md, A death plays by its kind), then the way it took (04-capabilities/combat.md,
+    /// (12-client.md, A death plays by its kind), then the way it took (04-capabilities/combat.md,
     /// A death takes a way of its type). The way tears an aircraft's drawing off its unit and falls
-    /// it, playing its fall's start, or plays a jet's ground death on the ground (02-engine-core.md,
+    /// it, playing its fall's start, or plays a jet's ground death on the ground (12-client.md,
     /// An aircraft's death falls as a wreck); starts its drawing's dying motion, from now
-    /// (02-engine-core.md, A dying look may sink, collapse or fall); and plays its phases
-    /// (02-engine-core.md, A death plays its phases): its start, its middle once the client holds
+    /// (12-client.md, A dying look may sink, collapse or fall); and plays its phases
+    /// (12-client.md, A death plays its phases): its start, its middle once the client holds
     /// the server's state of its tick, and its end as its unit decays, each where its drawing
     /// stands then, or stood last; a unit that leaves the client's sight first plays no more of it
     /// (04-capabilities/combat.md, A death's decay reaches its clients). A rollback across a

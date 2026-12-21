@@ -20,7 +20,7 @@ use crate::shell::shell_file;
 /// The mode's setup of a match bound to its two layouts and to what the mode offers: its fields;
 /// what the mode offers of each pick; the windows of the setup's own layout and of its map list's;
 /// and the value of each option a session of no pick takes, each found once, as the shell opens
-/// (02-engine-core.md, The shell file binds the match setup).
+/// (12-client.md, The shell file binds the match setup).
 #[derive(Resource, Debug)]
 pub(crate) struct SetupBinding {
     pub(crate) fields: SetupMenuFields,
@@ -39,7 +39,7 @@ pub(crate) struct SetupBinding {
 
 /// What the mode offers of a pick of the setup: how many slots may hold one value, and the color
 /// each value's row draws in, the player's color of its value where its choice is the mode's
-/// choice of colors, else white (02-engine-core.md, A slot picks its color).
+/// choice of colors, else white (12-client.md, A slot picks its color).
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct BoundPick {
     pub(crate) holders: PickHolders,

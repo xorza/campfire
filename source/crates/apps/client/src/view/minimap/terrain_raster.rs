@@ -10,7 +10,7 @@ use crate::view::float_num::FloatNum;
 use crate::view::minimap::{Frame, MinimapGround};
 
 /// The map's whole ground as the minimap draws it from, kept so that a play area that moves draws
-/// the part of it the match plays in (02-engine-core.md, The minimap is drawn from the terrain at
+/// the part of it the match plays in (12-client.md, The minimap is drawn from the terrain at
 /// load): each cell of its height grid the one color its terrain shows at its center, darkened as
 /// it lies below the map's highest.
 #[derive(Resource, Debug, Clone, PartialEq)]

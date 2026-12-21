@@ -1,6 +1,5 @@
 use bevy_app::{App, Plugin};
 use bevy_ecs::component::Component;
-use bevy_reflect::Reflect;
 use campfire_net_frame_interpolation::{
     AppFrameInterpolationExt, FrameInterpolationPlugin, FrameRule, InterpolationSampleCx,
 };
@@ -13,10 +12,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::prediction_registration_ext::PredictionRegistrationExt;
 
-#[derive(Component, Serialize, Deserialize, Clone, Debug, PartialEq, Reflect)]
+#[derive(Component, Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct CompPredictionOnly(pub f32);
 
-#[derive(Component, Serialize, Deserialize, Clone, Debug, PartialEq, Reflect)]
+#[derive(Component, Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct CompNotNetworked(pub f32);
 
 /// Lerps `$name`, a newtype of one `f32` with a default, linearly, and diffs it by subtraction, as
@@ -49,11 +48,11 @@ macro_rules! linear_correction {
 #[cfg(test)]
 pub(crate) use linear_correction;
 
-#[derive(Component, Serialize, Deserialize, Clone, Debug, Default, PartialEq, Reflect)]
+#[derive(Component, Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct CompCorr(pub f32);
 linear_correction!(CompCorr);
 
-#[derive(Component, Serialize, Deserialize, Clone, Debug, Default, PartialEq, Reflect)]
+#[derive(Component, Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct ShownCorr(pub f32);
 linear_correction!(ShownCorr);
 

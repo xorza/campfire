@@ -5,7 +5,7 @@ use std::time::Duration;
 use rodio::{ChannelCount, Sample, SampleRate, Source};
 
 /// A source through a second order low pass, each channel by its own history, as its samples come
-/// interleaved (02-engine-core.md, A play off the screen is muffled): the low pass of the
+/// interleaved (12-client.md, A play off the screen is muffled): the low pass of the
 /// [Audio EQ Cookbook](https://webaudio.github.io/Audio-EQ-Cookbook/audio-eq-cookbook.html), of a
 /// Q of a half, the highest of no resonance.
 #[derive(Debug)]

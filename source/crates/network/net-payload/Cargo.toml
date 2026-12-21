@@ -9,13 +9,11 @@ kind = "problem"
 
 [features]
 internals = []
-reflect = ["dep:bevy_reflect"]
 
 [dependencies]
 bytes = { workspace = true, features = ["std"] }
 serde = { workspace = true, features = ["derive", "std"] }
 
-bevy_reflect = { workspace = true, features = ["smallvec", "std"], optional = true }
 
 [dev-dependencies]
 

@@ -91,6 +91,15 @@ visibility.
   Refused: a prune only on a confirmed tick change or a moved front, which then never runs; a late
   diff refused at the receive with the prune moved into the holders, a change of two holders to
   spare one storage lookup for each entity.
+- **Replicon stays, and its importers are a list.** The stack replicates through Replicon, as
+  its lineage does (lightyear "uses bevy_replicon to enable world replication features",
+  [lightyear](https://docs.rs/lightyear/latest/lightyear/)), and a rule of `rules` names each
+  crate that may depend on it with what it takes; the session's `VisibilityFilter` is Replicon's
+  extension point for an app, used as one. Refused: a filter API of the stack's own between the
+  session and Replicon, a mirror that hides no variation; vendoring it, which ends the patch and
+  the ceiling of 32 scopes at the price of owning its code, the pick once the scopes are spent;
+  owning replication, a rewrite nothing found justifies; the bridges to Replicon in a subtree of
+  `net-replication`, which imports it in most of its modules.
 - **Replicon's own refusal counts a fault** (decided 2026-12-11). Each message Replicon cannot
   read or apply, which it logs and drops, its own decode's or a write function's, it tells by a
   `ReplicationError` message, and one unlinks the server as a protocol violation: the updates are reliable and never sent again, so the client's world would differ

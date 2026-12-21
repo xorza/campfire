@@ -5,7 +5,7 @@ use campfire_values::PackagePath;
 use crate::view::sounds::mode_audio;
 
 /// A file of the mode's audio, and its handle once it was asked for, kept for the match, so a file
-/// never asked for is never read and none is read twice (02-engine-core.md, The effects load as
+/// never asked for is never read and none is read twice (12-client.md, The effects load as
 /// the match starts, a speech and a track at their first play).
 #[derive(Debug)]
 pub(super) struct AudioLoad {

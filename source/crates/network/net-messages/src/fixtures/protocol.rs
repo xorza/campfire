@@ -1,24 +1,23 @@
 use bevy_app::{App, Plugin};
 use bevy_ecs::entity::{Entity, MapEntities};
 use bevy_ecs::event::{EntityEvent, Event};
-use bevy_reflect::Reflect;
 use campfire_net_core::{LinkDirection, LinkDirections};
 use serde::{Deserialize, Serialize};
 
 use crate::app_event_ext::AppEventExt;
 use crate::app_message_ext::AppMessageExt;
 
-#[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone, Reflect)]
+#[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
 pub struct StringMessage(pub String);
 
 /// A message only a client sends.
-#[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone, Reflect)]
+#[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
 pub struct ClientMessage(pub String);
 
 /// A numbered message that names the channel it was sent on, so a receiver checks each channel's
 /// guarantee, with as many bytes of padding as its sender gives it, so one may pass a packet's
 /// budget and go in fragments.
-#[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone, Reflect)]
+#[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
 pub struct SeqMessage {
     pub channel: u8,
     pub seq: u32,
@@ -26,15 +25,13 @@ pub struct SeqMessage {
 }
 
 /// A message that names an entity, which each side maps as its side of the link does.
-#[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone, Copy, Reflect, MapEntities)]
+#[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone, Copy, MapEntities)]
 pub struct EntityMessage(#[entities] pub Entity);
 
-#[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone, Reflect, Event)]
+#[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone, Event)]
 pub struct StringEvent(pub String);
 
-#[derive(
-    Serialize, Deserialize, Debug, PartialEq, Eq, Clone, Reflect, EntityEvent, MapEntities,
-)]
+#[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone, EntityEvent, MapEntities)]
 pub struct MappedEntityEvent(
     #[event_target]
     #[entities]

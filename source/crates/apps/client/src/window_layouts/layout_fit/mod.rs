@@ -5,7 +5,7 @@ use bevy::math::Vec2;
 
 /// How a layout fits a window: the one factor that scales it whole into the window, and where its
 /// top left corner stands in it, in the window's logical pixels, so it stands as its anchor sets
-/// it (02-engine-core.md, A layout keeps its shape).
+/// it (12-client.md, A layout keeps its shape).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct LayoutFit {
     pub(crate) scale: f32,
@@ -14,8 +14,8 @@ pub(crate) struct LayoutFit {
 
 /// Where a layout stands in its window, on its root: centered, as a screen stands; on its bottom,
 /// centered across, as the control bar stands; or in its bottom right corner, as the powers'
-/// shortcut bar stands on the window's right edge (02-engine-core.md, The bar keeps its shape on
-/// the window's bottom; 02-engine-core.md, The powers' shortcut bar).
+/// shortcut bar stands on the window's right edge (12-client.md, The bar keeps its shape on
+/// the window's bottom; 12-client.md, The powers' shortcut bar).
 #[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum LayoutAnchor {
     #[default]

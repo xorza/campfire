@@ -12,8 +12,6 @@ use bevy_app::{App, AppExit};
 use bevy_ecs::query::With;
 use campfire_bots::OrderScript;
 use campfire_host::{JoinError, JoinRefused, JoinState, Loss, SessionEnd};
-use campfire_net::internals::SimServerWorldInternals;
-use campfire_net::{CloseCode, LinkLossCause, LinkLost, LobbyStart, SimServerWorld, StopRequest};
 use campfire_net_core::LinkDirection;
 use campfire_net_emulator::{LinkModel, RateLimit};
 use campfire_net_harness::{InProcessMatch, InProcessSetup};
@@ -22,6 +20,10 @@ use campfire_net_replication::Replicate;
 use campfire_net_stepper::AppId;
 use campfire_package::ModePackages;
 use campfire_progression::Experience;
+use campfire_session::internals::SimServerWorldInternals;
+use campfire_session::{
+    CloseCode, LinkLossCause, LinkLost, LobbyStart, SimServerWorld, StopRequest,
+};
 use campfire_sim::{SimWorld, StableId};
 use campfire_store::internals::TestDir;
 use campfire_units::{Life, SpawnPoint, UnitsWorld};

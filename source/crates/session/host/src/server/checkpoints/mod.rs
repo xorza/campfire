@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use bevy_ecs::resource::Resource;
 use bevy_ecs::system::ResMut;
 use bevy_ecs::world::{Mut, World};
@@ -10,6 +12,7 @@ use campfire_protocol::{
 };
 use campfire_runner::{CheckpointBeginError, ResumeAt, SaveLoadError, Session, SessionWorld};
 use campfire_sim::{SimWorld, StateDelta, StateRegistry};
+use campfire_store::AppendWriter;
 use campfire_vitals::SampleWindow;
 
 use crate::error::JournalRefusal;
@@ -126,19 +129,14 @@ impl Checkpoints {
         }
     }
 
-    /// Waits for every delta on the thread and queued for it, and logs the record of each
-    /// checkpoint among them into the session of `world`; an error when a snapshot was not
-    /// written.
-    pub fn settle(world: &mut World) -> Result<(), SnapshotWriteError> {
+    /// Waits `wait` at most, in all, for every delta on the thread and queued for it, and logs
+    /// the record of each checkpoint among them into the session of `world`; an error when a
+    /// snapshot was not written, or not within the wait, as `CheckpointThread::settle` gives.
+    pub fn settle(world: &mut World, wait: Duration) -> Result<(), SnapshotWriteError> {
         world.resource_scope(|world, mut checkpoints: Mut<'_, Self>| {
             let mut session = world.resource_mut::<Session>();
-            loop {
-                let returned = checkpoints.thread.wait();
-                if returned.is_none() {
-                    return Ok(());
-                }
-                Self::record(&mut session, returned)?;
-            }
+            let record = |returned| Self::record(&mut session, Some(returned));
+            checkpoints.thread.settle(wait, record)
         })
     }
 
@@ -159,13 +157,13 @@ impl Checkpoints {
     }
 
     /// Takes a placed player's load on a local server, as `JournalCommands::take` routes it: the
-    /// checkpoints settled, and the latest save loaded in place, as `load` does; why not, when it
-    /// refuses it.
+    /// checkpoints settled, waiting for a snapshot as long as a journal's sync runs before it is
+    /// hung, and the latest save loaded in place, as `load` does; why not, when it refuses it.
     pub(crate) fn load_latest(world: &mut World) -> Result<JournalTaken, JournalRefusal> {
         if !world.contains_resource::<Self>() {
             return Err(JournalRefusal::NoData);
         }
-        if let Err(error) = Self::settle(world) {
+        if let Err(error) = Self::settle(world, AppendWriter::HUNG_SYNC) {
             world
                 .resource_mut::<WorkerFaults>()
                 .report(Fault::Snapshot(error));

@@ -7,7 +7,7 @@ use campfire_protocol::LobbyLine;
 /// The lines of chat the lobby holds, the oldest first: at most `MOST`, the oldest dropped past
 /// them, as Zero Hour's lobby's chat keeps its newest 100; each once, of the relays that pass it,
 /// and none within `TALK_INTERVAL` of its author's last it holds (05-protocol-spec.md, A line of
-/// chat is an ephemeral event; 02-engine-core.md, One subscription reads the lobby).
+/// chat is an ephemeral event; 12-client.md, One subscription reads the lobby).
 #[derive(Debug, Default)]
 pub(crate) struct LobbyLines {
     held: VecDeque<HeardLine>,

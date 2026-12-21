@@ -14,7 +14,6 @@ internals = [
     "campfire-codec/internals",
     "campfire-declarations/internals",
     "campfire-log/internals",
-    "campfire-logging/internals",
     "campfire-math/internals",
     "campfire-mode/internals",
     "campfire-package/internals",
@@ -36,7 +35,6 @@ campfire-common.workspace = true
 campfire-console.workspace = true
 campfire-declarations.workspace = true
 campfire-log.workspace = true
-campfire-logging.workspace = true
 campfire-math.workspace = true
 campfire-mode.workspace = true
 campfire-net-core.workspace = true
@@ -53,8 +51,8 @@ campfire-vitals.workspace = true
 
 bevy_app.workspace = true
 bevy_ecs = { workspace = true, features = ["std"] }
+bevy_platform = { workspace = true, features = ["std"] }
 bevy_time.workspace = true
-secp256k1 = { workspace = true, features = ["std"] }
 serde = { workspace = true, features = ["derive", "std"] }
 thiserror = { workspace = true, features = ["std"] }
 tracing = { workspace = true, features = ["attributes", "std"] }

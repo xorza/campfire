@@ -712,9 +712,10 @@ impl Production {
             if let Some(spawn_of) = spawn_of {
                 KeptSpawns::lost(world, spawn_of.spawner(), id, tick.start(), None);
             }
-            let Some(MadeAt { producer, place }) = made else {
+            let Some(made) = made else {
                 continue;
             };
+            let (producer, place) = (made.producer(), made.place());
             let Some(producer) = world.entity_of(producer) else {
                 continue;
             };

@@ -13,7 +13,7 @@ use campfire_combat::{Combat, Rate, WeaponDamage};
 use campfire_geometry::{Bounds, Polygon};
 use campfire_math::SinCos;
 use campfire_names::{Filter, MatchNames};
-use campfire_navigation::{FlightData, FlightRise, Navigation, Walker, WingsData};
+use campfire_navigation::{FliesOff, FlightData, FlightRise, Navigation, Walker, WingsData};
 use campfire_orders::{OrderDropCause, OrdersDirective};
 use campfire_projectiles::{
     FreeFallData, ProjectileData, ProjectileDeliveryData, ProjectileFlightData, ProjectileHits,
@@ -21,9 +21,7 @@ use campfire_projectiles::{
 };
 use campfire_script::ScriptLimits;
 use campfire_sim::{MatchRate, Position};
-use campfire_units::{
-    Deaths, Facing, FliesOff, GroundPoint, Life, MapBook, PlayArea, Surfaces, Wall,
-};
+use campfire_units::{Deaths, Facing, GroundPoint, Life, MapBook, PlayArea, Surfaces, Wall};
 use campfire_values::{RelationSet, Scalar};
 
 use super::*;

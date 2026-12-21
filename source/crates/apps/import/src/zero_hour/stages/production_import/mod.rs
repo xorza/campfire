@@ -106,7 +106,7 @@ pub(crate) struct ProductionImport {
     /// in the game, which an unpause names.
     powered: BTreeMap<(TypeName, String), DeclaredName>,
     /// The door of each producer whose `MissileLauncherBuildingUpdate` a power it converts drives
-    /// (02-engine-core.md, A door may follow its action's cooldown).
+    /// (12-client.md, A door may follow its action's cooldown).
     pub(crate) doors: BTreeMap<TypeName, ActionDoor>,
     /// The switches it converts to casts.
     switches: SwitchImport,
@@ -650,7 +650,7 @@ impl ProductionImport {
     }
 
     /// Places the panel of each `CommandSetUpgrade` of `producer` that names its set, which the
-    /// upgrade's tag swaps in for its own (02-engine-core.md, An upgrade swaps a look's panel), its
+    /// upgrade's tag swaps in for its own (12-client.md, An upgrade swaps a look's panel), its
     /// buttons its own set does not hold converted as its own set's are, once each, so it builds
     /// what it shows (09-zero-hour.md, An upgrade's set builds what it shows); the other set one
     /// also names is dropped. The unit types its buttons make, or an error for one whose name
@@ -1041,7 +1041,7 @@ impl ProductionImport {
     /// antenna, its deploy, which rises over its `RaiseAntennaTime` up to its `ReadyDelayTime`
     /// before the power is ready, stands deployed through its beam's firing and shrink from the
     /// fire, and packs over its beam's travel, as `setLogicalStatus` sets `UNPACKING`, `DEPLOYED`
-    /// and `PACKING` (02-engine-core.md, A door may follow its action's cooldown); none for a
+    /// and `PACKING` (12-client.md, A door may follow its action's cooldown); none for a
     /// producer of neither, or an antenna of times past what a door holds.
     fn door(producer: &NamedObject<'_>, power: &str, action: &DeclaredName) -> Option<ActionDoor> {
         let of_power = |of: Option<&str>| of == Some(power);

@@ -1425,7 +1425,7 @@ impl CombatImport {
     /// object it fires, when that object has one; then each type's look its weapons by the places
     /// of their slots in `additions`, which its attack conditions test (09-zero-hour.md, A
     /// condition is the game's name for a test), and the barrels and rounds of its carried
-    /// structures' models at those slots (02-engine-core.md, A carried model's barrels are its
+    /// structures' models at those slots (12-client.md, A carried model's barrels are its
     /// carrier's); then a group of each of its defenses, after its slots', of the barrel at its
     /// weapon's `LaserBoneName`.
     pub(crate) fn complete_looks(
@@ -1461,7 +1461,7 @@ impl CombatImport {
 
     /// Gives each state of `look`'s draws and its variations' the barrel `bone` of its own model,
     /// the first it holds at no bone, for the weapons of `slot`, a defense's: its shot's effect
-    /// and its beam start there (02-engine-core.md, A beam is a look of its shot).
+    /// and its beam start there (12-client.md, A beam is a look of its shot).
     /// A state of no model of its own holds none, and a model that lacks the bone draws its
     /// shots from its unit.
     fn defend_from(look: &mut ClientUnit, slot: u8, bone: &str) {
@@ -1503,7 +1503,7 @@ impl CombatImport {
     /// weapon slot of the type, the barrels its model's bones give the slot, or the model of the
     /// structure it carries whose weapons take the slot, as Zero Hour launches the slot's weapon
     /// of each set from them (04-capabilities/combat.md, A shot leaves its weapon's barrel;
-    /// 02-engine-core.md, A carried model's barrels are its carrier's); a weapon in two slots
+    /// 12-client.md, A carried model's barrels are its carrier's); a weapon in two slots
     /// takes the first's.
     pub(crate) fn barrels(&self, additions: &mut Additions) {
         for (_, added) in additions.iter_mut() {

@@ -168,6 +168,7 @@ fn a_gate_runs_every_lane_and_lints_another_os_only_where_rustup_holds_it() {
             "lint",
             "tests",
             "ship",
+            "bare",
             "cross x86_64-pc-windows-gnu"
         ]
     );
@@ -185,6 +186,12 @@ fn a_gate_runs_every_lane_and_lints_another_os_only_where_rustup_holds_it() {
     );
     assert_eq!(
         lines[4],
+        "cargo clippy -p campfire-values -p campfire-package-format -p campfire-package-disk \
+         -p campfire-client-files --no-default-features --keep-going --quiet \
+         --message-format=short -- -D warnings"
+    );
+    assert_eq!(
+        lines[5],
         "cargo clippy --workspace --all-targets --all-features --target x86_64-pc-windows-gnu \
          --keep-going --quiet --message-format=short -- -D warnings"
     );
@@ -216,6 +223,7 @@ fn a_gate_runs_every_lane_and_lints_another_os_only_where_rustup_holds_it() {
             "lint",
             "tests",
             "ship",
+            "bare",
             "benches",
             "lan-build",
             "lan"
@@ -223,11 +231,11 @@ fn a_gate_runs_every_lane_and_lints_another_os_only_where_rustup_holds_it() {
     );
     assert_eq!(line(&steps[0]), "git diff --exit-code -- Cargo.lock");
     assert_eq!(
-        line(&steps[5]),
+        line(&steps[6]),
         "cargo build --workspace --bench * --all-features --quiet --message-format=short --locked"
     );
     assert_eq!(
-        line(&steps[6]),
+        line(&steps[7]),
         "cargo lan-build --quiet --message-format=short --locked"
     );
     let lan = PathBuf::from("w")
@@ -236,7 +244,7 @@ fn a_gate_runs_every_lane_and_lints_another_os_only_where_rustup_holds_it() {
         .join(ExecutableName::of("campfire-lan-check"));
     let run_root = PathBuf::from("w").join("target").join("lan-check");
     assert_eq!(
-        line(&steps[7]),
+        line(&steps[8]),
         format!("{} {}", lan.display(), run_root.display())
     );
     for step in steps.iter().filter(|step| line(step).starts_with("cargo ")) {

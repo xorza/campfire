@@ -2,17 +2,7 @@
 ///
 /// The [`RoomId`] must be allocated via the `RoomAllocator` resource.
 #[derive(
-    Debug,
-    Clone,
-    Copy,
-    PartialEq,
-    Eq,
-    PartialOrd,
-    Ord,
-    Hash,
-    serde::Serialize,
-    serde::Deserialize,
-    bevy_reflect::Reflect,
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
 )]
 pub struct RoomId(pub(crate) u16);
 

@@ -1,0 +1,18 @@
+[package]
+name = "campfire-random"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[package.metadata.campfire]
+kind = "proxy"
+
+[dependencies]
+campfire-math.workspace = true
+
+getrandom.workspace = true
+
+[dev-dependencies]
+
+[lints]
+workspace = true

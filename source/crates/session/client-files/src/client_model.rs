@@ -8,7 +8,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 /// condition of an upgrade shows and hides over those, in order, the nodes that show the rounds of
 /// a weapon slot's clip, the nodes that show its unit's node's stock, and the node of its state's
 /// first model it is drawn at, none for one drawn at its unit, as a portable structure is drawn at
-/// its container's bone (02-engine-core.md, A model may be drawn at another's bone).
+/// its container's bone (12-client.md, A model may be drawn at another's bone).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ClientModel {
@@ -18,7 +18,7 @@ pub struct ClientModel {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hide: Vec<String>,
     /// None for a model that draws nothing, or whose file does not say
-    /// (02-engine-core.md, The import measures a look's height).
+    /// (12-client.md, The import measures a look's height).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub top: Option<ModelTop>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -27,7 +27,7 @@ pub struct ClientModel {
     pub rounds: Vec<ClipRounds>,
     /// The nodes of each box of its unit's node, in order: the client shows the first
     /// `⌈n × left / most⌉` of the `n` boxes and hides the rest, over what its state and its
-    /// upgrades hide (02-engine-core.md, A model shows its node's stock).
+    /// upgrades hide (12-client.md, A model shows its node's stock).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stock: Vec<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -38,7 +38,7 @@ pub struct ClientModel {
 /// place among the look's weapons: each round's, in the order its clip fires them, over those its
 /// state and its upgrades hide. The client hides one round more for each shot of the clip, and
 /// every round while the clip reloads, as Zero Hour hides a launcher's missiles
-/// (02-engine-core.md, A model shows its clip's rounds).
+/// (12-client.md, A model shows its clip's rounds).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ClipRounds {

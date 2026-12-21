@@ -98,7 +98,7 @@ impl<'i, 's> LooksImport<'i, 's> {
     }
 
     /// Names in `looks` the wrecks of the deaths of `sources`, each wreck's model converted as a
-    /// look's (02-engine-core.md, A death names its wrecks by phase).
+    /// look's (12-client.md, A death names its wrecks by phase).
     pub(crate) fn name_wrecks(
         &mut self,
         sources: WreckSources<'_>,
@@ -172,7 +172,7 @@ struct SubObjectsUpgrade {
 impl LooksImport<'_, '_> {
     /// The looks of `client/units.toml` of `ini`'s objects: each object's look, its models, each at
     /// its object's asset scale, with the nodes its default look hides and the node its turret
-    /// turns (02-engine-core.md, The client draws a projectile with its look), a look of no models
+    /// turns (12-client.md, The client draws a projectile with its look), a look of no models
     /// for an object whose draw modules name none, as it draws nothing, and no look for one whose
     /// models the package lacks, which the client shows as the engine's shape; and the look of each
     /// object that maps place as client objects, as the client's tree or prop buffer draws it
@@ -180,7 +180,7 @@ impl LooksImport<'_, '_> {
     /// modules, a prop's of its first draw module, when the `W3DModelDraw` family's, each created
     /// by its name, so only the meshes hidden by their own flag are hidden; and the look of each
     /// build variation of an object of them, its own, or its object's for a variation whose models
-    /// the package lacks (02-engine-core.md, A look varies by its unit's variation).
+    /// the package lacks (12-client.md, A look varies by its unit's variation).
     pub(crate) fn units<'r>(
         &mut self,
         rules: &'r ZeroHourRules,
@@ -232,7 +232,7 @@ impl LooksImport<'_, '_> {
             unit_look.damage = damage.look(object, &bones, &mut self.stores.losses)?;
             // A preview of its build stands at the angle the original's cursor shows it at.
             unit_look.placement_angle = object.build().placement_angle;
-            // Its steer holds each stage the frames of its `MinTransitionTime` (02-engine-core.md,
+            // Its steer holds each stage the frames of its `MinTransitionTime` (12-client.md,
             // A look may steer).
             if let Some(steering) = object.steering() {
                 let ms = game_time::of_duration(steering.transition_ms).ok();
@@ -350,9 +350,9 @@ impl LooksImport<'_, '_> {
     /// drawn at that bone of its carrier's model, at the structure's scale, hidden from its root
     /// down but while its carrier holds its upgrade's tag, or shown always as its payload, as the
     /// structure stands on its carrier while it lives, and hiding what that state hides, its
-    /// barrels' flashes among it (02-engine-core.md, A model may be drawn at another's bone);
+    /// barrels' flashes among it (12-client.md, A model may be drawn at another's bone);
     /// each with what of its look waits for the slots its structure's weapons take
-    /// (02-engine-core.md, A carried model's barrels are its carrier's). None of a model the
+    /// (12-client.md, A carried model's barrels are its carrier's). None of a model the
     /// package lacks; dropped for a barrel past the engine's bound.
     fn carried_models(
         &mut self,
@@ -425,7 +425,7 @@ impl LooksImport<'_, '_> {
     /// carrier's unit's frame at its scale: those of the structure's state drawn as each slot
     /// fires, as `ModelRests::firing_launches` finds them, at the bone as the carrier's default
     /// model rests, at the
-    /// structure's scale (02-engine-core.md, A carried model's barrels are its carrier's);
+    /// structure's scale (12-client.md, A carried model's barrels are its carrier's);
     /// none of a model the package lacks, or of a bone the carrier's model lacks; dropped for a
     /// barrel past the engine's bound.
     fn carried_launches(
@@ -493,7 +493,7 @@ impl LooksImport<'_, '_> {
 
     /// The draws of a unit of `object`, at its scale, each module's states, its default first, and
     /// the flags it ignores, as each draw module of a drawable picks its best state, a map's
-    /// conditions among the unit's (02-engine-core.md, A look is states of conditions): each
+    /// conditions among the unit's (12-client.md, A look is states of conditions): each
     /// state's sets of flags its conditions, whose tests `flags` gives, its models of those the
     /// package holds, and, of `ADJUST_HEIGHT_BY_CONSTRUCTION_PERCENT`, its rise, the object's
     /// height at its scale, as `W3DModelDraw::adjustTransformMtx` sinks its scaled model by
@@ -614,14 +614,14 @@ impl LooksImport<'_, '_> {
                 );
             }
             // A module of `AnimationsRequirePower = No` animates while its object is disabled by
-            // power (02-engine-core.md, A tag marks its unit).
+            // power (12-client.md, A tag marks its unit).
             let marked = if draw.animations_require_power {
                 MarkedClips::Stilled
             } else {
                 MarkedClips::Played
             };
             // Its systems follow their bones under `ParticlesAttachedToAnimatedBones` or an
-            // `AnimatedParticleSysBoneClientUpdate` (02-engine-core.md, A state runs systems at its
+            // `AnimatedParticleSysBoneClientUpdate` (12-client.md, A state runs systems at its
             // bones).
             let system_bones = if object.follows_bones(at) {
                 SystemBones::Followed
@@ -642,7 +642,7 @@ impl LooksImport<'_, '_> {
     }
 
     /// The animation of a state of `animation`, of each clip that converts, as `W3DModelDraw`
-    /// plays it (02-engine-core.md, A state plays its animation by its mode); none for a state of
+    /// plays it (12-client.md, A state plays its animation by its mode); none for a state of
     /// no clip that converts. Its start is the first of its flags `adjustAnimation` reads, a
     /// random frame, the first, then the last. Dropped for a stride or a speed no number holds, or
     /// a speed range not above 0 and in order.

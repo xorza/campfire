@@ -1,9 +1,8 @@
-use bevy_ecs::change_detection::Mut;
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
 use campfire_common::Tick;
-use campfire_declarations::ById;
+use campfire_declarations::{BookWorld, ById};
 use campfire_math::Num;
 use campfire_sim::{SimComponent, SimWorld, StableId};
 use campfire_states::{NotSent, Replication};
@@ -73,7 +72,7 @@ impl ResponseLimits {
         if book.is_none_or(|book| book.get(unit_type).is_none()) {
             return;
         }
-        world.resource_scope(|world, book: Mut<'_, ById<UnitType, Responses>>| {
+        world.with_book(|world, book: &ById<UnitType, Responses>| {
             let responses = book.get(unit_type).expect("a type of responses");
             for (at, response) in responses.iter().enumerate() {
                 if !response.kinds.contains(&heard.kind) {
@@ -124,7 +123,7 @@ impl ResponseLimits {
         if book.is_none_or(|book| book.get(unit_type).is_none()) {
             return;
         }
-        world.resource_scope(|world, book: Mut<'_, ById<UnitType, Responses>>| {
+        world.with_book(|world, book: &ById<UnitType, Responses>| {
             let responses = book.get(unit_type).expect("a type of responses");
             for response in responses {
                 if !response.kinds.contains(&kind) || Self::held(world, entity, response) {

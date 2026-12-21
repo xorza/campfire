@@ -1,7 +1,5 @@
-use bevy_reflect::Reflect;
-
 /// How long a `ControlledBy` entity lives on the sender.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Reflect)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ControlledLifetime {
     #[default]
     /// When the client that controls the entity disconnects, the entity is despawned on the sender.

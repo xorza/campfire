@@ -1,8 +1,8 @@
 use core::net::SocketAddr;
 
-use campfire_net_core::Random;
 use campfire_net_emulator::{EmulatedIo, StreamSeed};
 use campfire_net_packets::{EmulatedWires, EndpointPieces};
+use campfire_random::Random;
 
 use crate::secure_establishment::client_side::ClientSide;
 use crate::server_trust::ServerTrust;

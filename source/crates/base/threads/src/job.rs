@@ -12,6 +12,8 @@ pub enum Job {
     Journal,
     /// Applies, encodes, hashes and writes a session's checkpoint.
     Checkpoints,
+    /// Writes a session's published log as its server exits.
+    Publish,
     /// Writes a client's latest receipt.
     Receipts,
     /// Runs a singleplayer client's local server.
@@ -20,9 +22,13 @@ pub enum Job {
     /// Runs the server a client hosts, which players join over the network.
     #[name = "hosted-server"]
     HostedServer,
-    /// Waits on a UDP endpoint's socket and runs its packet sessions' timers.
-    #[name = "net-endpoint"]
-    Endpoint,
+    /// Waits on a server's UDP endpoint's socket and runs its packet sessions' timers, apart from
+    /// a client's in a process that runs both.
+    #[name = "server-endpoint"]
+    ServerEndpoint,
+    /// Waits on a client's UDP endpoint's socket and runs its packet session's timers.
+    #[name = "client-endpoint"]
+    ClientEndpoint,
     /// Maps a server's port at its router.
     #[name = "port-map"]
     PortMap,
@@ -65,7 +71,7 @@ mod tests {
     #[test]
     fn each_job_has_its_own_name_whole() {
         let names: Vec<&str> = Job::ALL.iter().map(|job| job.name()).collect();
-        assert_eq!(names.len(), 17);
+        assert_eq!(names.len(), 19);
         let long: Vec<&str> = (names.iter().copied())
             .filter(|name| name.len() > Job::MAX_NAME)
             .collect();

@@ -8,8 +8,6 @@ license.workspace = true
 kind = "problem"
 
 [dependencies]
-campfire-platform.workspace = true
-
 serde = { workspace = true, features = ["derive", "std"] }
 
 [dev-dependencies]

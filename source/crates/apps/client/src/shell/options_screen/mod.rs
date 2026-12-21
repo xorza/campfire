@@ -22,8 +22,8 @@ use crate::window_layouts::drawn_layout::DrawnLayout;
 
 /// The shell's options menu, of a mode whose shell file gives one: a slider of each of the
 /// player's settings, which shows the settings as the menu opens, and its accept, which writes
-/// what the sliders set into the data directory (02-engine-core.md, The options menu sets the
-/// player's settings; 02-engine-core.md, The player's settings are a file).
+/// what the sliders set into the data directory (12-client.md, The options menu sets the
+/// player's settings; 12-client.md, The player's settings are a file).
 #[derive(Debug)]
 pub(crate) struct OptionsScreenPlugin;
 

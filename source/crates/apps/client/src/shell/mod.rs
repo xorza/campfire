@@ -23,7 +23,7 @@ use bevy::picking::events::PointerClick;
 use bevy::picking::pointer::PointerButton;
 use bevy::window::{ExitCondition, WindowCloseRequested, WindowPlugin};
 use campfire_client_files::{LayoutFile, ShellFile};
-use campfire_host::{ClientLayout, KeyFile, Os, UnixClock, exit_code};
+use campfire_host::{ClientLayout, KeyFile, Os, exit_code};
 use campfire_package::{ModeRead, PackageHeader, ShownText, Texts};
 use campfire_package_disk::PackageDir;
 use campfire_store::SecretFile;
@@ -74,8 +74,8 @@ pub(crate) mod shell_settings;
 /// The shell of a mode, which the client opens with no session: its main menu, a drop-down shown
 /// at a time, each button's action of the mode's shell file, the setup of a match, the options
 /// menu and the lobby its menu opens, and the match one of them plays, while which it has no
-/// window (02-engine-core.md, The shell is a client of no session; 02-engine-core.md, The shell
-/// file binds the menus; 02-engine-core.md, A match is the shell's child process).
+/// window (12-client.md, The shell is a client of no session; 12-client.md, The shell
+/// file binds the menus; 12-client.md, A match is the shell's child process).
 #[derive(Debug)]
 pub(crate) struct ShellPlugin;
 
@@ -184,11 +184,11 @@ impl ShellPlugin {
                 .collect();
             let binding = LobbyBinding::bind(lobby, &layout, bots).map_err(ShellLoadError::Bind)?;
             let key = SecretFile::at(ClientLayout::at(args.data.clone()).key_file());
-            let main = Arc::new(KeyFile::read_or_create(&key, Os::SYSTEM.entropy)?);
+            let main = KeyFile::read_or_create(&key, Os::SYSTEM.entropy)?;
             app.insert_resource(LobbyState::new(ShellLobbySetup {
                 relays: settings.relays().to_vec(),
                 mode: mode.mode().package.fingerprint(),
-                clock: UnixClock::System,
+                os: Os::SYSTEM,
                 main,
             }));
             app.insert_resource(binding);

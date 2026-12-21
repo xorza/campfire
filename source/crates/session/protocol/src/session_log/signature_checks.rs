@@ -1,8 +1,7 @@
 use std::collections::VecDeque;
 use std::ops::Range;
 
-use secp256k1::XOnlyPublicKey;
-
+use crate::public_key::PublicKey;
 use crate::signature::Signature;
 use crate::signed::{self, Signed};
 use crate::verifier::Verifier;
@@ -38,7 +37,7 @@ struct DeferredChecks {
 #[derive(Debug)]
 struct DeferredCheck {
     signature: Signature,
-    key: XOnlyPublicKey,
+    key: PublicKey,
     message: Range<usize>,
     record: u64,
 }
@@ -57,7 +56,7 @@ impl SignatureChecks {
     pub(super) fn verifies(
         &mut self,
         signature: &Signature,
-        key: &XOnlyPublicKey,
+        key: &PublicKey,
         record: &impl Signed,
     ) -> bool {
         let Some(deferred) = &mut self.deferred else {

@@ -5,7 +5,7 @@ use crate::error::PngError;
 use crate::rgba_image::RgbaImage;
 
 /// The PNG format of an image of 8-bit RGBA pixels, as a report's screenshot writes it
-/// (02-engine-core.md, The screenshot is the frame the window shows).
+/// (12-client.md, The screenshot is the frame the window shows).
 #[derive(Debug)]
 pub struct Png;
 
@@ -20,7 +20,7 @@ const MAX_SIDE: u32 = 16_384;
 const IDAT_LEN: usize = 1 << 20;
 
 /// miniz's fastest level, which keeps a frame of a large window to one short hitch
-/// (02-engine-core.md, The screenshot is the frame the window shows).
+/// (12-client.md, The screenshot is the frame the window shows).
 const LEVEL: u8 = 1;
 
 /// PNG's filter of a scanline by the one above it, its type byte.

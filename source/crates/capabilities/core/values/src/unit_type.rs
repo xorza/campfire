@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::name_kind::{Article, NameKind, NameScope, Named};
 use crate::names::NameId;
 use crate::type_scope::TypeScope;
+#[cfg(feature = "ecs")]
 use crate::unit_tags::UnitTags;
 
 /// A unit's type, by its place in the match's unit types. Its tags, which it requires, come with

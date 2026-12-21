@@ -3,7 +3,7 @@ use campfire_math::Vec3 as SimVec3;
 use campfire_sim::StableId;
 
 /// What an action takes as its target: a unit, a point, a direction's among them, or nothing, as
-/// no action does. One rule for a cast's key and its button of the panel (02-engine-core.md, The
+/// no action does. One rule for a cast's key and its button of the panel (12-client.md, The
 /// command panel shows casts).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CastTakes {

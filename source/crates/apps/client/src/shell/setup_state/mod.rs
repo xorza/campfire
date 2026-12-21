@@ -26,7 +26,7 @@ pub(crate) struct SetupState {
 
 /// What the setup's start plays: a skirmish on a local server, whose open and closed slots alike
 /// stay empty; or a session the player hosts, which waits for a player in each open slot
-/// (02-engine-core.md, A host's Open waits for a player).
+/// (12-client.md, A host's Open waits for a player).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SetupPlay {
     Skirmish,
@@ -207,7 +207,7 @@ impl SetupState {
     /// in the data directory of `shell`, locally or hosted: the slots no player holds stay open,
     /// a hosted session waits for a player in each of its open rows and plays by the player's key
     /// of the data directory, which the lobby knows them by, and what the setup leaves unpicked is
-    /// not named (02-engine-core.md, A session starts by its command line).
+    /// not named (12-client.md, A session starts by its command line).
     pub(crate) fn command_line(
         &self,
         setup: &SetupMenuFields,

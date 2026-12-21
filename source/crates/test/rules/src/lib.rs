@@ -8,6 +8,8 @@ mod allowlist;
 #[cfg(test)]
 mod bans;
 #[cfg(test)]
+mod books;
+#[cfg(test)]
 mod capabilities;
 #[cfg(test)]
 mod cfg_condition;
@@ -28,6 +30,8 @@ mod gated_items;
 #[cfg(test)]
 mod layers;
 #[cfg(test)]
+mod locals;
+#[cfg(test)]
 mod manifest;
 #[cfg(test)]
 mod manifests;
@@ -40,9 +44,13 @@ mod nextest_filters;
 #[cfg(test)]
 mod parsed_code;
 #[cfg(test)]
+mod patches;
+#[cfg(test)]
 mod platform;
 #[cfg(test)]
 mod re_exports;
+#[cfg(test)]
+mod replicon_importers;
 #[cfg(test)]
 mod source_file;
 #[cfg(test)]
@@ -63,3 +71,5 @@ mod type_names;
 mod workspace;
 #[cfg(test)]
 mod world;
+#[cfg(test)]
+mod wrapped_name;

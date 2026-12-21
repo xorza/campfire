@@ -1,4 +1,4 @@
-data_version 224
+data_version 225
 abilities.scripted_casts 0b2cfc0e80c51bb9
 actions.player_bars e2716b0d68b65468
 actions.player_cooldowns e392c93f37f118db
@@ -73,6 +73,7 @@ navigation.aside_depth 33bdf2198e533a4f
 navigation.braked_step d473b70c17087a56
 navigation.decked 38f27f78ec03c9db
 navigation.driven_over e457554b4fc0f3ee
+navigation.flies_off 38f27f78ec03c9db
 navigation.footing 77e008126bc3c8e5
 navigation.held_place 79c5cb1de4352fb0
 navigation.hemmed 9145db63be51cb42
@@ -172,7 +173,6 @@ units.disguise 42f2719b89fbeed8
 units.facing a90d70522fa19de5
 units.firing_rider 38f27f78ec03c9db
 units.firing_riders f36830b1c7f48620
-units.flies_off 38f27f78ec03c9db
 units.flight_goal a1d214da0907d266
 units.forced_move 05adc431e89d58f8
 units.leader 38f27f78ec03c9db

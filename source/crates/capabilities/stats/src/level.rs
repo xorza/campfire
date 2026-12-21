@@ -10,11 +10,12 @@ use bevy_ecs::system::Query;
 use bevy_ecs::world::{DeferredWorld, World};
 use campfire_sim::{Restoring, SimComponent, Unpredicted};
 use campfire_states::{Replication, SentPredicted};
-use campfire_units::{LevelRaised, UnitEntity};
+use campfire_units::UnitEntity;
 use campfire_values::UnitType;
 use campfire_visibility::DataKind;
 use serde::{Deserialize, Serialize};
 
+use crate::level_raised::LevelRaised;
 use crate::stat_book::StatBook;
 use crate::unit_stats::UnitStats;
 

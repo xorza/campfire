@@ -44,8 +44,8 @@ How the stack is tested over an emulated network; the clocks are in [Time](time.
   every app together. Refused: lockstep alone, which cannot express different frame rates, drift,
   or a stalled app whose next frame Bevy clamps to a 250 ms advance (`bevy_time`'s
   `DEFAULT_MAX_DELTA`).
-- **The emulated network is the in-process IO, in `net-emulator`.** The facade's public `emulator`
-  feature adds its endpoint. Its wires carry packet sessions, as a socket does; on `TimeSource::Os`
+- **The emulated network is the in-process IO, in `net-emulator`.** The app that links over it
+  adds its endpoint (11-net-stack/api.md, An IO is added by the crate that names it). Its wires carry packet sessions, as a socket does; on `TimeSource::Os`
   with `LinkModel::perfect()` it is the one in-process IO. Campfire's tests run over it too.
   Refused: `internals`, which keeps it from every crate but the stack's; crossbeam as a second
   in-process IO with the same behaviour.
@@ -169,8 +169,8 @@ How the stack is tested over an emulated network; the clocks are in [Time](time.
   panics; a sealed datagram that changed one byte never opens. Refused: a fuzzer run in CI,
   whose inputs no seed replays.
 - **Every gate builds the code a feature gates off.** The `ship` lint, at default features, lints
-  the stack without its `emulator` and `udp` features, which the lint of every feature turns on. Refused: a
-  rustdoc lane, as 02 decides (02-engine-core.md, No docs lane).
+  each crate without its `internals`, which the lint of every feature turns on. Refused: a rustdoc
+  lane, as 02 decides (02-engine-core.md, No docs lane).
 - **No lane measures coverage,** as every lane of `cargo xtask` shares one build's flags,
   and coverage needs its own. Refused: a lane over `cargo-llvm-cov`, a tool to install; a lane that
   sets its own `RUSTFLAGS`, against the one shape of each lane.

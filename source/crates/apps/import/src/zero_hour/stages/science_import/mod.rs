@@ -61,7 +61,7 @@ pub(crate) struct ScienceSources<'a> {
 }
 
 /// A perk's button on a page of its faction's panel of perks: its place, from 1, its perk, and its
-/// button's image, by name, none for a button of none (02-engine-core.md, The perk panel by a
+/// button's image, by name, none for a button of none (12-client.md, The perk panel by a
 /// choice).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PageFace {

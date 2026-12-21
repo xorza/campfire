@@ -1,6 +1,5 @@
 use bevy_ecs::error;
 use bevy_ecs::prelude::*;
-use bevy_reflect::Reflect;
 use bevy_replicon::prelude::Remote;
 use campfire_net_core::NetTick;
 use campfire_net_despawns::DespawnReplicated;
@@ -16,8 +15,7 @@ use crate::locally_predicted::{LocalOnly, LocallyPredicted};
 
 /// Disables a predicted entity that a prediction despawn removed, so that a rollback to before
 /// `tick` can bring it back.
-#[derive(Component, PartialEq, Eq, Debug, Reflect)]
-#[reflect(Component)]
+#[derive(Component, PartialEq, Eq, Debug)]
 pub struct PredictionDespawned {
     /// NetTick at which the entity was prediction-despawned.
     ///

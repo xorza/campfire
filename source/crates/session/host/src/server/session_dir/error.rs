@@ -1,4 +1,5 @@
 use std::ffi::OsString;
+use std::time::Duration;
 
 use campfire_codec::TaggedError;
 use campfire_protocol::PublishError;
@@ -70,6 +71,9 @@ pub enum SessionPublishError {
     Dir(#[from] PathError<DurableDirError>),
     #[error(transparent)]
     File(#[from] PathError<DurableError>),
+    /// The exit waited `waited` for the disk, and left the log unpublished; the journal holds it.
+    #[error("the exit waited {waited:?} for the disk and left the log unpublished")]
+    Unwritten { waited: Duration },
 }
 
 /// Why a session's directory was not made, by its step, each of which its path's error names.

@@ -1,4 +1,4 @@
-use campfire_net_core::TlsKey;
+use campfire_common::TlsKey;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::crypto::{
     CryptoProvider, WebPkiSupportedAlgorithms, verify_tls13_signature_with_raw_key,

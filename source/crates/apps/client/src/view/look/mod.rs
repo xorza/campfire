@@ -181,7 +181,7 @@ impl UnitShape {
 
     /// How far along `ray` it first meets the upright cylinder of `radius` round its axis, as
     /// tall as it, standing on `base`, in meters: the least size the pointer keeps a unit at
-    /// (02-engine-core.md, A least size on screen); 0 from inside, none when the ray misses it or
+    /// (12-client.md, A least size on screen); 0 from inside, none when the ray misses it or
     /// meets it only behind its origin.
     pub(crate) fn axis_entry(&self, base: Vec3, ray: Ray3d, radius: f32) -> Option<f32> {
         let (from, way) = (ray.origin - base, *ray.direction);

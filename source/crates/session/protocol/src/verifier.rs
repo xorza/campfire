@@ -1,5 +1,6 @@
-use secp256k1::{XOnlyPublicKey, schnorr};
+use secp256k1::schnorr;
 
+use crate::public_key::PublicKey;
 use crate::signature::Signature;
 use crate::signed::{self, Signed};
 
@@ -21,7 +22,7 @@ impl Verifier {
     pub fn verifies(
         &mut self,
         signature: &Signature,
-        key: &XOnlyPublicKey,
+        key: &PublicKey,
         record: &impl Signed,
     ) -> bool {
         let mut message = std::mem::take(&mut self.message);
@@ -35,11 +36,11 @@ impl Verifier {
     pub(crate) fn verifies_message(
         &self,
         signature: &Signature,
-        key: &XOnlyPublicKey,
+        key: &PublicKey,
         message: &[u8],
     ) -> bool {
         let signature = schnorr::Signature::from_byte_array(signature.to_bytes());
-        schnorr::verify(&signature, message, key).is_ok()
+        schnorr::verify(&signature, message, key.curve()).is_ok()
     }
 }
 

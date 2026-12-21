@@ -7,6 +7,7 @@
     reason = "the one crate that starts threads, which clippy.toml denies the others"
 )]
 
+mod bounded_call;
 mod exchange;
 mod job;
 mod latest_writer;
@@ -16,15 +17,18 @@ mod race;
 #[cfg(feature = "internals")]
 mod spin;
 mod thread_name;
+mod unanswered;
 mod worker;
 mod worker_lock;
 
+pub use crate::bounded_call::BoundedCall;
 pub use crate::exchange::Exchange;
 pub use crate::job::Job;
 pub use crate::latest_writer::{CloseWait, LatestWriter, WriterKeeps};
 pub use crate::parallel::Parallel;
 pub use crate::thread_name::ThreadName;
-pub use crate::worker::Worker;
+pub use crate::unanswered::Unanswered;
+pub use crate::worker::{JoinOutcome, Worker, WorkerWatch};
 pub use crate::worker_lock::WorkerLock;
 
 /// What a test runs on threads of its own, and how it waits for one: racers released at once,

@@ -6,26 +6,28 @@ use bevy::app::App;
 use bevy::ecs::entity::Entity;
 use campfire_common::PlayerSlot;
 use campfire_host::{ClientDir, Hosting, JoinRole, LogSeen, Os, Pace, PlayerSlotBotArg, ServerPin};
-use campfire_net::{
-    HostedServer, HostedServerSetup, LocalLobby, LocalPacePlugin, LocalReplay, LocalServer,
-    LocalServerError, LocalServerSetup, LocalSession, UdpLinks,
-};
-use campfire_net_endpoint::Endpoint;
+use campfire_net_endpoint::{Endpoint, EndpointPlugin};
 use campfire_net_port_map::PortMap;
-use campfire_net_socket::{BindError, ClientSocket};
+use campfire_net_socket::{BindError, ClientSocket, UdpIo};
 use campfire_package::ModePackages;
 use campfire_platform::DefaultGateway;
+use campfire_session::{
+    LocalLobby, LocalPacePlugin, LocalReplay, LocalServer, LocalServerError, LocalServerSetup,
+    LocalSession, UdpLinks,
+};
 use campfire_store::DataDirError;
+use campfire_threads::{JoinOutcome, WorkerWatch};
 
 use crate::client_module::WindowKeeps;
 use crate::command_line::{OwnServerArgs, PlayedServer};
 use crate::error::ClientLaunchError;
+use crate::hosted_server::{HostedServer, HostedServerSetup};
 use crate::player_settings;
 
 /// The server the client plays on, once it is open, with the client's data directory: a remote
 /// one, by its pin and its address; one the client hosts, running, its data in the directory, its
 /// port forwarded while a router maps it; or a local one, running, its data in the directory, with
-/// the pace both ends follow. Dropped, a hosted server ends the session and lists its end, and a
+/// the pace both ends follow. Stopped, a hosted server ends the session and lists its end, and a
 /// local server ends the session and publishes its log.
 #[derive(Debug)]
 pub(crate) enum Connection {
@@ -35,9 +37,9 @@ pub(crate) enum Connection {
         data: Option<Arc<ClientDir>>,
     },
     Hosted {
-        /// Dropped first: its links close before the port's mapping goes.
+        /// Stopped first: its links close before the port's mapping goes.
         server: HostedServer,
-        _port_map: Option<PortMap>,
+        port_map: Option<PortMap>,
         data: Arc<ClientDir>,
     },
     Local {
@@ -147,7 +149,7 @@ impl Connection {
         let port_map = PortMap::start(server.local_address(), "campfire");
         Ok(Self::Hosted {
             server,
-            _port_map: port_map,
+            port_map,
             data,
         })
     }
@@ -228,6 +230,31 @@ impl Connection {
         }
     }
 
+    /// The thread of its own server, of a hosted or a local match; none for a server elsewhere.
+    pub(crate) fn watch(&self) -> Option<WorkerWatch> {
+        match self {
+            Self::Remote { .. } => None,
+            Self::Hosted { server, .. } => Some(server.watch()),
+            Self::Local { server, .. } => Some(server.watch()),
+        }
+    }
+
+    /// Stops its own server, which then ends its session, and waits a bound for its thread, as
+    /// `LocalServer::stop` does; none for a server elsewhere.
+    pub(crate) fn stop(self) -> Option<JoinOutcome> {
+        match self {
+            Self::Remote { .. } => None,
+            Self::Hosted {
+                server, port_map, ..
+            } => {
+                let outcome = server.stop();
+                drop(port_map);
+                Some(outcome)
+            }
+            Self::Local { server, .. } => Some(server.stop()),
+        }
+    }
+
     /// Links `client`, the client entity of `app`, to the server: over the stack's sealed UDP to a
     /// remote one, which takes only the TLS key the pin names, and to one it hosts over the
     /// loopback; over the sealed emulated link to a local one, whose pause the app then follows,
@@ -239,9 +266,7 @@ impl Connection {
                 Self::link_udp(app, client, server.pin(), server.joined_at())?;
             }
             Self::Local { server, pace, .. } => {
-                app.world_mut()
-                    .entity_mut(client)
-                    .insert(server.take_link());
+                server.take_link().link(app, client);
                 app.add_plugins(LocalPacePlugin {
                     pace: Arc::clone(pace),
                 });
@@ -251,7 +276,8 @@ impl Connection {
     }
 
     /// Links `client`, the client entity of `app`, to the server `pin` names at `address`, over
-    /// the stack's sealed UDP, which takes only the pin's TLS key.
+    /// the stack's sealed UDP, which takes only the pin's TLS key, and whose plugin it adds
+    /// (11-net-stack/api.md, An IO is added by the crate that names it).
     fn link_udp(
         app: &mut App,
         client: Entity,
@@ -259,6 +285,7 @@ impl Connection {
         address: SocketAddr,
     ) -> Result<(), BindError> {
         let socket = ClientSocket::bind(address, UdpLinks::client(pin.tls_key))?;
+        app.add_plugins(EndpointPlugin::<UdpIo>::default());
         app.world_mut()
             .entity_mut(client)
             .insert(Endpoint::from(socket.endpoint()));

@@ -1,7 +1,9 @@
+use campfire_random::Random;
 use secp256k1::Keypair;
 use zeroize::Zeroizing;
 
-/// What fills a key, a seed contribution, a challenge or BIP-340's auxiliary randomness.
+/// What fills a key, a seed contribution, a challenge, BIP-340's auxiliary randomness, and a relay
+/// link's key, masks and waits.
 #[derive(Debug, Clone, Copy)]
 pub enum Entropy {
     System,
@@ -13,7 +15,7 @@ pub enum Entropy {
 impl Entropy {
     pub fn fill(self, bytes: &mut [u8; 32]) {
         match self {
-            Self::System => getrandom::fill(bytes).expect("the OS gives random bytes"),
+            Self::System => Random::os().fill(bytes),
             #[cfg(feature = "internals")]
             Self::Fixed(byte) => bytes.fill(byte),
         }
@@ -28,7 +30,7 @@ impl Entropy {
 
     /// A new key of the bytes it fills, as a player's session key, or a key a key file holds,
     /// is made.
-    pub fn keypair(self) -> Keypair {
+    pub(crate) fn keypair(self) -> Keypair {
         keypair_of(|bytes| self.fill(bytes))
     }
 }

@@ -12,7 +12,7 @@ use crate::view::effects::wreck_run::WreckPlay;
 
 /// What a type's death plays, each name resolved once: each way's, by the way's place among its
 /// type's ways (04-capabilities/combat.md, A death takes a way of its type), and its dies, which
-/// play as a death of their kinds starts (02-engine-core.md, A death plays by its kind).
+/// play as a death of their kinds starts (12-client.md, A death plays by its kind).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct DeathPlay {
     pub(crate) ways: Box<[WayPlay]>,
@@ -20,10 +20,10 @@ pub(crate) struct DeathPlay {
 }
 
 /// What a way of a type's death plays: one list drawn of each of its phases' as its unit dies, at
-/// its middle and as it goes, of those the book holds (02-engine-core.md, A death plays its
-/// phases); one wreck list drawn of each phase's (02-engine-core.md, A death names its wrecks by
-/// phase); its fall (02-engine-core.md, An aircraft's death falls as a wreck); and how its
-/// drawing moves as it dies (02-engine-core.md, A dying look may sink, collapse or fall).
+/// its middle and as it goes, of those the book holds (12-client.md, A death plays its
+/// phases); one wreck list drawn of each phase's (12-client.md, A death names its wrecks by
+/// phase); its fall (12-client.md, An aircraft's death falls as a wreck); and how its
+/// drawing moves as it dies (12-client.md, A dying look may sink, collapse or fall).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct WayPlay {
     pub(crate) start: Vec<ListId>,

@@ -4,7 +4,7 @@ drive_ticks = 1600
 
 [fingerprints]
 game = "16faa72bb003122f39448a301c9efb500ce5177a7dafbc0fae2656d29c2b7e25"
-rules = "b29d7475b4557f8cdefc2b7232631527d793a6c9fc1791ae33dbd6be3a4735eb"
+rules = "6d0074bc3706880f3d55687598c49ac8fa9289e4388faf1b14a43d8bd361e8cf"
 
 [map]
 heights = [270, 340]

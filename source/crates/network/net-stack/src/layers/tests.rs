@@ -21,6 +21,7 @@ use campfire_net_link::{RemoteAddress, Unlinked};
 use campfire_net_messages::LinkEntities;
 use campfire_net_messages::MessageReceiver;
 use campfire_net_messages::internals::StringMessage;
+use campfire_net_packets::EmulatedWires;
 use campfire_net_payload::UnlinkReason;
 use campfire_net_replication::{
     ControlPlugin, InterpolationTargetPlugin, NetworkVisibilityPlugin, ReplicationReceiver,
@@ -32,7 +33,6 @@ use campfire_net_stepper::{StepOrder, Stepper};
 use campfire_net_sync::{LinkEstimator, LocalTimelineSync, RemoteTimeline};
 use campfire_net_transport::Transport;
 
-use super::*;
 use crate::fixtures::full_stack::FullStack;
 use crate::server_plugins::ServerPlugins;
 

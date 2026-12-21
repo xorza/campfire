@@ -1,7 +1,6 @@
 use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
-use bevy_reflect::Reflect;
 use campfire_net_core::PeerId;
 use campfire_net_link::exclusive;
 use campfire_net_payload::AppCode;
@@ -10,7 +9,7 @@ use campfire_net_payload::UnlinkReason;
 use crate::networking_state::NetworkingState;
 
 /// A started server, which `peer_map` names as [`PeerId::Server`] while it lasts.
-#[derive(Component, Debug, Reflect)]
+#[derive(Component, Debug)]
 #[component(
     on_add = Started::on_add,
     on_insert = exclusive::<(Starting, Stopped, Stopping)>,
@@ -34,14 +33,14 @@ impl Started {
 }
 
 /// A server whose link is being established.
-#[derive(Component, Debug, Reflect)]
+#[derive(Component, Debug)]
 #[component(on_insert = exclusive::<(Started, Stopped, Stopping)>)]
 pub struct Starting;
 
 /// A server that does not run, as its link unlinked or its app stopped it; a peer whose app went
 /// away closes with `AppCode::DROPPED` instead (11-net-stack/connection.md, "Stopped" names a
 /// server only).
-#[derive(Component, Default, Debug, Reflect)]
+#[derive(Component, Default, Debug)]
 #[component(on_insert = exclusive::<(Started, Starting, Stopping)>)]
 pub struct Stopped {
     /// Structured reason for the stop.
@@ -49,12 +48,12 @@ pub struct Stopped {
 }
 
 /// A server whose stop was asked for and whose link has not unlinked yet.
-#[derive(Component, Debug, Reflect)]
+#[derive(Component, Debug)]
 #[component(on_insert = exclusive::<(Started, Starting, Stopped)>)]
 pub struct Stopping;
 
 /// Why a [`Stopped`] component was inserted on a server entity.
-#[derive(Default, Debug, Clone, Copy, PartialEq, Eq, Reflect)]
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StopReason {
     /// The server has not been started yet.
     #[default]

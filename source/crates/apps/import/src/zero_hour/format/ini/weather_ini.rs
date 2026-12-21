@@ -9,7 +9,7 @@ use crate::zero_hour::format::ini::ini_text::{BlockKinds, IniLine, IniText};
 /// its flake's texture, the side of its box about the camera and its emitters a unit of it, its
 /// speed, its sway's reach and its rate along the ground's `x` and `y`, and its point sprite's
 /// size and least and most pixels. Its quads' size, of a `SnowPointSprites` of `No`, is not read
-/// (02-engine-core.md, Weather falls about the camera).
+/// (12-client.md, Weather falls about the camera).
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct WeatherIni {
     pub(crate) snows: bool,

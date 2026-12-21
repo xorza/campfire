@@ -168,6 +168,7 @@ impl Declarations for DeclaredResources {
         observer,
         on_insert,
         stages_run_if,
+        built,
         server_part,
         part_with,
     );

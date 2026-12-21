@@ -3,16 +3,16 @@ use bevy::ecs::schedule::IntoScheduleConfigs;
 use bevy::ecs::system::{Res, ResMut};
 use campfire_airfields::FieldDocking;
 use campfire_capabilities::Order;
-use campfire_net::PendingOrders;
 use campfire_orders::OrdersDirective;
 use campfire_production::{Docking, Repairing};
+use campfire_session::PendingOrders;
 use campfire_sim::{EntityIndex, StableId};
 
 use crate::right_click::{ClickSystems, RightClick};
 use crate::selection::Selection;
 
 /// A right click on a unit a selected unit may repair, or dock at, a repair dock or an airfield
-/// that heals it, orders each selected unit that may to, and takes the click (02-engine-core.md, A
+/// that heals it, orders each selected unit that may to, and takes the click (12-client.md, A
 /// right click repairs and docks; 04-capabilities/airfields.md, A hurt aircraft lands at its
 /// airfield to heal).
 #[derive(Debug)]

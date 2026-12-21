@@ -5,7 +5,7 @@ use campfire_math::Num;
 use serde::de::Error;
 use serde::{Deserialize, Deserializer, Serialize};
 
-/// What a unit's look plays by its damage (02-engine-core.md, A look plays effects by its unit's
+/// What a unit's look plays by its damage (12-client.md, A look plays effects by its unit's
 /// damage): the stages its life passes through, from the least hurt, each with the effects it
 /// plays; and the systems it spreads over its models' nodes, each from its start, as its stage
 /// changes and as the tag it tests changes.

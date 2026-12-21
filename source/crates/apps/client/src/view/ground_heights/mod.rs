@@ -10,7 +10,7 @@ use campfire_units::{HeightGrid, MatchGround};
 use crate::view::float_num::FloatNum;
 
 /// The ground's height beneath a point of a map with a heightmap, the drawn ground's
-/// (02-engine-core.md, The drawn ground is the terrain's). On the grid's axes, in cells from its
+/// (12-client.md, The drawn ground is the terrain's). On the grid's axes, in cells from its
 /// first sample, `u` along `x` and `v` along `z`, a point's cell is its coordinates floored, and
 /// the cell's two triangles meet as its terrain's quad draws them: on the diagonal from its corner
 /// 0 to 2, or from 1 to 3 when the quad is flipped, its corners at the samples `(u, v)`, `(u + 1,
@@ -182,7 +182,7 @@ impl GroundHeights {
     /// triangle, or within one slot past the grid, its height over the ground is linear, so the
     /// first piece whose far end lies below the ground holds the crossing. A ray moves one way
     /// along each axis, so it crosses at most a slot a column and a slot a row, however far it
-    /// runs (02-engine-core.md, A segment is clipped before it becomes cells).
+    /// runs (12-client.md, A segment is clipped before it becomes cells).
     #[expect(
         clippy::cast_precision_loss,
         clippy::cast_possible_truncation,

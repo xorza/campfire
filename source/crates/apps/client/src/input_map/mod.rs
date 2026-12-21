@@ -5,7 +5,7 @@ use bevy::input::keyboard::KeyCode;
 use campfire_client_files::{Chord, Key, KeyModifiers, KeysFile, Press};
 
 /// The client's keys: the mode's `client/keys.toml`, or the engine's own for a mode of none,
-/// each chord pressed when its key is and exactly its modifiers are held (02-engine-core.md, Keys
+/// each chord pressed when its key is and exactly its modifiers are held (12-client.md, Keys
 /// are the mode's data).
 #[derive(Resource, Debug, Clone, Default, PartialEq)]
 pub(crate) struct InputMap {
@@ -143,7 +143,7 @@ impl InputMap {
 
     /// Whether `chord`, which no act or row's slot does, went down this frame, which then no
     /// other reader of the frame sees go down: a chord an act does stays the act's
-    /// (02-engine-core.md, A key presses a shown button).
+    /// (12-client.md, A key presses a shown button).
     pub(crate) fn take_unbound(&self, chord: Chord, keys: &mut ButtonInput<KeyCode>) -> bool {
         Self::chord_pressed(chord, keys)
             && !self.binds(chord)
@@ -177,7 +177,7 @@ impl InputMap {
     }
 
     /// What the modifiers held make of a right click: a forced attack, a waypoint, or the
-    /// click's own order (02-engine-core.md, Two held modifiers change a click's order).
+    /// click's own order (12-client.md, Two held modifiers change a click's order).
     pub(crate) fn click_kind(&self, keys: &ButtonInput<KeyCode>) -> ClickKind {
         let held = held_modifiers(keys);
         if self.file.force_attack.held_in(held) {

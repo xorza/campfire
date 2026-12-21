@@ -14,7 +14,7 @@ use crate::zero_hour::stages::skirmish_start::FactionStart;
 /// Each faction's powers' shortcut bar, by the faction's name, of each template a player plays
 /// that names a layout and a count of buttons, as `ControlBar::initSpecialPowershortcutBar` makes
 /// one, and whose set gives an action the import makes, as a bar of none never shows
-/// (02-engine-core.md, The powers' shortcut bar).
+/// (12-client.md, The powers' shortcut bar).
 #[derive(Debug, Default)]
 pub(crate) struct ShortcutImport {
     pub(crate) bars: BTreeMap<DeclaredName, FactionShortcuts>,

@@ -6,8 +6,8 @@ use campfire_client_files::{Axle, WheelSide};
 /// On the root of a drawing whose look turns tires, its chassis's wheels as drawn this frame,
 /// between their last two steps: the radians its front wheels steer to its left, each wheel's
 /// offset up in metres, the metres its drawing rolled, forward positive, and the steps its rear
-/// wheels slid, forward positive (02-engine-core.md, A suspension steers and lowers its wheels;
-/// 02-engine-core.md, A tire spins the way its drawing moves). What it rolled and slid grows
+/// wheels slid, forward positive (12-client.md, A suspension steers and lowers its wheels;
+/// 12-client.md, A tire spins the way its drawing moves). What it rolled and slid grows
 /// without a turn's wrap, so a tire of any spin draws between two steps the way it went; a double
 /// holds a metre's billionth past a billion metres.
 #[derive(Component, Debug, Clone, Copy, Default, PartialEq)]

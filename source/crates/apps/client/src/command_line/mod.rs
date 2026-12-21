@@ -3,15 +3,13 @@ use std::num::NonZeroU32;
 use std::path::{self, Path, PathBuf};
 
 use bevy::ecs::resource::Resource;
-use campfire_common::{DeclaredName, MapName, PlayerSlot, Tick};
+use campfire_common::{DeclaredName, MapName, PlayerSlot, Tick, TlsKey};
 use campfire_host::{JoinRole, OrderFile, PlayerSlotBotArg, ReadReport, ReportCamera, ReportDir};
 use campfire_mode::{OptionValue, PlayerSlotPick, TeamPick};
-use campfire_net_core::TlsKey;
 use campfire_package::ModePackages;
-use campfire_protocol::SessionLog;
+use campfire_protocol::{PublicKey, SessionLog};
 use campfire_values::TeamSet;
 use clap::{Parser, ValueEnum};
-use secp256k1::XOnlyPublicKey;
 
 use crate::command_line::error::{ArgsError, ServerAddressError, TeamNameError, UnknownTeam};
 use crate::window_vitals::pass_clocks::PassTimes;
@@ -80,7 +78,7 @@ pub(crate) enum PlayedServer {
     Remote {
         address: SocketAddr,
         tls_key: TlsKey,
-        key: XOnlyPublicKey,
+        key: PublicKey,
         tick_hz: NonZeroU32,
         data: Option<PathBuf>,
     },
@@ -139,7 +137,7 @@ pub(crate) struct CommandLine {
 #[derive(Debug, clap::Subcommand)]
 enum Play {
     /// Opens the mode's shell, its main menu, where the player sets up a match and plays it
-    /// (02-engine-core.md, The shell is a client of no session)
+    /// (12-client.md, The shell is a client of no session)
     Shell(Shell),
     /// Joins a session on a server, as its listing gives it
     Join(Join),
@@ -212,7 +210,7 @@ struct Join {
     /// The server's TLS key, in hex
     tls_key: TlsKey,
     /// The server's public key, in hex
-    server_key: XOnlyPublicKey,
+    server_key: PublicKey,
     /// The session's ticks a second
     tick_hz: NonZeroU32,
 }

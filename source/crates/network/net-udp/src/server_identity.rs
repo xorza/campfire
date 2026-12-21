@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use campfire_net_core::TlsKey;
+use campfire_common::TlsKey;
 use rustls::server::{AlwaysResolvesServerRawPublicKeys, NoServerSessionStorage};
 use rustls::sign::SingleCertAndKey;
 use rustls::version::TLS13;

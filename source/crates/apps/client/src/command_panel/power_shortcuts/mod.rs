@@ -33,7 +33,7 @@ use crate::orders::cast_takes::CastTakes;
 use crate::own_player::OwnPlayer;
 use crate::view::shortcut_homes::ShortcutHomes;
 
-/// The powers' shortcut bar (02-engine-core.md, The powers' shortcut bar): its root, which shows
+/// The powers' shortcut bar (12-client.md, The powers' shortcut bar): its root, which shows
 /// while it shows a button; its buttons, from the first; its actions, in the order it fills its
 /// buttons with those the player's units hold; and, written each frame, the unit of the player's
 /// that fires each action soonest, and what each button shows.

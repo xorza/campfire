@@ -12,7 +12,7 @@ use crate::error::{ReportError, ReportLogError, ReportReadError, ReportWriteErro
 /// A report's folder in a client's data directory, `reports/<session id>-<tick>`, a later take
 /// of the tick's `-<take>` after it, and the files it holds: its facts, `report.toml`; its
 /// screenshot, `screenshot.png`; the client's vitals of the minute before, `vitals.jsonl`; and a
-/// local match's log so far, `session.campfire-log` (02-engine-core.md, A report is a folder of
+/// local match's log so far, `session.campfire-log` (12-client.md, A report is a folder of
 /// plain files; 02-engine-core.md, A report holds the ring).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReportDir {

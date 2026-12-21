@@ -237,7 +237,7 @@ impl CameraRig {
     }
 
     /// The rig as a report holds it, with the place and the forward of `placed`, the camera it
-    /// placed (02-engine-core.md, The camera is the rig's state).
+    /// placed (12-client.md, The camera is the rig's state).
     pub(crate) fn report(&self, placed: &Transform) -> ReportCamera {
         ReportCamera {
             pivot: self.pivot.to_array(),
@@ -252,7 +252,7 @@ impl CameraRig {
     }
 
     /// Puts the rig where the report's `camera` stood, exactly as the report holds it
-    /// (02-engine-core.md, The camera is the rig's state).
+    /// (12-client.md, The camera is the rig's state).
     pub(crate) const fn put(&mut self, camera: &ReportCamera) {
         self.pivot = Vec2::from_array(camera.pivot);
         self.yaw = camera.yaw;

@@ -24,7 +24,7 @@ use campfire_console::{
     CameraAsk, ConsoleAnswer, ConsoleRefusal, Reply, RequestId, ShotRegion, WindowShot,
 };
 use campfire_host::ReceivedTick;
-use campfire_net::{ClientConsole, ViewAsk, ViewRequest};
+use campfire_session::{ClientConsole, ViewAsk, ViewRequest};
 use campfire_sim::{EntityIndex, StableId, Unpredicted};
 
 use crate::view::camera_rig::CameraRig;

@@ -17,7 +17,7 @@ use crate::view::view_clock::ViewClock;
 
 impl EffectsPlugin {
     /// Stands the beam of each unit whose type falls one from orbit, as its swell gives it
-    /// (02-engine-core.md, A beam may fall from orbit): from its height above its drawing down to
+    /// (12-client.md, A beam may fall from orbit): from its height above its drawing down to
     /// it, its strips scaled across by its swell's share at the frame's share of the tick, as
     /// `W3DLaserDraw` scales its lines by `LaserUpdate::getWidthScale`, and scrolled since the
     /// swell's start; none before it starts.

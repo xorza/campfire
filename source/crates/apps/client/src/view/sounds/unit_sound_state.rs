@@ -10,7 +10,7 @@ use campfire_values::TagSet;
 use crate::view::effects::effect_book::SoundId;
 use crate::view::sounds::type_sounds::{SoundTest, TypeSound, UnitPlay};
 
-/// On the root of the drawing of a unit of a type of sounds (02-engine-core.md, A unit's sound
+/// On the root of the drawing of a unit of a type of sounds (12-client.md, A unit's sound
 /// follows what it does): its type's index; the sounds of its type that held at its last step, by
 /// their bits; its walk's goal; its turret's aim, its angle and its pitch, and when it last
 /// turned; its place and when it last moved; and a railcar's rail and front; each as its last step
@@ -90,7 +90,7 @@ impl UnitSoundState {
     /// Steps its unit's sounds `sounds`, its type's, by `facts`, pushing to `asks` a held sound
     /// that holds, and a sound played once that starts to hold: one that held not before, or a
     /// walk's that holds of a walk that starts, as its unit takes a goal at its first step, or
-    /// one other than its last (02-engine-core.md, A walk's sound is picked as it starts); a
+    /// one other than its last (12-client.md, A walk's sound is picked as it starts); a
     /// railcar's front passes a point of `rails` from its last step's place on the same rail.
     pub(super) fn step(
         &mut self,

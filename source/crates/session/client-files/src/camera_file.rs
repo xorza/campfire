@@ -33,7 +33,7 @@ pub struct CameraFile {
     /// Pixels from the window's edge within which the cursor scrolls it.
     pub edge: f32,
     /// The color it clears its view to, where nothing draws, in sRGB of 8 bits a channel
-    /// (02-engine-core.md, The camera clears to its background).
+    /// (12-client.md, The camera clears to its background).
     pub background: [u8; 3],
 }
 

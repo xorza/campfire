@@ -8,12 +8,13 @@ use campfire_math::{Distance, Num, Vec3};
 use campfire_script::{Effect, EffectKind, Frame};
 use campfire_sim::{Position, SimWorld, StableId};
 use campfire_units::{
-    Cargo, Cargoes, Dead, Facing, Lifespan, OpenCellRun, SpawnAt, SpawnLevel, Spawner, Stuck,
-    Tethered, TimedDeath, TrackLevel, TrackLevels, UnitsWorld, Walk,
+    Cargo, Cargoes, Dead, Facing, Lifespan, OpenCellRun, SpawnAt, Spawner, Stuck, Tethered,
+    TimedDeath, TrackLevel, TrackLevels, UnitsWorld, Walk,
 };
 use campfire_values::{TrackId, UnitType};
 
 use crate::player_bars::{PlayerBars, TypeBar};
+use crate::spawn_level::SpawnLevel;
 use crate::tethered_end::TetheredEnd;
 
 /// A change of the match's units a listed effect queued.

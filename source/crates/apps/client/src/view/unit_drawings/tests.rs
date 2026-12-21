@@ -213,7 +213,7 @@ fn a_drawing_follows_its_units_clock_and_goes_with_it() {
     assert_eq!(world.query::<&Figure>().iter(world).count(), 0);
 
     // A drawing torn off its unit stands where it stood, glides no more and outlives the unit,
-    // which is drawn no more (02-engine-core.md, An aircraft's death falls as a wreck).
+    // which is drawn no more (12-client.md, An aircraft's death falls as a wreck).
     let unit = app
         .world_mut()
         .spawn((
@@ -509,7 +509,7 @@ fn a_unit_of_a_type_with_models_is_drawn_by_them_turned_its_way_at_its_height() 
     assert!(world.get::<DrawingSway>(root).is_none());
 
     // The technical draws its second variation's model, as tall as its 1.5 m, not its look's
-    // own (02-engine-core.md, A look varies by its unit's variation).
+    // own (12-client.md, A look varies by its unit's variation).
     let drawn = world.get::<Drawing>(technical).unwrap().root();
     let model = world.get::<Children>(drawn).unwrap()[0];
     let scene = &world.get::<WorldAssetRoot>(model).unwrap().0;

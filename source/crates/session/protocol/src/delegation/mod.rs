@@ -1,7 +1,6 @@
 use std::str::FromStr;
 
 use campfire_common::Bytes32;
-use secp256k1::XOnlyPublicKey;
 
 use crate::delegation::delegation_id::DelegationId;
 use crate::delegation::delegation_tag::DelegationTag;
@@ -11,6 +10,7 @@ use crate::input_hash::InputHash;
 use crate::main_key::MainKey;
 use crate::nostr_event::NostrEvent;
 use crate::nostr_event::error::TagError;
+use crate::public_key::PublicKey;
 use crate::session_id::SessionId;
 use crate::signer::Signer;
 use crate::trimmed_text::PlayerName;
@@ -28,8 +28,8 @@ const KIND: u16 = 22_710;
 /// and the player's name, when they set one (05-protocol-spec.md, A join carries its name).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DelegationTerms {
-    pub session_key: XOnlyPublicKey,
-    pub server_key: XOnlyPublicKey,
+    pub session_key: PublicKey,
+    pub server_key: PublicKey,
     pub session_id: SessionId,
     pub seed_contribution: SeedContribution,
     /// Unix seconds.
@@ -58,11 +58,11 @@ impl Delegation {
         let tags = [
             custom(
                 DelegationTag::SessionKey,
-                Bytes32::new(terms.session_key.to_byte_array()).to_string(),
+                Bytes32::new(terms.session_key.to_bytes()).to_string(),
             ),
             custom(
                 DelegationTag::ServerKey,
-                Bytes32::new(terms.server_key.to_byte_array()).to_string(),
+                Bytes32::new(terms.server_key.to_bytes()).to_string(),
             ),
             custom(DelegationTag::SessionId, terms.session_id.to_string()),
             custom(
@@ -104,7 +104,7 @@ impl Delegation {
                 .ok_or(DelegationError::MalformedTag(delegation_tag))
         };
         let key = |delegation_tag: DelegationTag| {
-            XOnlyPublicKey::from_byte_array(bytes(delegation_tag)?)
+            PublicKey::from_bytes(&bytes(delegation_tag)?)
                 .ok()
                 .ok_or(DelegationError::MalformedTag(delegation_tag))
         };
@@ -167,11 +167,7 @@ impl Delegation {
 
     /// Whether the delegation grants its session key the session `session_id` on the server
     /// `server_key`.
-    pub fn check(
-        &self,
-        server_key: &XOnlyPublicKey,
-        session_id: &SessionId,
-    ) -> Result<(), ScopeError> {
+    pub fn check(&self, server_key: &PublicKey, session_id: &SessionId) -> Result<(), ScopeError> {
         if self.terms.server_key != *server_key {
             return Err(ScopeError::OtherServer);
         }

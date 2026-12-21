@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use campfire_common::ErrorReport;
 use campfire_common::ExitStatus;
-use campfire_log::{LogEvent, check_layer, json_lines};
+use campfire_log::{LogEvent, LogTap, check_layer, json_lines};
 use campfire_store::StreamWriter;
 use campfire_threads::Job;
 use campfire_vitals::LogCounts;
@@ -20,7 +20,6 @@ use tracing_subscriber::{EnvFilter, Layer, Registry, fmt};
 
 use crate::error::FilterRefused;
 use crate::log_count_layer::LogCountLayer;
-use crate::log_tap::LogTap;
 use crate::log_writer::{LinesLost, LogLines, LogStream, LogWriter};
 use crate::panic_log::PanicLog;
 

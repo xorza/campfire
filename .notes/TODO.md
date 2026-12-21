@@ -4,6 +4,8 @@ coverage
 anti-dos connection challenge
 enemy units block the path - what happens?
 
+threading - bounded call?
+
 
 i want you to work autonomously on the open issues from issues.md. take
   one at a time , investigate for proper canonical idiomatic solution then

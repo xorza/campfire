@@ -7,7 +7,7 @@ use crate::view::glide::{FrameClocks, Glide};
 
 /// On the drawing of a received unit that left the client while it had still to glide to the
 /// unit's last state, as the interpolation timeline shows the past: it glides on, and goes once
-/// it stands there (02-engine-core.md, A received unit is drawn on the interpolation timeline).
+/// it stands there (12-client.md, A received unit is drawn on the interpolation timeline).
 #[derive(Component, Debug)]
 pub(crate) struct Trailing;
 

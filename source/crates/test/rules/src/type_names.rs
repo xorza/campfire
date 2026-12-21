@@ -170,11 +170,11 @@ pub(crate) fn a_stack_feature_names_no_campfire_crate(workspace: &Workspace) {
         })
         .collect();
     assert_eq!(taken_features(&named), Vec::<String>::new());
-    // A sample: the stack's feature named after the sim crate, and Campfire's own `net` crate's,
+    // A sample: the stack's feature named after the sim crate, and Campfire's own `session` crate's,
     // whose features are Campfire's words.
     let sample = [
         ("campfire-sim", vec![]),
-        ("campfire-net", vec!["sim"]),
+        ("campfire-session", vec!["sim"]),
         ("campfire-net-stack", vec!["sim", "udp"]),
     ];
     assert_eq!(taken_features(&sample), ["campfire-net-stack: sim"]);

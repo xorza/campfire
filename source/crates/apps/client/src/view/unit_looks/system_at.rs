@@ -10,7 +10,7 @@ use crate::view::unit_looks::look_scenes::{LookScenes, NodePlace};
 
 /// A particle system a state or a transition runs while its drawing shows it, its name resolved
 /// as the looks load: its id in the effects' book, and the node it stands at, none for one at its
-/// unit (02-engine-core.md, A state runs systems at its bones).
+/// unit (12-client.md, A state runs systems at its bones).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct SystemAt {
     pub(crate) system: SystemId,

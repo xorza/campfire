@@ -5,7 +5,7 @@ use crate::view::unit_looks::look_scenes::NodePlace;
 
 /// A model drawn at a node of the first model of its draw's state, its host, which stands where
 /// that node does each frame: the host, the node's place among the names of the host's scene, the
-/// node as its host's dressing found it, and the model's own scale (02-engine-core.md, A model
+/// node as its host's dressing found it, and the model's own scale (12-client.md, A model
 /// may be drawn at another's bone).
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
 pub(crate) struct AtBone {

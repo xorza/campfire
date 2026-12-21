@@ -9,7 +9,7 @@ use crate::error::FogFileError;
 /// A mode's `client/fog.toml`: how much of its light a cell keeps that its player's team sees,
 /// explored and never saw, and the fog's color, which each multiplies, both in the sRGB encoding a
 /// game multiplies in, as Zero Hour's `W3DShroud` writes `ShroudColor` times its level
-/// (02-engine-core.md, The fog is the one material's). A mode of no file keeps all of a seen cell's
+/// (12-client.md, The fog is the one material's). A mode of no file keeps all of a seen cell's
 /// light, half of an explored one's, and none of a shrouded one's, in white.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct FogFile {

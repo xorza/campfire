@@ -1,8 +1,8 @@
 use core::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 
-use campfire_net_core::Random;
 use campfire_net_packets::EndpointPieces;
 use campfire_net_udp::UdpClient;
+use campfire_random::Random;
 
 use crate::bind_error::BindError;
 use crate::udp_io::UdpIo;

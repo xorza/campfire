@@ -4,6 +4,7 @@ use secp256k1::Keypair;
 
 use crate::delegation::{Delegation, DelegationTerms};
 use crate::entropy::Entropy;
+use crate::public_key::PublicKey;
 use crate::seed_chain::SeedChain;
 use crate::seed_chain::segment_count::SegmentCount;
 use crate::signer::Signer;
@@ -35,14 +36,33 @@ impl TestKey {
         Keypair::from_secret_bytes([byte; 32]).expect("a secret key below the order")
     }
 
+    /// The key whose secret is 32 bytes of 1 but its last two, `n` big-endian: one for each of
+    /// 65,536 numbers, where `of` gives 254.
+    pub fn numbered(n: u16) -> Keypair {
+        let mut secret = [1; 32];
+        secret[30..].copy_from_slice(&n.to_be_bytes());
+        Keypair::from_secret_bytes(secret).expect("a secret key below the order")
+    }
+
     /// The key the tests' servers sign with.
     pub fn server() -> Keypair {
         Self::of(Self::SERVER)
     }
 
+    /// The public key of `key`.
+    pub fn public(key: &Keypair) -> PublicKey {
+        PublicKey::new(key.x_only_public_key().0)
+    }
+
     /// A signer of `key` whose auxiliary randomness is 32 zero bytes, so each run signs alike.
     pub fn signer(key: Keypair) -> Signer {
         Signer::new(key, Entropy::Fixed(0))
+    }
+
+    /// A signer of `key` whose randomness is the fixed byte `fixed`, as a test that pins its
+    /// signatures picks it.
+    pub fn signer_with(key: Keypair, fixed: u8) -> Signer {
+        Signer::new(key, Entropy::Fixed(fixed))
     }
 
     /// The fixed randomness of the tests' servers, which their signer and their draws take.
@@ -71,7 +91,7 @@ impl TestKey {
     pub fn players() -> [PlayerKeys; Self::PLAYERS as usize] {
         let mut players: [PlayerKeys; Self::PLAYERS as usize] =
             array::from_fn(|player_slot| Self::pair(u8::try_from(2 * player_slot + 1).unwrap()));
-        players.sort_by_key(|keys| keys.main.x_only_public_key().0.to_byte_array());
+        players.sort_by_key(|keys| Self::public(&keys.main).to_bytes());
         players
     }
 
@@ -115,7 +135,7 @@ mod tests {
         assert_eq!(players[3].main, TestKey::player(3).main);
         let mains: Vec<[u8; 32]> = players
             .iter()
-            .map(|keys| keys.main.x_only_public_key().0.to_byte_array())
+            .map(|keys| TestKey::public(&keys.main).to_bytes())
             .collect();
         assert!(mains.is_sorted());
         assert_eq!(players[0].main, TestKey::of(15));

@@ -18,7 +18,7 @@ use crate::view::trailing::Trailing;
 
 /// On the drawing of a unit that leaves the client alive, out of its player's team's sight: the
 /// cell it stands in, where the client draws it as the team last saw it until the team sees the
-/// cell again, as Zero Hour's `GhostObject` holds an immobile object in the fog (02-engine-core.md,
+/// cell again, as Zero Hour's `GhostObject` holds an immobile object in the fog (12-client.md,
 /// An immobile unit leaves a ghost). It draws no unit, so nothing picks, selects or gauges it.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Ghost {

@@ -51,8 +51,8 @@ impl ShotDrawings {
     /// Gives each projectile the client received a drawing at its place, its height included,
     /// which glides as a unit's drawing does, dressed as `ShotDress` dresses it; one a stand-in
     /// stood for starts at the stand-in's place and turn, which it glides from at the instant
-    /// shown to its first state, and the stand-in goes (02-engine-core.md, A predicted shot draws
-    /// a stand-in; 02-engine-core.md, A received unit is drawn on the interpolation timeline).
+    /// shown to its first state, and the stand-in goes (12-client.md, A predicted shot draws
+    /// a stand-in; 12-client.md, A received unit is drawn on the interpolation timeline).
     pub(super) fn draw_new(
         shots: NewShots<'_, '_>,
         mut dress: ShotDress<'_>,

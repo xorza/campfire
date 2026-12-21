@@ -3,15 +3,15 @@ use bevy::ecs::schedule::IntoScheduleConfigs;
 use bevy::ecs::system::{Res, ResMut};
 use campfire_capabilities::Order;
 use campfire_interaction::Using;
-use campfire_net::PendingOrders;
 use campfire_orders::OrdersDirective;
+use campfire_session::PendingOrders;
 use campfire_sim::{EntityIndex, StableId};
 
 use crate::right_click::{ClickSystems, RightClick};
 use crate::selection::Selection;
 
 /// A right click on a unit that selected units may use orders each of them to use it; else a right
-/// click on a container orders each selected unit that may enter it in (02-engine-core.md, The
+/// click on a container orders each selected unit that may enter it in (12-client.md, The
 /// client orders entries by the right click); either takes the click.
 #[derive(Debug)]
 pub(crate) struct UseClickPlugin;

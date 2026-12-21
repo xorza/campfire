@@ -1,7 +1,6 @@
 //! The send side of replication: the targets that choose which links receive, predict or
 //! interpolate an entity; a target brings Replicon's `Replicated`.
 use bevy_ecs::prelude::*;
-use bevy_reflect::Reflect;
 use bevy_replicon::prelude::Replicated;
 use bevy_replicon::prelude::ScopeLifetime;
 use bevy_replicon::prelude::SingleComponent;
@@ -37,11 +36,10 @@ pub type Replicate = ReplicationTarget<()>;
 /// The component is immutable: replace it (via `insert`) to retarget, which
 /// re-evaluates visibility against all links while preserving manual visibility
 /// overrides. It composes (logical AND) with rooms and manual visibility.
-#[derive(Component, Clone, Default, Debug, PartialEq, Eq, Reflect)]
+#[derive(Component, Clone, Default, Debug, PartialEq, Eq)]
 #[component(immutable)]
 pub struct ReplicationTarget<T: TargetKind> {
     mode: ReplicationMode,
-    #[reflect(ignore)]
     marker: core::marker::PhantomData<T>,
 }
 
@@ -194,9 +192,7 @@ impl VisibilityFilter for PredictionTarget {
 /// Keeping this distinct from [`Predicted`] prevents an authoritative
 /// sender from being mistaken for a client-side predicted simulation.
 /// [`PredictionTarget`] adds this component automatically.
-#[derive(
-    Component, Clone, Copy, Debug, Default, PartialEq, Eq, Reflect, Serialize, Deserialize,
-)]
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PredictedSend;
 
 impl TargetKind for PredictedSend {
@@ -212,9 +208,7 @@ impl SentMarker for PredictedSend {
 /// Keeping this distinct from [`Interpolated`] prevents an authoritative
 /// sender from being mistaken for a client-side interpolated presentation.
 /// [`InterpolationTarget`] adds this component automatically.
-#[derive(
-    Component, Clone, Copy, Debug, Default, PartialEq, Eq, Reflect, Serialize, Deserialize,
-)]
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InterpolatedSend;
 
 impl TargetKind for InterpolatedSend {

@@ -39,13 +39,13 @@ pub(crate) struct LookModel {
     rounds: Box<[ClipNodes]>,
     stock: Box<[NodeMask]>,
     /// The place of each name of its look's damage nodes, by the name's place among them, none
-    /// past the names its scene holds (02-engine-core.md, A look plays effects by its unit's
+    /// past the names its scene holds (12-client.md, A look plays effects by its unit's
     /// damage).
     damage: Box<[Option<NodePlace>]>,
 }
 
 /// What a unit's node holds: what is left of it, and what its type holds at most, above 0
-/// (02-engine-core.md, A model shows its node's stock).
+/// (12-client.md, A model shows its node's stock).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct NodeStock {
     left: u32,
@@ -60,7 +60,7 @@ pub(crate) struct TurretAt {
     pub(crate) pitch: Option<NodePlace>,
 }
 
-/// The tires of a model's scene (02-engine-core.md, A look's tires turn as its unit drives): the
+/// The tires of a model's scene (12-client.md, A look's tires turn as its unit drives): the
 /// nodes of each wheel, by its place among a `WheelPose`'s, the radians a tire spins a metre, and
 /// those its rear spins more a step it slides.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -182,9 +182,9 @@ impl LookModel {
     /// hides, then shown and hidden by each upgrade whose condition it holds, in order, as Zero
     /// Hour's `updateSubObjects` sets an upgrade's sub-objects over a state's; then the first
     /// rounds of each clip as many as it lacks hidden, and the rest shown, as
-    /// `doHideShowProjectileObjects` sets them over both (02-engine-core.md, A model shows its
+    /// `doHideShowProjectileObjects` sets them over both (12-client.md, A model shows its
     /// clip's rounds); then the boxes past those its stock shows hidden, and the rest shown, none
-    /// changed for a unit of no stock (02-engine-core.md, A model shows its node's stock).
+    /// changed for a unit of no stock (12-client.md, A model shows its node's stock).
     pub(crate) fn held_nodes(
         &self,
         held: ConditionBits,

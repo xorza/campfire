@@ -82,6 +82,9 @@ pub enum ApiError {
     /// applies.
     #[error("unit has not spawned yet")]
     Unspawned,
+    /// A unit's handle whose row holds another unit: the handle outlived the call that made it.
+    #[error("the unit's handle outlived its call")]
+    Stale,
     /// A field of the mode's state it does not declare.
     #[error("state field is not declared")]
     UnknownState,

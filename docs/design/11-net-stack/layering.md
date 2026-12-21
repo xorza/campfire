@@ -27,7 +27,7 @@ The kinds of crate, problem, IO, glue and test support, and their rules are the 
 - **The UDP protocol is a problem crate, and its socket an IO crate.** `net-udp` holds the
   handshake, the seal, the admission and the server and client of the protocol over any datagram
   IO, the emulated network's among them; `net-socket` holds the OS's socket, `quinn-udp`'s batches
-  and the poller, and carries a server or a client of `net-udp`. So `net`, a glue crate, runs the
+  and the poller, and carries a server or a client of `net-udp`. So `session`, a glue crate, runs the
   sealed singleplayer link with no IO crate under it, and only the apps take the socket. Refused:
   one crate of both, which puts an IO crate under every glue crate that links in the process; an
   optional socket behind a feature of `net-udp`, which every app turns on, so the rule holds on its
@@ -77,12 +77,11 @@ The kinds of crate, problem, IO, glue and test support, and their rules are the 
 ## Edges
 
 - **A stack crate depends on Campfire's base crates, never on `sim` or a capability,** so the
-  stack serves any app of the engine and no match's type crosses into it; of the sim's layer it
-  takes `math` alone, the numbers, which hold no match's type, and the schedule settings are a base
-  crate's, so its layer sits between the sim's and the capabilities'. A stack crate is a
-  `net-<name>` one; `net`, the session over the stack (02-engine-core.md, The session host is a
-  crate apart from its glue to the stack), sits above the session's crates and takes them, which
-  the layer rule of `rules` holds.
+  stack serves any app of the engine and no match's type crosses into it; the numbers, `math`,
+  and the schedule settings are base crates, so the network's layer takes the base alone, as the
+  sim's does. A stack crate is a `net-<name>` one; `session`, the session over the stack
+  (02-engine-core.md, The session host is a crate apart from its glue to the stack), is a crate of
+  the session's layer, which takes the network's, as the layer rule of `rules` holds.
 - **A crate's dev-dependencies keep the workspace's rule** (02-engine-core.md, A dev-dependency
   adds only test support to its crate's build; 02-engine-core.md, A problem crate's test runs no
   app): a glue crate's test build holds the engine, and the stepper through `internals`.

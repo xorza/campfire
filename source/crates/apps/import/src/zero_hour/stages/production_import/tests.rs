@@ -3979,7 +3979,7 @@ fn a_power_whose_list_fires_a_neutron_missile_is_a_cast_of_the_missile_whose_end
     let silo = produced.stores.additions.commands(&TypeName::named("silo"));
     assert_eq!(silo, std::slice::from_ref(&id));
     // The silo's door follows the power's action, its times as its module gives them
-    // (02-engine-core.md, A door may follow its action's cooldown).
+    // (12-client.md, A door may follow its action's cooldown).
     let door = ActionDoor {
         action: id.clone(),
         drives: DoorDrive::FirstDoor,
@@ -4059,7 +4059,7 @@ fn a_cannons_power_is_a_cast_of_its_beam_which_its_building_drives() {
     // 4,667 ms, ⌈140.01⌉ = 141 frames, 4,700 ms, the x-ray's over 3,000, up to 2,000 before the
     // power is ready, stands through the beam's firing and shrink, 12 s, and packs over its
     // travel (09-zero-hour.md, The Particle Cannon's beam is a unit its building drives;
-    // 04-capabilities/production.md, A tied unit may be driven; 02-engine-core.md, A door may
+    // 04-capabilities/production.md, A tied unit may be driven; 12-client.md, A door may
     // follow its action's cooldown).
     const POWERS: &str = "SpecialPower Uplink\n ReloadTime = 240000\n PublicTimer = Yes\nEnd\n";
     const SETS: &str = "CommandSet UplinkSet\n 1 = Command_Uplink\nEnd\n";

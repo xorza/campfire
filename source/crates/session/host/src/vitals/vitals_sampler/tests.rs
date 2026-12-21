@@ -1,8 +1,7 @@
 use core::num::NonZeroU32;
-use std::sync::Arc;
+use std::io;
 
-use campfire_vitals::{CountingAllocator, LogCounts};
-
+use campfire_log::internals::LogCheck;
 use serde::{Deserialize, Serialize};
 
 use super::*;
@@ -94,30 +93,88 @@ fn an_app_without_the_process_samples_none_of_it() {
     assert_eq!(sampler.ring().len(), 2);
 }
 
-/// An allocator no process installs, whose counts stay at zero.
-static ALLOCATOR: CountingAllocator = CountingAllocator::new();
+/// A process whose counts the OS gives `reads` times, then refuses: each read raises its resident
+/// bytes by a page, and a section counts one allocation a second and two a period.
+#[derive(Debug)]
+struct FixedProcess {
+    reads: u32,
+    read: u32,
+}
 
-fn process() -> ProcessVitals {
-    ProcessVitals::open(&ALLOCATOR, Arc::new(LogCounts::default())).unwrap()
+impl FixedProcess {
+    fn held(reads: u32) -> Box<dyn ProcessReader> {
+        Box::new(Self { reads, read: 0 })
+    }
+}
+
+impl ProcessReader for FixedProcess {
+    fn read(&mut self) -> io::Result<()> {
+        if self.read == self.reads {
+            return Err(io::Error::other("refused"));
+        }
+        self.read += 1;
+        Ok(())
+    }
+
+    fn take(&mut self, window: SampleWindow) -> ProcessSection {
+        ProcessSection {
+            heap_live_bytes: 0,
+            allocations: match window {
+                SampleWindow::Second => 1,
+                SampleWindow::Period => 2,
+            },
+            frees: 0,
+            bytes_allocated: 0,
+            warnings: 0,
+            errors: 0,
+            log_lines_lost: 0,
+            resident_bytes: 4096 * u64::from(self.read),
+            user_time_ns: 0,
+            system_time_ns: 0,
+            minor_faults: None,
+            major_faults: None,
+            voluntary_switches: None,
+            involuntary_switches: None,
+            storage_read_bytes: None,
+            storage_written_bytes: None,
+        }
+    }
 }
 
 #[test]
-fn a_held_process_gives_each_window_its_section() {
+fn a_held_process_gives_each_window_its_section_until_the_os_refuses_it() {
+    let log = LogCheck::start();
     let mut sampler = VitalsSampler::<Sample>::new(VitalsPeriod::DEFAULT);
-    sampler.hold(process());
-    // The second's reads the OS, and the period's, which takes it after, shows the same heap.
-    let second = sampler.process(SampleWindow::Second).unwrap();
-    let period = sampler.process(SampleWindow::Period).unwrap();
-    assert_eq!(second.heap_live_bytes, 0);
-    assert_eq!(period.heap_live_bytes, 0);
-    assert!(second.resident_bytes > 0);
-    assert_eq!(second.resident_bytes, period.resident_bytes);
+    sampler.hold(FixedProcess::held(2));
+    // The second's reads the OS, and the period's, which takes it after, reads the same reading:
+    // one page after the first read, two after the second.
+    let sections = |sampler: &mut VitalsSampler<Sample>| {
+        let second = sampler.process(SampleWindow::Second).unwrap();
+        let period = sampler.process(SampleWindow::Period).unwrap();
+        [
+            (second.resident_bytes, second.allocations),
+            (period.resident_bytes, period.allocations),
+        ]
+    };
+    assert_eq!(sections(&mut sampler), [(4096, 1), (4096, 2)]);
+    assert_eq!(sections(&mut sampler), [(8192, 1), (8192, 2)]);
+    assert_eq!(log.take::<ProcessVitalsLost>(), []);
+    // The third read is refused: logged once, and the sampler holds the process no more.
+    assert_eq!(sampler.process(SampleWindow::Second), None);
+    assert_eq!(sampler.process(SampleWindow::Period), None);
+    assert_eq!(sampler.process(SampleWindow::Second), None);
+    assert_eq!(
+        log.take::<ProcessVitalsLost>(),
+        [ProcessVitalsLost {
+            error: "refused".to_owned()
+        }]
+    );
 }
 
 #[test]
 #[should_panic(expected = "an app holds the process's vitals once")]
 fn an_app_holds_the_process_once() {
     let mut sampler = VitalsSampler::<Sample>::new(VitalsPeriod::DEFAULT);
-    sampler.hold(process());
-    sampler.hold(process());
+    sampler.hold(FixedProcess::held(1));
+    sampler.hold(FixedProcess::held(1));
 }
