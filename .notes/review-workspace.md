@@ -51,7 +51,6 @@ Each root cause shows across several parts, and the target removes each one stru
 
    **Target:** disk and terminal output go through `store`'s worker streams, and each worker's close waits `EXIT_WAIT` at most (02-engine-core.md, An exit waits two seconds for a disk). Time comes from the stack's `Clock`.
 5. **Whole recomputation where the change is a delta.** Examples:
-   - The Move stage reads the bodies three times and builds three or four spatial indexes a tick (05).
    - `Seeing::share` ORs each player's whole bitmap each Vision stage (07).
    - `IncomeClock::pay` checks every income unit each tick (04).
    - The minimap recomposes and uploads 256 KiB on every camera move (14).
@@ -164,7 +163,7 @@ Each part's own decisions, with their sources, are in its section of Part 3. The
 
 The batches are those of Part 3, named `P<part>-B<n>`, in the order below. A batch keeps its part's files and items. Each batch ends as AGENTS.md's Workflow says: `cargo xtask check`, the tests of its packages, then `cargo xtask gate` before its commit. Waves go most impactful first. Within a wave, batches are independent unless an arrow says otherwise.
 
-5. **Deltas instead of rebuilds:** P05-B2, P05-B3, P07-B3, P07-B4, P04-B4, P10-B2, P14-B6, P14-B7, P09-B1, P08-B4, P08-B5, P08-B6.
+5. **Deltas instead of rebuilds:** P05-B3, P07-B3, P07-B4, P04-B4, P10-B2, P14-B6, P14-B7, P09-B1, P08-B4, P08-B5, P08-B6.
 6. **Types and one route:** P11-B2, P03-B3, P03-B4, P02-B3, P02-B4, P02-B5, P04-B3, P08-B7, P09-B2 → P09-B3, P09-B4, P12-B2, P12-B3, P12-B4, P12-B5, P13-B3, P13-B4, P13-B5, P13-B6, P14-B3, P14-B5, P06-B3, P14-B9.
 7. **Granularity and layout:** P06-B4, P14-B4, P12-B6 → P12-B7, P12-B8, P12-B9, P12-B10, P13-B7, P13-B8, P13-B9, P13-B10, P15-B4 → P15-B5, P02-B6, P07-B6, P05-B4.
 8. **Small items:** P01-B1, P01-B2, P01-B3, P02-B7, P02-B8, P03-B5, P04-B5, P04-B6, P04-B7, P06-B5, P07-B5, P09-B5, P09-B6, P09-B7, P10-B4, P11-B4, P14-B8, P15-B6, P12-B11.
@@ -193,6 +192,7 @@ The user took these, each folded into its part with its options refused; the fir
 
 ## Changed
 
+- **P05-B2, `collisions.rs`, the leave loop.** It visits the leavers the read collected, by their places among the colliders, as the collide query already holds `&mut Leaving`, for which a `Has<Leaving>` says nothing. The rest of the batch is declined.
 - **P02-B2, the incremental ground.** `Ground::lower` takes each sample to the lower of its height and its own, so `follow_to` passes the whole list on the monotone path and `LoweredSamples::lower` hands back nothing, and `flatten` reaches the ground through `follow_to`, its one writer; `Ground::lowered` is gone, as the rebuild copies the map's space and lowers it; a coarse cell is found again only where the sample held its highest. The test is a sweep of five spans against `Ground::new`, beside the extended `match_ground.rs` test.
 - **P04-B1, `order_effect.rs:103-125`, the test of a mode order's groups.** The grouping is `UnitTakes::commands`, tested on the units' resolved directives: two places interleaved by id, a unit named twice, another action slot and another owner, in place of two builders at two heights, as the places they find are `BuildPlaces::nearest`'s, which its own tests hold.
 
@@ -235,6 +235,8 @@ The user took these, each folded into its part with its options refused; the fir
 
 ## Declined
 
+- **P05-B2, `TickBodies`, one read of the Move stage's bodies.** Its three reads take different units by a motion that changes within the stage: `plan_routes` and `steer` give and clear routes, and `steer` arrives walkers, so one snapshot at the stage's head would brake walkers on the motion of before; what the reads share, a body's place and layers, costs one end-layer lookup a unit, none on a map of no decks.
+- **P05-B2, the allocation audit of a party, a step aside and a static's removal (T1).** A crowd's walk on a pathing grid allocates in its 880th tick and its 3,350th, as the planner's open buckets and the walkers' routes each grow past a size they had not reached, which a budget of flat costs cannot name; both are in the issue log, and the audit waits for them.
 - **P02-B2b, `LoweredSamples` sent as its changes.** Replicon's `replicate_diff::<C>` takes `C: Diffable`, a trait of Replicon's that the orphan rule lets only `units` or Replicon implement for the part, and `units` may not import Replicon (`replicon_importers`); Replicon's `DiffHistory::record` is private, so the session cannot hand it diffs recorded before. The whole resend is in the issue log, under Research.
 - **P08-B3, `match_console/mod.rs:39`, `MatchConsole`'s `Mutex` to a plain field through `resource_scope` (F5).** `answer` is a system of `&World` alone, so no change tick moves as it reads, which the design holds against a read through a mutable world a later edit can turn into a write (08-sessions.md, A read changes nothing); a resource it reads and changes in the one system needs interior mutability, a `Mutex` the one `Sync` form, never contended.
 
@@ -1322,23 +1324,11 @@ Scope: `crates/capabilities/navigation` (104 entries in `src/`, about 26.5 k lin
 
 - The pathing core follows established practice, and the review found no structural defect in it. The planner is a generation-marked grid A* with octile costs and a bucketed open list ([bucket queue / Dial](https://en.wikipedia.org/wiki/Bucket_queue)). It has a 64×64-chunk region layer, as in [0 A.D.'s HierarchicalPathfinder](https://github.com/0ad/0ad/blob/master/source/simulation2/helpers/HierarchicalPathfinder.h) and [HPA*](https://webdocs.cs.ualberta.ca/~mmueller/ps/hpastar.pdf), a per-tick work budget, and scratch kept on the owner. The sim has no `HashMap` order and no floats.
 - The review's one CONFIRMED bug, a restored `HeldOrder` checked only for its slot, is fixed: a held order is checked as the parts it becomes (Part 2, Changed and Decisions).
-- The main resource cost: the Move stage reads the same bodies three times a tick and builds three to four spatial indexes over them. There is no single per-tick body snapshot.
 - Two order checks scan linearly per order: the beacon count is O(units) per order, and `path_after` is O(movers × checked).
 - Staggered turns run through two mechanisms: an immutable `NextTurn` re-inserted with a hook, and direct `DueIndex::push`.
 - Small drift: a doc comment on the wrong function, a stale field name, an `as usize`, and a test-only second route to `open_cell`. `navigation/src` is 104 flat modules.
 
 #### 2. Findings, by root cause
-
-##### B. The Move stage has no per-tick body snapshot
-
-- **B1 — Resources.** Per tick, the Move chain (`navigation/src/lib.rs`, `install`: price_crowds → route_units → plan_routes → steer → move_units) does this:
-  - `Steerings::price_crowds` (`navigation/src/steerings.rs:121`, 150-151) and `Steerings::steer` (`steerings.rs:178`, 225-226, 342) each iterate the same `SteerBodies` query. Each builds `IndexedBody::of` plus `PathingGrid::body_layers` per unit. `body_layers` runs a deck end-layer lookup each time.
-  - `steer` then keeps a standing `BodyIndex` (incremental, good) and rebuilds a walking `BodyGrid` and an asides grid.
-  - `Walking::move_units` (`navigation/src/walking.rs:97`) reads every body again into `Blocking::read` (`navigation/src/blocking/mod.rs:98-111`). That copies `Relations` with `clone_from` and rebuilds a third `BodyGrid`.
-  - Collide then builds its broadphase.
-
-  For N walkers that is 3 full passes, about 3N `body_layers` lookups, and 3 grid rebuilds of N bodies, where one pass, N lookups and one rebuild would serve. No positions change between `price_crowds` and `move_units`: only `move_units` moves walkers, and `Wings::fly` runs after it. Recast's crowd builds one proximity grid per update and every neighbour query of that update reads it ([DetourCrowd.cpp, `dtCrowd::update`](https://github.com/recastnavigation/recastnavigation/blob/main/DetourCrowd/Source/DetourCrowd.cpp)). This is the Direction's "a pass visits what changed", and it is missed by a factor of about 3 on the hottest system of the sim.
-- **B2 — Resources.** `navigation/src/collisions.rs:217-227` does a random `units.get_mut(collider.entity)` for every collider each tick, only to read `Leaving` and `continue` for nearly all of them. That is N random query lookups per tick for a handful of leavers. The collider snapshot could carry whether the unit leaves, as it carries `walking`.
 
 ##### C. Order checks scan linearly per order
 
@@ -1366,10 +1356,8 @@ Scope: `crates/capabilities/navigation` (104 entries in `src/`, about 26.5 k lin
 | Structure | 4 | D1, E4, E5, E6 |
 | Interfaces | 0 | (E2's visibility is counted under Code) |
 | Code | 3 | E1, E2, E3 |
-| Resources | 5 | B1, B2, C1, C2, E7 |
-| Tests | 1 | T1 below |
+| Resources | 3 | C1, C2, E7 |
 
-- **T1 — Tests.** The allocation audit (`capabilities/tests/alloc/main.rs`) plays 16 units attack-moving on open ground. Party routes, a friend's step aside (`route_planner/yield_place.rs`), decks and a static's removal (`static_tracking.rs`, `follow_statics`) never run under it, so their Locals' "no allocation a tick" is untested.
 
 Checked and clean:
 - Open-list spread: `route_planner/open_cells.rs`'s debug assert matches `CrowdPrice::of`'s cap, and short routes add at most MOVABLE.
@@ -1397,26 +1385,6 @@ The grep covered Rc, Arc, RefCell, Cell, Mutex, RwLock, OnceLock, LazyLock, `sta
 ##### Data structures
 
 ```rust
-// navigation/src/moving/tick_bodies.rs: the Move stage's one read of its bodies, rebuilt once at
-// the head of the stage, not state (positions change only in `move_units`).
-#[derive(Resource, Default)]
-pub(crate) struct TickBodies {
-    /// Sorted by stable id.
-    bodies: Vec<TickBody>,
-    /// Every body, keyed by its layers: the one per-tick grid steering and blocking query.
-    grid: BodyGrid<BodyLayers>,
-    relations: Relations,
-}
-#[derive(Clone, Copy)]
-pub(crate) struct TickBody {
-    pub(crate) entity: Entity,
-    pub(crate) body: IndexedBody, // position, shape, layers resolved once
-    pub(crate) team: Team,
-    pub(crate) motion: TickMotion,
-}
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum TickMotion { Standing, Walking, Leaving { container: Option<Entity> } }
-
 // orders/src/unit_orders.rs: the beacon rule's count, taken once a tick on the first beacon order.
 #[derive(Default)]
 struct BeaconCounts {
@@ -1440,28 +1408,11 @@ Navigation (Module)
 ├── RoutePlanner (scratch: marks, costs, OpenCells, overlay)    ◄── RouteBudget (per tick)
 ├── RouteAsks (waiting, parties, PlannedLegs)                   ◄── DueIndex<Route>
 ├── CrowdCosts (counts, stamps)
-├── TickBodies (new; rebuilt once a tick)
-│     ├──► Steering (standing BodyIndex kept; walking grid and asides read TickBodies)
-│     ├──► Blocking (reads TickBodies; no own grid, no Relations copy)
-│     (Collide keeps its own query: it runs after `move_units`, so `TickBodies` holds positions it must not read)
 └── BodyIndex (static bodies, incremental)
 Orders (Module)
 ├── DueIndex<NextTurn<Scan|Think>>, DueIndex<Hunt>, DueIndex<Guard> — each fed by one route
 └── Waypoints (≤ 64)
 Areas (Module): AreaLaunches (scratch) → AreaLife → AreaHolds
-```
-
-##### Call graph, the Move stage per tick
-
-```
-forget_dead
-TickBodies::read          (one query pass; IndexedBody + body_layers once per unit; one grid rebuild)
-Steerings::price_crowds   (reads TickBodies)
-Routing::route_units → Routing::plan_routes (RouteAsks::plan, budget)
-Steerings::steer          (reads TickBodies.grid for walkers; asides grid stays its own, bounded by asides)
-Walking::move_units       (Blocking reads TickBodies; only this moves walkers)
-Wings::fly → force_units
-Collide: track_static_bodies → collide (its own query of the moved bodies, with `Has<Leaving>`) → keep_in_bounds → find_ground → fly
 ```
 
 ##### Module layout, navigation
@@ -1476,7 +1427,7 @@ navigation/src/
   routes/     route.rs routing.rs route_asks.rs route_budget.rs route_planner/ planned_legs.rs
               party.rs progress.rs static_tracking.rs path_following.rs path_arrivals.rs
               way_flood/ search_flood/ corridor/
-  moving/     tick_bodies.rs steerings.rs steering/ blocking/ walking.rs turning.rs zero_hour/
+  moving/     steerings.rs steering/ blocking/ walking.rs turning.rs zero_hour/
               wings.rs fliers.rs forced_moves.rs rail/ crushing.rs trampled.rs …
   collision/  collisions.rs collider/ broadphase/ collision_work.rs unparted_pairs.rs …
 ```
@@ -1485,26 +1436,13 @@ navigation/src/
 
 ##### Decisions
 
-- **One per-tick body snapshot for the Move stage.** Read the bodies once and share one grid, as [DetourCrowd's proximity grid](https://github.com/recastnavigation/recastnavigation/blob/main/DetourCrowd/Source/DetourCrowd.cpp) does each update.
-  - Refused: keeping per-system indexes. That pays 3× the reads and rebuilds for no change in result.
-  - Refused: a persistent incremental grid of walkers. Every walker moves every tick, so an incremental update costs a rebuild and adds a second source of truth.
-  - Steering's standing `BodyIndex` stays incremental: standing bodies rarely change, and that is the case where incremental pays.
 - **Count once a tick, on demand.** The beacon count and the waypoint path lengths become a scratch filled once per tick when an order first needs it. Refused: a persistent per-player per-type counter. It is a second source of truth beside the units, and it is worth it only if another system needs the count (production's limits are the candidate; see part 6).
 - **Turns: the index has one feeder per process.** `NextTurn`'s hook is the only route into `DueIndex<NextTurn<S>>`: acquire inserts `NextTurn::new(due)` for a deferred first turn instead of pushing. Hunt and Guard keep their direct pushes, as their period lives in mutable state that a hook cannot see. Their restore re-index stays as it is.
   - Refused: dropping the immutable component for a mutable one and a restore observer. The hook on insert is Bevy's own mechanism ([component hooks](https://docs.rs/bevy/latest/bevy/ecs/component/trait.Component.html#adding-component-hooks)) and already serves the restore.
 - **Party search overrun is bounded and stated.** Keep the first search of each layer (stopping wastes it, since `shared` clears), and state the bound in the budget's decision: layers − 1 extra searches per party per tick. The other option, keeping `shared` across ticks so a stop resumes, is refused: it adds state to save and check for a rare case (parties of mixed layers).
 - **The script view's scratch stays in `RefCell`s.** Every script call reaches the column through a shared `&View`, as Rhai passes a registered function's context shared and P03 keeps `View`'s own interior scratch for the same reason; a borrow lasts one Rust call that calls no script, so the reentry a `RefCell` panics on cannot happen. Refused (the review's first pick): scratch lent `&mut` from the call frame, which no frame holds: the batch's `Ctx` is itself shared; `&mut self` column methods, which the view's `&View` cannot give.
-- **Collide reads its own bodies.** It runs after `move_units`, the one system that moves walkers, so the stage's `TickBodies` holds their old positions; its query takes `Has<Leaving>`, so the leave loop reads leavers from the query it already runs, with no random `get_mut`. Refused: colliders built from `TickBodies`, which would collide units where they stood before the move.
 
 #### 5. Plan
-
-Batch 2 — the Move stage's one read (navigation):
-- [ ] Add `moving/tick_bodies.rs` with `TickBodies::read` at the head of the Move chain. Move `IndexedBody` and `body_layers` resolution into it.
-- [ ] `price_crowds` and `steer` read `TickBodies`. Steering's walking grid becomes `TickBodies.grid`.
-- [ ] `Blocking::read` takes `&TickBodies`. Drop its own grid and the `Relations` clone.
-- [ ] `collisions.rs:217-227` — a random `units.get_mut` per collider to read `Leaving` — the collide query takes `Has<Leaving>`, and the leave loop visits leavers only. Collide does not read `TickBodies`.
-- [ ] Extend the allocation audit's battle (or add a fixture) with a party move, a step aside and a static's removal (T1).
-- [ ] Gate: the Zero Hour check's plays hold, and no golden moves (same result, fewer passes).
 
 Batch 3 — order scans (orders):
 - [ ] `BeaconCounts` scratch, filled on the tick's first beacon order.

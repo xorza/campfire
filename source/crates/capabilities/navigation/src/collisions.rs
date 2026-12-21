@@ -93,10 +93,10 @@ impl Collisions {
             Option<Res<'_, PathingGrid>>,
             Option<(Res<'_, RoutePlanner>, ResMut<'_, RouteBudget>)>,
         ),
-        (mut colliders, mut broadphase, mut pushed, mut among, mut order): (
+        (mut colliders, mut broadphase, (mut pushed, mut leavers), mut among, mut order): (
             Local<'_, Vec<Collider>>,
             Local<'_, Broadphase>,
-            Local<'_, Vec<usize>>,
+            (Local<'_, Vec<usize>>, Local<'_, Vec<usize>>),
             Local<'_, Vec<bool>>,
             Local<'_, Ordered>,
         ),
@@ -114,8 +114,10 @@ impl Collisions {
             .map(|(entity, &id, ..)| Keyed { id, entity });
         colliders.clear();
         sides.clear();
+        leavers.clear();
         let grid = routes.0.as_deref();
-        colliders.extend(order.sort(walkers).iter().map(|&Keyed { id, entity }| {
+        let sorted = order.sort(walkers).iter().enumerate();
+        colliders.extend(sorted.map(|(at, &Keyed { id, entity })| {
             let (
                 _,
                 _,
@@ -128,6 +130,9 @@ impl Collisions {
             ) = units.get(entity).expect("a walker read this tick");
             let &UnitNavigationData { gait, weight, .. } =
                 UnitNavigationData::of(&navigation, unit_type);
+            if leaving.walks_out() || leaving.container().is_some() {
+                leavers.push(at);
+            }
             sides.push(CrushSide {
                 team: team.copied(),
                 crush: crushers.get(unit_type).map(|crush| crush.crushes),
@@ -216,16 +221,13 @@ impl Collisions {
         // (04-capabilities/navigation.md, A container stands still for the riders it lets out).
         Collider::passing_through(&colliders, contacts, &mut among);
         Collider::beside_ignored(&colliders, &statics, &mut beside);
-        for ((collider, &among), &beside) in colliders.iter().zip(&*among).zip(&*beside) {
+        for &at in &*leavers {
+            let collider = &colliders[at];
             let (_, _, _, _, (_, _, _, mut leaving, _), ..) = units
                 .get_mut(collider.entity)
                 .expect("a body read this tick");
-            let container = leaving.container();
-            if !leaving.walks_out() && container.is_none() {
-                continue;
-            }
-            let parted = !(beside && collider.ignores == container);
-            Leaving::end(&mut leaving, among && collider.walking, parted);
+            let parted = !(beside[at] && collider.ignores == leaving.container());
+            Leaving::end(&mut leaving, among[at] && collider.walking, parted);
         }
     }
 
