@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use bevy_ecs::resource::Resource;
 use campfire_declarations::{
     Book, BookAt, BookCx, BookError, BookPlace, Section, SectionTable, Sections,
@@ -18,11 +20,12 @@ use crate::map::map_space::MapSpace;
 /// play area within them, its bounds where it names none; the world's bounds and a flat ground
 /// before a map names its own. Package data, not state: the match reads the ground as it stands
 /// through `MatchGround`, which a building may lower (04-capabilities/00-overview.md, A building
-/// flattens the ground under it).
+/// flattens the ground under it). Its space is shared with `MatchGround`, which starts from it,
+/// as the grid is too large to copy.
 #[derive(Resource, Debug, Clone, PartialEq, Eq)]
 #[component(immutable)]
 pub struct MapBook {
-    pub space: MapSpace,
+    pub space: Arc<MapSpace>,
     pub bounds: Bounds,
     pub play: Bounds,
 }
@@ -30,7 +33,7 @@ pub struct MapBook {
 impl Default for MapBook {
     fn default() -> Self {
         Self {
-            space: MapSpace::default(),
+            space: Arc::default(),
             bounds: Bounds::WORLD,
             play: Bounds::WORLD,
         }
@@ -39,7 +42,7 @@ impl Default for MapBook {
 
 impl MapBook {
     /// The map's measure of distance.
-    pub const fn metric(&self) -> Metric {
+    pub fn metric(&self) -> Metric {
         self.space.metric()
     }
 
@@ -91,7 +94,7 @@ impl MapBook {
             }
         };
         Ok(Self {
-            space,
+            space: Arc::new(space),
             bounds,
             play,
         })
@@ -161,7 +164,7 @@ mod tests {
         };
         let ground = GroundData::default();
         let spatial = MapBook::of(&sections(Metric::Spatial, None), Some(&grid)).unwrap();
-        assert_eq!(spatial.space, MapSpace::Spatial);
+        assert_eq!(*spatial.space, MapSpace::Spatial);
         // A map of no `[play]` plays in its bounds; one of a `[play]`, in it.
         assert_eq!(spatial.play, bounds);
         let play = Bounds::new([Num::ONE; 2], [Num::int(9); 2]).unwrap();
@@ -173,7 +176,7 @@ mod tests {
         );
         let planar = MapBook::of(&sections(Metric::Planar, Some(ground)), Some(&grid)).unwrap();
         let built = Ground::new(grid, CellSplit::default(), None).unwrap();
-        assert_eq!(planar.space, MapSpace::Planar(built));
+        assert_eq!(*planar.space, MapSpace::Planar(built));
         // The planar map's point stands 4 m up its ground; the spatial map's is its position.
         let position = Vec3::new(Num::int(5), Num::ONE, Num::int(5));
         assert_eq!(planar.space.point(position).y, Num::int(5));

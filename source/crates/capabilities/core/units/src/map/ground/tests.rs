@@ -1,5 +1,4 @@
-use std::ops::Range;
-
+use campfire_geometry::internals::KernelScene;
 use campfire_geometry::{BodyBox, Radius};
 
 use super::*;
@@ -282,7 +281,7 @@ fn flattened(grid: HeightGrid, shape: Shape, [x, z]: [Num; 2]) -> Vec<[u32; 2]> 
     let mut pushed = Vec::new();
     ground.flatten(Vec3::new(x, Num::ZERO, z), shape, &mut pushed);
     let mut lowered = LoweredSamples::default();
-    lowered.lower(pushed);
+    lowered.lower(&mut pushed);
     let sample = |sample: &LoweredSample| [sample.index, u32::from(sample.height)];
     lowered.iter().map(sample).collect()
 }
@@ -351,27 +350,53 @@ fn a_building_lowers_the_samples_under_it_and_their_neighbours_to_their_mean() {
 }
 
 #[test]
-fn a_lowered_ground_is_the_ground_of_its_lowered_samples() {
-    // The basin's 8s lowered to 5 and its corner to 1: the ground of those samples, as `new`
-    // builds it, the highest of each coarse cell of 20 m found again, and none lowered is the
-    // ground itself.
-    let span = CoarseSpan {
-        cell: m(200),
-        from: [Num::ZERO; 2],
-        to: [m(400); 2],
+fn a_ground_lowered_in_steps_is_the_ground_built_of_its_lowered_samples() {
+    // Over 6 × 6 samples 10 m apart from the origin, coarse cells of each kind: the grid's own;
+    // of 20 m from (0, 0) toward (50, 50), the last row and column reaching 10 m past the grid;
+    // of 20 m from (50, 50) toward (0, 0), each axis the other way; of 30 m from (−10, 50) toward
+    // (50, −10), x one way and z the other, the first column starting 10 m before the grid; and of
+    // 10 m from (50, 50) toward (70, 70), wholly past the grid, each holding its corner sample.
+    let span = |cell: i64, from: [i64; 2], to: [i64; 2]| CoarseSpan {
+        cell: m(cell),
+        from: from.map(m),
+        to: to.map(m),
     };
-    let ground = Ground::new(basin(7), CellSplit::ZeroTwo, Some(span)).unwrap();
-    let mut lowered = LoweredSamples::default();
-    let low = |index, height| LoweredSample { index, height };
-    lowered.lower([low(8, 5), low(13, 5), low(18, 5), low(24, 1)]);
-    let mut samples = basin(7).samples().to_vec();
-    for (index, height) in [(8, 5), (13, 5), (18, 5), (24, 1)] {
-        samples[index] = height;
+    let spans = [
+        None,
+        Some(span(200, [0, 0], [500, 500])),
+        Some(span(200, [500, 500], [0, 0])),
+        Some(span(300, [-100, 500], [500, -100])),
+        Some(span(100, [500, 500], [700, 700])),
+    ];
+    let grid = |samples: Vec<u8>| HeightGrid::new([Num::ZERO; 2], m(100), Num::ONE, 6, samples);
+    let mut scene = KernelScene::new(3);
+    let height = |scene: &mut KernelScene| u8::try_from(scene.below(50)).unwrap();
+    for _ in 0..20 {
+        let mut samples: Vec<u8> = (0..36).map(|_| height(&mut scene)).collect();
+        let mut grounds = spans.map(|span| {
+            Ground::new(grid(samples.clone()).unwrap(), CellSplit::ZeroTwo, span).unwrap()
+        });
+        // Four steps of up to 8 samples each, some twice in a step, some no lower than they
+        // stand, which stay.
+        for _ in 0..4 {
+            let lowered: Vec<LoweredSample> = (0..scene.below(9))
+                .map(|_| LoweredSample {
+                    index: u32::try_from(scene.below(36)).unwrap(),
+                    height: height(&mut scene),
+                })
+                .collect();
+            for sample in &lowered {
+                let held = &mut samples[sample.index as usize];
+                *held = (*held).min(sample.height);
+            }
+            for (ground, span) in grounds.iter_mut().zip(spans) {
+                ground.lower(&lowered);
+                let built = Ground::new(grid(samples.clone()).unwrap(), CellSplit::ZeroTwo, span);
+                assert_eq!(*ground, built.unwrap(), "{span:?}");
+            }
+        }
     }
-    let grid = HeightGrid::new([Num::ZERO; 2], m(100), Num::ONE, 5, samples).unwrap();
-    let expected = Ground::new(grid, CellSplit::ZeroTwo, Some(span)).unwrap();
-    let ground = ground.lowered(lowered.as_slice());
-    assert_eq!(ground, expected);
-    assert_eq!(ground.height(m(300), m(200)), m(50));
-    assert_eq!(ground.lowered(&[]), ground);
+    let mut flat = Ground::default();
+    flat.lower(&[]);
+    assert_eq!(flat, Ground::default());
 }

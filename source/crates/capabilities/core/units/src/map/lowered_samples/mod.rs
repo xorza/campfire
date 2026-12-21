@@ -32,12 +32,48 @@ impl LoweredSamples {
         self.0.as_slice()
     }
 
-    /// Lowers each of `samples`, a sample it already holds to the lower of its two heights.
-    pub(crate) fn lower(&mut self, samples: impl IntoIterator<Item = LoweredSample>) {
-        self.0.extend(samples);
-        self.0
-            .sort_unstable_by_key(|sample| (sample.index, sample.height));
-        self.0.dedup_by_key(|sample| sample.index);
+    /// Lowers each of `samples`, which it sorts, a sample it already holds or `samples` holds twice
+    /// to the lowest of its heights: the samples merge into the list from its end, each of them
+    /// and each of the list moved once.
+    pub(crate) fn lower(&mut self, samples: &mut [LoweredSample]) {
+        samples.sort_unstable_by_key(|sample| sample.index);
+        let held = &mut self.0;
+        let (mut old, mut new) = (held.len(), samples.len());
+        held.extend_from_slice(samples);
+        // `held[..old]` and `samples[..new]` are still to merge, `held[at..]` merged: no fewer
+        // slots lie between `old` and `at` than samples are left, so a write never reaches one
+        // still to merge.
+        let mut at = held.len();
+        while new > 0 {
+            let next = if old > 0 && held[old - 1].index >= samples[new - 1].index {
+                old -= 1;
+                held[old]
+            } else {
+                new -= 1;
+                samples[new]
+            };
+            match held.get_mut(at) {
+                Some(merged) if merged.index == next.index => {
+                    merged.height = merged.height.min(next.height);
+                }
+                _ => {
+                    at -= 1;
+                    held[at] = next;
+                }
+            }
+        }
+        held.drain(old..at);
+    }
+
+    /// Whether it lowers each sample of `other` as far as `other` does, or further, as the list a
+    /// match holds does each earlier one.
+    pub(crate) fn lowers_each_of(&self, other: &Self) -> bool {
+        let mut held = self.iter().peekable();
+        other.iter().all(|sample| {
+            while held.next_if(|own| own.index < sample.index).is_some() {}
+            held.next_if(|own| own.index == sample.index)
+                .is_some_and(|own| own.height <= sample.height)
+        })
     }
 }
 
@@ -87,51 +123,4 @@ impl Replication for LoweredSamples {
 }
 
 #[cfg(test)]
-mod tests {
-    use campfire_codec::Binary;
-    use campfire_math::Num;
-
-    use super::*;
-    use crate::map::ground::{CellSplit, Ground};
-    use crate::map::map_space::MapSpace;
-
-    #[test]
-    fn samples_lower_to_the_lowest_each_once_in_order_and_decode_only_so() {
-        let low = |index, height| LoweredSample { index, height };
-        let mut lowered = LoweredSamples::default();
-        lowered.lower([low(5, 3), low(2, 4)]);
-        lowered.lower([low(5, 1), low(7, 2), low(2, 6)]);
-        let held = lowered.iter().copied().collect::<Vec<_>>();
-        assert_eq!(held, [low(2, 4), low(5, 1), low(7, 2)]);
-        assert_eq!(
-            Binary::decode::<LoweredSamples>(&Binary::encode(&lowered)).ok(),
-            Some(lowered)
-        );
-        // A snapshot of samples out of order, or of one twice, fails to decode.
-        for samples in [vec![low(5, 1), low(2, 4)], vec![low(2, 4), low(2, 1)]] {
-            let bytes = Binary::encode(&samples);
-            assert!(Binary::decode::<LoweredSamples>(&bytes).is_err());
-        }
-        // A restore holds samples of the map's grid, 3 × 3 here, each below the map's 4 there:
-        // the sample 8 at 3 passes, 9 is past the grid, 8 at 4 is no lower, and a map of no grid
-        // holds none.
-        let grid = HeightGrid::new([Num::ZERO; 2], Num::ONE, Num::ONE, 3, vec![4; 9]).unwrap();
-        let ground = Ground::new(grid, CellSplit::ZeroTwo, None).unwrap();
-        let mut world = World::new();
-        world.insert_resource(MapBook {
-            space: MapSpace::Planar(ground),
-            ..MapBook::default()
-        });
-        let of = |samples: &[LoweredSample]| {
-            let mut lowered = LoweredSamples::default();
-            lowered.lower(samples.iter().copied());
-            lowered
-        };
-        let checked = [low(8, 3), low(9, 3), low(8, 4)]
-            .map(|sample| of(&[sample]).check(&world, Entity::PLACEHOLDER));
-        assert_eq!(checked, [true, false, false]);
-        world.insert_resource(MapBook::default());
-        assert!(!of(&[low(0, 0)]).check(&world, Entity::PLACEHOLDER));
-        assert!(of(&[]).check(&world, Entity::PLACEHOLDER));
-    }
-}
+mod tests;

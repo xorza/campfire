@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use campfire_codec::{Binary, BinaryError};
 
 use super::*;
@@ -44,7 +46,7 @@ fn a_body_is_a_circle_up_to_2048_m_or_a_box_on_a_layer() {
     let on = |metric| {
         let mut world = World::new();
         world.insert_resource(MapBook {
-            space: MapSpace::from(metric),
+            space: Arc::new(MapSpace::from(metric)),
             ..MapBook::default()
         });
         [circle, boxed].map(|body| body.check(&world, Entity::PLACEHOLDER))
@@ -101,11 +103,11 @@ fn a_body_is_a_volume_on_its_ground_and_its_center_lies_halfway_up_it() {
     let grid = HeightGrid::new([Num::ZERO; 2], Num::int(10), Num::ONE, 2, vec![4; 4]).unwrap();
     let ground = Ground::new(grid, CellSplit::ZeroTwo, None).unwrap();
     let planar = MapBook {
-        space: MapSpace::Planar(ground),
+        space: Arc::new(MapSpace::Planar(ground)),
         ..MapBook::default()
     };
     let spatial = MapBook {
-        space: MapSpace::Spatial,
+        space: Arc::new(MapSpace::Spatial),
         ..MapBook::default()
     };
     let [planar, spatial] = [&planar, &spatial].map(MatchGround::of);

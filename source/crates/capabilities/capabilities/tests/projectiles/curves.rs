@@ -1,4 +1,5 @@
 use std::num::{NonZeroU16, NonZeroU64};
+use std::sync::Arc;
 
 use campfire_actions::ShotDamage;
 use campfire_capabilities::internals::FilterFixtures;
@@ -240,7 +241,9 @@ fn a_shell_rises_over_the_highest_ground_on_its_way_and_ends_as_its_life_passes(
     let grid =
         HeightGrid::new([Num::ZERO; 2], Num::int(10), Num::ONE, 2, vec![2, 2, 5, 2]).unwrap();
     let ground = Ground::new(grid, CellSplit::ZeroTwo, None).unwrap();
-    MapBook::amend(&mut game, |_, map| map.space = MapSpace::Planar(ground));
+    MapBook::amend(&mut game, |_, map| {
+        map.space = Arc::new(MapSpace::Planar(ground));
+    });
     let volley = Shelling::place(&mut game, &shell(180, Num::ZERO, 0, None), Num::ZERO);
     let shooter = Spawn::of(volley.shooter, (0, 0, 0)).place(&mut game);
     let target = Spawn::of(volley.flat, (8, 0, 0))

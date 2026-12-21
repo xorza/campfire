@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use bevy_ecs::change_detection::{DetectChanges, Ref};
 use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::query::Allow;
@@ -21,8 +23,8 @@ use crate::map::map_space::MapSpace;
 /// where the server lowers them.
 #[derive(Resource, Debug, Clone, PartialEq, Eq)]
 pub struct MatchGround {
-    /// The map's space, as its book gives it.
-    map: MapSpace,
+    /// The map's space, its book's.
+    map: Arc<MapSpace>,
     /// The map's space with the samples of `applied` lowered.
     space: MapSpace,
     applied: LoweredSamples,
@@ -44,8 +46,8 @@ impl MatchGround {
     /// The ground of the map of `map`, of no sample lowered.
     pub fn of(map: &MapBook) -> Self {
         Self {
-            map: map.space.clone(),
-            space: map.space.clone(),
+            map: Arc::clone(&map.space),
+            space: MapSpace::clone(&map.space),
             applied: LoweredSamples::default(),
         }
     }
@@ -76,12 +78,18 @@ impl MatchGround {
         }
     }
 
-    /// The map's ground with `lowered`'s samples, unless it holds them already.
+    /// The map's ground with `lowered`'s samples, unless it holds them already: lowered in place
+    /// where `lowered` lowers each sample it holds as far, as the match's list only lowers its
+    /// samples, and from the map's where it does not, as a restore or a load in place.
     fn follow_to(&mut self, lowered: &LoweredSamples) {
-        if self.applied != *lowered {
-            self.space = self.map.lowered(lowered.as_slice());
-            self.applied.clone_from(lowered);
+        if self.applied == *lowered {
+            return;
         }
+        if !lowered.lowers_each_of(&self.applied) {
+            self.space.clone_from(&self.map);
+        }
+        self.space.lower(lowered.as_slice());
+        self.applied.clone_from(lowered);
     }
 
     /// Flattens the ground under a building of `shape` at `center`, as `Ground::flatten` gives
@@ -101,7 +109,7 @@ impl MatchGround {
         let mut lowered = world
             .get_mut::<LoweredSamples>(entity)
             .expect("the match's entity holds its lowered samples");
-        lowered.lower(flattened);
+        lowered.lower(&mut flattened);
         world.resource_scope(|world, mut ground: Mut<'_, Self>| {
             let lowered = world
                 .get::<LoweredSamples>(entity)
@@ -157,25 +165,45 @@ mod tests {
         // ground there is 1 m, and at the cell's middle, on the diagonal from 4 m to 1 m, 2.5 m.
         let grid = HeightGrid::new([Num::ZERO; 2], Num::int(10), Num::ONE, 2, vec![4; 4]).unwrap();
         let map = MapBook {
-            space: MapSpace::Planar(Ground::new(grid, CellSplit::ZeroTwo, None).unwrap()),
+            space: Arc::new(MapSpace::Planar(
+                Ground::new(grid, CellSplit::ZeroTwo, None).unwrap(),
+            )),
             ..MapBook::default()
         };
         let mut ground = MatchGround::of(&map);
         let at = |x: i64| Vec3::new(Num::int(x), Num::ZERO, Num::int(x));
-        let mut lowered = LoweredSamples::default();
-        lowered.lower([LoweredSample {
-            index: 3,
-            height: 1,
-        }]);
+        let low = |index, height| LoweredSample { index, height };
+        let of = |samples: &[LoweredSample]| {
+            let mut lowered = LoweredSamples::default();
+            lowered.lower(&mut samples.to_vec());
+            lowered
+        };
+        // The ground of `lowered`'s samples followed from the map's at once.
+        let once = |lowered: &LoweredSamples| {
+            let mut ground = MatchGround::of(&map);
+            ground.follow_to(lowered);
+            ground
+        };
+        let lowered = of(&[low(3, 1)]);
         ground.follow_to(&lowered);
         assert_eq!(ground.point(at(10)).y, Num::ONE);
         assert_eq!(ground.point(at(5)).y, Num::HALF * 5);
-        assert_eq!(
-            ground.grid().map(HeightGrid::samples),
-            Some(&[4, 4, 4, 1][..])
-        );
-        // Samples of a snapshot that lowered fewer give the map's back where none holds them;
-        // a clear gives the map's ground.
+        let samples =
+            |ground: &MatchGround| ground.grid().map(HeightGrid::samples).unwrap().to_vec();
+        assert_eq!(samples(&ground), [4, 4, 4, 1]);
+        // The list lowered further, 0 to 2: the ground lowers it in place, as it stands followed
+        // at once.
+        let mut further = lowered.clone();
+        further.lower(&mut [low(0, 2)]);
+        ground.follow_to(&further);
+        assert_eq!(samples(&ground), [2, 4, 4, 1]);
+        assert_eq!(ground, once(&further));
+        // A snapshot's list that drops 3 and holds 0 higher, at 3, gives the map's back where none
+        // holds it and lowers the rest from the map's; one of none gives the map's.
+        let restored = of(&[low(0, 3)]);
+        ground.follow_to(&restored);
+        assert_eq!(samples(&ground), [3, 4, 4, 4]);
+        assert_eq!(ground, once(&restored));
         ground.follow_to(&LoweredSamples::default());
         assert_eq!(ground.point(at(10)).y, Num::int(4));
         ground.follow_to(&lowered);

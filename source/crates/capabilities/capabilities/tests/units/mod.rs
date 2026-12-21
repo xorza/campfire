@@ -125,7 +125,7 @@ fn queries_select_living_units_by_filter_and_exact_distance() {
     );
     // In space, the high one is √(81 + 9) ≈ 9.49 m away: out of reach, and no longer the nearest.
     MapBook::amend(&mut game, |_, map| {
-        map.space = MapSpace::from(Metric::Spatial);
+        map.space = Arc::new(MapSpace::from(Metric::Spatial));
     });
     assert_eq!(find(&mut game, "enemies"), [east, west, edge]);
     let nearest = r#"fn probe(ctx, of) { ctx.nearest_visible(of, num(10), "enemies") }"#;
@@ -134,7 +134,7 @@ fn queries_select_living_units_by_filter_and_exact_distance() {
         [east]
     );
     MapBook::amend(&mut game, |_, map| {
-        map.space = MapSpace::from(Metric::Planar);
+        map.space = Arc::new(MapSpace::from(Metric::Planar));
     });
 
     // A query reaches a body to its edge, as an area does: far, at 6 m, with a body of 1 m comes
@@ -268,7 +268,9 @@ fn a_position_measures_reach_and_distance_in_the_maps_metric() {
         ),
     ];
     for (metric, within, distance) in metrics {
-        MapBook::amend(&mut game, |_, map| map.space = MapSpace::from(metric));
+        MapBook::amend(&mut game, |_, map| {
+            map.space = Arc::new(MapSpace::from(metric));
+        });
         let read = Units::probe(&mut game, probe, of)
             .unwrap()
             .cast::<ScriptList>();

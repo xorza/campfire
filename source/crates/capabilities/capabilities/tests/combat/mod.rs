@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::num::{NonZeroI64, NonZeroU16};
+use std::sync::Arc;
 
 use bevy_ecs::bundle::{Bundle, NoBundleEffect};
 use bevy_ecs::change_detection::DetectChanges;
@@ -407,7 +408,9 @@ fn a_range_counts_from_the_edge_of_each_body_in_the_maps_metric() {
         ),
     ] {
         let mut game = fight_match();
-        MapBook::amend(&mut game, |_, map| map.space = MapSpace::from(metric));
+        MapBook::amend(&mut game, |_, map| {
+            map.space = Arc::new(MapSpace::from(metric));
+        });
         game.insert_resource(ReachBook::of(from));
         let types = [fighter(), dummy()].map(|armed| armed.load(&mut game));
         if let Some(body) = body {

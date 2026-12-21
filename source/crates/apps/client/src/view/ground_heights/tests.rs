@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use bevy::app::{App, Update};
 use campfire_client_files::GroundQuad;
 use campfire_math::Num;
@@ -232,7 +234,9 @@ fn the_heights_follow_the_match_ground_as_it_changes() {
             samples,
         )
         .unwrap();
-        let space = MapSpace::Planar(Ground::new(grid, CellSplit::ZeroTwo, None).unwrap());
+        let space = Arc::new(MapSpace::Planar(
+            Ground::new(grid, CellSplit::ZeroTwo, None).unwrap(),
+        ));
         MatchGround::of(&MapBook {
             space,
             ..MapBook::default()

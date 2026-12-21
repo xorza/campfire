@@ -1,4 +1,5 @@
 use std::num::NonZeroU32;
+use std::sync::Arc;
 
 use bevy_ecs::change_detection::DetectChanges;
 use bevy_ecs::entity::Entity;
@@ -321,7 +322,9 @@ fn a_site_that_flattens_lowers_the_ground_under_its_body_and_a_restore_keeps_it(
         let grid = HeightGrid::new([Num::int(-4); 2], Num::int(2), Num::ONE, 5, samples).unwrap();
         let ground = Ground::new(grid, CellSplit::ZeroTwo, None).unwrap();
         let mut game = ordering_match();
-        MapBook::amend(&mut game, |_, map| map.space = MapSpace::Planar(ground));
+        MapBook::amend(&mut game, |_, map| {
+            map.space = Arc::new(MapSpace::Planar(ground));
+        });
         let mut building = Building::of(game, Rules::of(Style::Alone));
         Shop::give(&mut building.game, building.shop.depot, Flattens);
         building

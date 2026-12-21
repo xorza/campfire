@@ -1,4 +1,5 @@
 use std::num::NonZeroI64;
+use std::sync::Arc;
 
 use campfire_units::internals::Spawn;
 use campfire_units::{
@@ -45,7 +46,9 @@ fn a_flier_climbs_to_its_height_at_its_rate_walks_in_the_plane_and_eases_over_th
     let rows = [samples, samples].concat();
     let grid = HeightGrid::new([Num::ZERO; 2], Num::int(10), Num::ONE, 5, rows).unwrap();
     let ground = Ground::new(grid, CellSplit::ZeroTwo, None).unwrap();
-    MapBook::amend(&mut game, |_, map| map.space = MapSpace::Planar(ground));
+    MapBook::amend(&mut game, |_, map| {
+        map.space = Arc::new(MapSpace::Planar(ground));
+    });
     // From the origin to (45, 0, 0), a meter a tick in the plane, so it stands at x = t after
     // tick t, whatever its height, until it arrives in tick 45.
     let id = flier(&mut game, (0, 0, 0), Some(Vec3::from((45, 0, 0))));

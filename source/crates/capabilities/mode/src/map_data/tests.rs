@@ -169,7 +169,7 @@ fn a_maps_ground_is_its_height_grid_as_its_ground_section_reads_it() {
             Some(ground) => map.with(ground),
             None => map,
         };
-        MapBook::of(map.sections(), heights).map(|book| match book.space {
+        MapBook::of(map.sections(), heights).map(|book| match MapSpace::clone(&book.space) {
             MapSpace::Planar(ground) => ground,
             MapSpace::Spatial => unreachable!("the test's maps are planar"),
         })

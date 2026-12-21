@@ -1,4 +1,4 @@
-use std::ops::RangeInclusive;
+use std::ops::{Range, RangeInclusive};
 
 use campfire_common::NamedEnum;
 use campfire_geometry::Shape;
@@ -150,20 +150,23 @@ impl Ground {
         let mut highest = Vec::with_capacity(counts[0] as usize * counts[1] as usize);
         for row in 0..counts[1] {
             for column in 0..counts[0] {
-                let [columns, rows] = [0, 1].map(|axis| {
-                    let index = [column, row][axis];
-                    Self::samples_within(grid, axis, span.square(axis, index))
-                });
-                let mut high = 0;
-                for at in rows {
-                    for across in columns.clone() {
-                        high = high.max(grid.sample(across, at));
-                    }
-                }
-                highest.push(high);
+                highest.push(Self::highest_of(grid, span, [column, row]));
             }
         }
         highest
+    }
+
+    /// The highest sample over `grid` of the coarse cell `[column, row]` of `span`, in steps.
+    fn highest_of(grid: &HeightGrid, span: CoarseSpan, cell: [u32; 2]) -> u8 {
+        let [columns, rows] =
+            [0, 1].map(|axis| Self::samples_within(grid, axis, span.square(axis, cell[axis])));
+        let mut high = 0;
+        for at in rows {
+            for across in columns.clone() {
+                high = high.max(grid.sample(across, at));
+            }
+        }
+        high
     }
 
     /// Its height grid; none on a flat ground.
@@ -174,34 +177,33 @@ impl Ground {
         }
     }
 
-    /// The ground with `lowered`'s samples at their heights, each below its own, and the highest
-    /// of each coarse cell again.
-    pub(crate) fn lowered(&self, lowered: &[LoweredSample]) -> Self {
-        let Some(Heights {
-            grid,
-            split,
-            coarse,
-        }) = &self.0
-        else {
-            debug_assert!(lowered.is_empty(), "a flat ground has no sample to lower");
-            return self.clone();
+    /// Lowers each of `samples` to its height where that lies below its own, and finds again the
+    /// highest of each coarse cell whose highest one went lower; a sample as low already stays, so
+    /// the samples a match lowered make the ground it stands on, from the map's or from one that
+    /// holds some of them already.
+    pub(crate) fn lower(&mut self, samples: &[LoweredSample]) {
+        let Some(Heights { grid, coarse, .. }) = &mut self.0 else {
+            debug_assert!(samples.is_empty(), "a flat ground has no sample to lower");
+            return;
         };
-        if lowered.is_empty() {
-            return self.clone();
+        for &LoweredSample { index, height } in samples {
+            let was = grid.samples()[index as usize];
+            if height >= was {
+                continue;
+            }
+            grid.lower(index, height);
+            let sample = [index % grid.columns(), index / grid.columns()];
+            let [columns, rows] = [0, 1].map(|axis| coarse.holding(grid, axis, sample[axis]));
+            for row in rows {
+                for column in columns.clone() {
+                    let at = row as usize * coarse.counts[0] as usize + column as usize;
+                    // A cell whose highest stands above the sample's old height holds it still.
+                    if coarse.highest[at] == was {
+                        coarse.highest[at] = Self::highest_of(grid, coarse.span, [column, row]);
+                    }
+                }
+            }
         }
-        let mut grid = grid.clone();
-        for sample in lowered {
-            grid.lower(sample.index, sample.height);
-        }
-        let highest = Self::highest(&grid, coarse.span, coarse.counts);
-        Self(Some(Heights {
-            grid,
-            split: *split,
-            coarse: CoarseCells {
-                highest,
-                ..coarse.clone()
-            },
-        }))
     }
 
     /// The samples a building of `shape` at `center` lowers, as `TerrainLogic::flattenTerrain`
@@ -428,6 +430,44 @@ impl Ground {
         let index = |value: i128| u32::try_from(value).expect("an index on the grid");
         index(first)..=index(last)
     }
+}
+
+impl CoarseCells {
+    /// The indices on `axis` of the coarse cells that hold the sample of index `sample` there, as
+    /// `Ground::highest` takes each cell's samples: at most two within the grid, as a square's
+    /// edges are inclusive, and every one past the grid's edge for a sample on it.
+    fn holding(&self, grid: &HeightGrid, axis: usize, sample: u32) -> Range<u32> {
+        let count = self.counts[axis];
+        let ascending = self.span.to[axis] >= self.span.from[axis];
+        // The samples of the cell `order`-th along the axis, as each cell's are in no lower
+        // place than the one before, both ends.
+        let along = |order: u32| {
+            let index = if ascending { order } else { count - 1 - order };
+            Ground::samples_within(grid, axis, self.span.square(axis, index))
+        };
+        let low = first_holding(count, |order| *along(order).end() >= sample);
+        let high = first_holding(count, |order| *along(order).start() > sample);
+        if ascending {
+            low..high
+        } else {
+            count - high..count - low
+        }
+    }
+}
+
+/// The first of `0..count` that `holds`, or `count` for none, of a `holds` that holds of each
+/// after one it holds of, by bisection.
+fn first_holding(count: u32, holds: impl Fn(u32) -> bool) -> u32 {
+    let (mut low, mut high) = (0, count);
+    while low < high {
+        let middle = low + (high - low) / 2;
+        if holds(middle) {
+            high = middle;
+        } else {
+            low = middle + 1;
+        }
+    }
+    low
 }
 
 impl CoarseSpan {

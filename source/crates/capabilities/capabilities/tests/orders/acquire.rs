@@ -3,6 +3,7 @@
 //! priorities; 04-capabilities/control.md, A unit may hold a stance).
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use campfire_actions::ActionProgress;
 use campfire_actions::{ActionRange, ActionSlots, AttackAim, SlotKind, TurretMount};
@@ -327,7 +328,7 @@ fn a_weapon_that_needs_a_clear_line_reaches_no_target_behind_the_ground() {
         let grid = HeightGrid::new(origin, Num::ONE, Num::ONE, 30, samples).unwrap();
         let ground = Ground::new(grid, CellSplit::ZeroTwo, None).unwrap();
         MapBook::amend(&mut scene.game, |_, map| {
-            map.space = MapSpace::Planar(ground);
+            map.space = Arc::new(MapSpace::Planar(ground));
         });
         let scanner = scene.scanner((0, 0, 0));
         let behind = scene.dummy((3, 0, 0), 1);

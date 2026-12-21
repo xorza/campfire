@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use super::*;
 use crate::map::ground::{CellSplit, Ground};
 use crate::map::height_grid::HeightGrid;
@@ -20,7 +22,9 @@ fn decks() -> (MatchGround, MatchDecks) {
     let samples = vec![4; 25];
     let grid = HeightGrid::new([Num::int(-20); 2], Num::int(20), Num::ONE, 5, samples).unwrap();
     let ground = MatchGround::of(&MapBook {
-        space: MapSpace::Planar(Ground::new(grid, CellSplit::ZeroTwo, None).unwrap()),
+        space: Arc::new(MapSpace::Planar(
+            Ground::new(grid, CellSplit::ZeroTwo, None).unwrap(),
+        )),
         ..MapBook::default()
     });
     let mut decks = MatchDecks::of_map(&[deck(0, 6)]);
@@ -60,7 +64,7 @@ fn a_shot_strays_onto_the_deck_over_its_point_unless_its_aim_stands_under_one() 
     assert_eq!(strayed(at(2, 1, 0), 3), at(3, 0, 0));
     // In 3D space, at its point.
     let space = MatchGround::of(&MapBook {
-        space: MapSpace::Spatial,
+        space: Arc::new(MapSpace::Spatial),
         ..MapBook::default()
     });
     let point = at(3, -7, 0);

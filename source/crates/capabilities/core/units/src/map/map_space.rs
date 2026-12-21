@@ -31,15 +31,11 @@ impl MapSpace {
         }
     }
 
-    /// The space with `lowered`'s samples of its grid at their heights, as the match lowered
-    /// them, from those of the map.
-    pub(crate) fn lowered(&self, lowered: &[LoweredSample]) -> Self {
+    /// Lowers each of `samples` of its grid, as `Ground::lower` does; 3D space has none.
+    pub(crate) fn lower(&mut self, samples: &[LoweredSample]) {
         match self {
-            Self::Planar(ground) => Self::Planar(ground.lowered(lowered)),
-            Self::Spatial => {
-                debug_assert!(lowered.is_empty(), "3D space has no sample to lower");
-                Self::Spatial
-            }
+            Self::Planar(ground) => ground.lower(samples),
+            Self::Spatial => debug_assert!(samples.is_empty(), "3D space has no sample to lower"),
         }
     }
 

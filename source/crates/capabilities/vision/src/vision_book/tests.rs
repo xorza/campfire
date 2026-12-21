@@ -1,5 +1,7 @@
+use std::sync::Arc;
+
 use campfire_geometry::PolygonError;
-use campfire_units::{MapPoint, MapPointError, MapSpace};
+use campfire_units::{MapPoint, MapPointError};
 
 use super::*;
 use crate::grid_data::BrushData;
@@ -9,7 +11,7 @@ use crate::grid_looks::GridLooks;
 fn a_brush_loads_only_as_a_simple_polygon_within_the_bounds() {
     let bounds = Bounds::new([Num::ZERO; 2], [Num::int(4); 2]).unwrap();
     let map = MapBook {
-        space: MapSpace::default(),
+        space: Arc::default(),
         bounds,
         play: bounds,
     };
@@ -65,7 +67,7 @@ fn a_brush_loads_only_as_a_simple_polygon_within_the_bounds() {
     // 2²³ cells times teams are the most: a grid of 2²¹ cells, 2,048 by 1,024 of them, holds
     // four teams, and refuses a fifth.
     let wide = MapBook {
-        space: MapSpace::default(),
+        space: Arc::default(),
         bounds: Bounds::new([Num::ZERO; 2], [Num::int(2_048), Num::int(1_024)]).unwrap(),
         play: Bounds::new([Num::ZERO; 2], [Num::int(2_048), Num::int(1_024)]).unwrap(),
     };
@@ -82,7 +84,7 @@ fn a_brush_loads_only_as_a_simple_polygon_within_the_bounds() {
 #[test]
 fn a_corner_anchors_the_grids_cells_at_or_before_the_bounds_min() {
     let map = MapBook {
-        space: MapSpace::default(),
+        space: Arc::default(),
         bounds: Bounds::new([Num::ONE; 2], [Num::int(5); 2]).unwrap(),
         play: Bounds::new([Num::ONE; 2], [Num::int(5); 2]).unwrap(),
     };

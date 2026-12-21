@@ -51,7 +51,7 @@ Each root cause shows across several parts, and the target removes each one stru
 
    **Target:** disk and terminal output go through `store`'s worker streams, and each worker's close waits `EXIT_WAIT` at most (02-engine-core.md, An exit waits two seconds for a disk). Time comes from the stack's `Clock`.
 5. **Whole recomputation where the change is a delta.** Examples:
-   - `MatchGround` copies and rescans the whole height grid on each placement, and `LoweredSamples` is resent whole (02).
+   - `LoweredSamples` is resent whole on each placement (02).
    - The Move stage reads the bodies three times and builds three or four spatial indexes a tick (05).
    - `Seeing::share` ORs each player's whole bitmap each Vision stage (07).
    - `IncomeClock::pay` checks every income unit each tick (04).
@@ -96,8 +96,7 @@ Rated as described under [Scope and method](#scope-and-method). Each part's sect
 
 | Part | Where (from `source/`) | Defect |
 | --- | --- | --- |
-| 02 | `crates/capabilities/core/units/src/map/lowered_samples.rs:36-41,83-86` *(checked at review)* | `LoweredSamples` is re-sorted whole on each placement and, `SentOnChange`, resent whole to every client: `net-replication`'s `replicate()` sends a whole component, and only `replicate_diff()` sends changes. About 30 KB a placement late in a match. |
-| 02 | `crates/capabilities/core/units/src/map/match_ground.rs:78-83` | Each building placed copies the whole height grid and rescans every coarse cell: 256 KiB and 262k samples on a 512² grid, all in one frame. |
+| 02 | `crates/capabilities/core/units/src/map/lowered_samples/mod.rs:120-123` *(checked at review)* | `LoweredSamples`, `SentOnChange`, is resent whole to every client: `net-replication`'s `replicate()` sends a whole component, and only `replicate_diff()` sends changes. About 30 KB a placement late in a match. |
 | 02 | `UnitsWorld::kill`, `Spawner::spawn`/`spawn_all` | Public preconditions are held by `debug_assert!` alone, so misuse passes silently in release. No caller misuses them today. |
 | 04 | `crates/capabilities/capabilities/src/bot/bots.rs:15-26` | `Bots` declares capability `None`, but every call it binds is tagged `Orders`. |
 | 09 | `crates/session/package/src/package.rs:117` → `mode_packages/mode_base.rs:171` | The load drops the preloaded files, so each skirmish load reads and hashes the bot data from disk again. |
@@ -167,7 +166,7 @@ Each part's own decisions, with their sources, are in its section of Part 3. The
 
 The batches are those of Part 3, named `P<part>-B<n>`, in the order below. A batch keeps its part's files and items. Each batch ends as AGENTS.md's Workflow says: `cargo xtask check`, the tests of its packages, then `cargo xtask gate` before its commit. Waves go most impactful first. Within a wave, batches are independent unless an arrow says otherwise.
 
-5. **Deltas instead of rebuilds:** P02-B2 → P02-B2b, P05-B2, P05-B3, P07-B3, P07-B4, P04-B4, P10-B2, P14-B6, P14-B7, P09-B1, P08-B4, P08-B5, P08-B6.
+5. **Deltas instead of rebuilds:** P02-B2b, P05-B2, P05-B3, P07-B3, P07-B4, P04-B4, P10-B2, P14-B6, P14-B7, P09-B1, P08-B4, P08-B5, P08-B6.
 6. **Types and one route:** P11-B2, P03-B3, P03-B4, P02-B3, P02-B4, P02-B5, P04-B3, P08-B7, P09-B2 → P09-B3, P09-B4, P12-B2, P12-B3, P12-B4, P12-B5, P13-B3, P13-B4, P13-B5, P13-B6, P14-B3, P14-B5, P06-B3, P14-B9.
 7. **Granularity and layout:** P06-B4, P14-B4, P12-B6 → P12-B7, P12-B8, P12-B9, P12-B10, P13-B7, P13-B8, P13-B9, P13-B10, P15-B4 → P15-B5, P02-B6, P07-B6, P05-B4.
 8. **Small items:** P01-B1, P01-B2, P01-B3, P02-B7, P02-B8, P03-B5, P04-B5, P04-B6, P04-B7, P06-B5, P07-B5, P09-B5, P09-B6, P09-B7, P10-B4, P11-B4, P14-B8, P15-B6, P12-B11.
@@ -196,6 +195,7 @@ The user took these, each folded into its part with its options refused; the fir
 
 ## Changed
 
+- **P02-B2, the incremental ground.** `Ground::lower` takes each sample to the lower of its height and its own, so `follow_to` passes the whole list on the monotone path and `LoweredSamples::lower` hands back nothing, and `flatten` reaches the ground through `follow_to`, its one writer; `Ground::lowered` is gone, as the rebuild copies the map's space and lowers it; a coarse cell is found again only where the sample held its highest. The test is a sweep of five spans against `Ground::new`, beside the extended `match_ground.rs` test.
 - **P04-B1, `order_effect.rs:103-125`, the test of a mode order's groups.** The grouping is `UnitTakes::commands`, tested on the units' resolved directives: two places interleaved by id, a unit named twice, another action slot and another owner, in place of two builders at two heights, as the places they find are `BuildPlaces::nearest`'s, which its own tests hold.
 
 - **P06-B1, `grants.rs`, `grant_pass.rs` and `held_pass.rs`, the grant runs and the aura's visits in stable-id order.** Not taken: `ModifierCues::run` sorts its cues by carrier, modifier and source, and the cues are all a grant or an aura pass hands on in its order, as each unit's apply touches only its own modifiers and the due indexes, which order by tick and stable id; the sort at the one consumer covers both passes and every later source.
@@ -458,7 +458,7 @@ Scope: `source/crates/capabilities/core/actions` (~12.5k lines, 106 files) and `
 Both crates are in good health on the Direction's main axes: each module is one `Module` entry with no default methods, every part is declared once in `declare`, a unit spawns in one write (`units/spawning/spawn_at.rs:56-122`), removals and side changes have one path (`units/units_world/mod.rs:116-150`), per-tick systems keep their buffers in `Local`s and walk due indexes. No `unsafe`, no `Rc`/`RefCell`/`Mutex`/`static`; every `Arc` is an immutable book or name table. Module graphs have no production cycle (the one `units` cycle goes through the `internals`-gated `spawning/spawn.rs` → `units`), and both crates sit in the `capabilities/core/` layer.
 
 Root causes of what remains:
-1. **A derived cache rebuilt whole instead of following its monotone source** — `MatchGround` copies and rescans the whole height grid on each building placed.
+1. **A list that only grows is resent whole** — `LoweredSamples` goes to every client whole on each building placed.
 2. **Public preconditions held by `debug_assert!` alone** — `kill`/`spawn` misuse passes silently in release.
 3. **One concept, two shapes** — two `lives` predicates of different meaning, duplicated `revived` observers, asymmetric callback tables, `bool` mode flags.
 4. **`actions` has no internal layout** — 91 root modules, beside `units`' domain grouping; `Units`' impls in two files.
@@ -467,10 +467,9 @@ Root causes of what remains:
 
 #### 2. Findings
 
-##### RC1 — Derived ground rebuilt whole
+##### RC1 — A growing list resent whole
 
-- **F1** `units/map/match_ground.rs:23-28, 44-50, 78-83`; `units/map/ground/mod.rs:179-204` — Resources (Compute, RAM), Data. `MatchGround` holds `map`, a full copy of `MapBook::space`, which the book already holds, beside `space`: three copies of the grid. `follow_to` rebuilds `space` whole from `map` on every change of `LoweredSamples`: it clones the grid's `Vec<u8>` samples, recomputes the highest sample of every coarse cell, which visits every sample, allocates two new `Vec`s, and copies the whole `applied` list. It runs on the server at each `MatchGround::flatten` (each building of `flattens = true` placed, `match_ground.rs:89-110`) and on a client at each tick that receives a changed `LoweredSamples`. Cost per placement on a 512×512 grid: 256 KiB copied, 262,144 samples visited, 2 allocations; one spike in the frame that places the building, against the user's worst-frame metric. The change is monotone (a sample only goes down, `lowered_samples.rs:36-41`), so applying only the new samples and recomputing only the coarse cells holding them is exact; a full rebuild is needed only when the new list is not a superset of the applied one (a restore or a clear). RAM: one extra grid copy (256 KiB at 512²). CONFIRMED by reading.
-- **F2** `units/map/lowered_samples.rs:36-41, 83-86` — Resources (Compute, I/O over the network). `lower` appends and sorts the whole list on each flatten, O(L log L) for the L samples lowered so far, where a merge of the few new sorted samples is O(L + k log k). The part is `SentOnChange`, so each placement resends the whole growing list to every client: after 200 buildings of ~30 samples each, ~6,000 samples × (u32 index + u8 height) ≈ 30 KB a placement. PLAUSIBLE: confirm by reading how `net-replication` encodes a `SentOnChange` part (whole value or delta), or by the bytes the Zero Hour check's LAN run sends at a base build.
+- **F2** `units/map/lowered_samples/mod.rs:120-123` — Resources (I/O over the network). The part is `SentOnChange`, so each placement resends the whole growing list to every client: after 200 buildings of ~30 samples each, ~6,000 samples × (u32 index + u8 height) ≈ 30 KB a placement. PLAUSIBLE: confirm by reading how `net-replication` encodes a `SentOnChange` part (whole value or delta), or by the bytes the Zero Hour check's LAN run sends at a base build.
 
 ##### RC2 — Public preconditions held by convention
 
@@ -520,48 +519,6 @@ Root causes of what remains:
 Only what changes; every other type stays.
 
 ##### Data structures
-
-```rust
-// units/src/map/match_ground.rs
-/// The match's ground as it stands: the map's, with the samples the match lowered. Derived from
-/// the map's book and `LoweredSamples`, never state.
-#[derive(Resource, Debug)]
-pub struct MatchGround {
-    /// The map's space, shared with `MapBook`, which a full rebuild and a clear start from.
-    map: Arc<MapSpace>,
-    /// `map` with the samples of `applied` lowered.
-    space: MapSpace,
-    /// Equal to the match's `LoweredSamples` once `follow` ran.
-    applied: LoweredSamples,
-}
-impl MatchGround {
-    pub fn of(map: &MapBook) -> Self;
-    pub fn flatten(world: &mut World, center: Vec3, shape: Shape);   // unchanged signature
-    fn follow_to(&mut self, lowered: &LoweredSamples);               // incremental or whole
-}
-```
-Invariant: `space == map.lowered(applied)`. Enforced by `follow_to`, the one writer: it lowers in place when `lowered ⊇ applied` (merge walk, O(L)), else rebuilds from `map`.
-
-```rust
-// units/src/map/map_book.rs
-pub struct MapBook { pub space: Arc<MapSpace>, /* other fields unchanged */ }
-
-// units/src/map/ground/mod.rs
-impl Ground {
-    /// Lowers each of `samples`, each below its own, and recomputes the highest of each coarse
-    /// cell that holds one, at most four a sample, as a square's edges are inclusive.
-    pub(crate) fn lower(&mut self, samples: &[LoweredSample]);
-}
-// `Ground::lowered(&self, ..) -> Self` stays for the whole rebuild.
-
-// units/src/map/lowered_samples.rs
-impl LoweredSamples {
-    /// Lowers each of `samples`: sorts the new ones, merges them into the list, keeps the lower
-    /// height of an index held twice. Gives the samples that went lower than they were.
-    pub(crate) fn lower(&mut self, samples: &mut Vec<LoweredSample>, lowered: &mut Vec<LoweredSample>);
-}
-```
-`MatchGround::flatten` passes the samples that actually went lower to `Ground::lower` directly.
 
 ```rust
 // states/src/replication/sending.rs   (a fourth way of sending, beside SentOnce, SentOnInsert, SentOnChange)
@@ -667,12 +624,6 @@ impl Action { pub fn test(kind: ActionKind, ranks: Vec<RankValues>) -> Self; }  
 
 ```
 World
-├─ owns MapBook (resource, immutable)
-│  └─ shared Arc<MapSpace>  ── kept: an immutable grid too costly to copy, read by the cache
-├─ owns MatchGround (cache)
-│  ├─ shared Arc<MapSpace> → same as MapBook's
-│  ├─ owns MapSpace (space)
-│  └─ owns LoweredSamples (applied)
 ├─ match entity
 │  └─ owns LoweredSamples (state)
 ├─ owns TagBook
@@ -687,17 +638,6 @@ Every other `Arc` keeps its row of section 3.
 ##### Call graph (changed paths)
 
 ```
-MatchGround::flatten(&mut World, Vec3, Shape)                 [server, per placement]
-├─ Ground::flatten(&self, Vec3, Shape, &mut Vec<LoweredSample>)      (unchanged)
-├─ LoweredSamples::lower(&mut self, &mut Vec<_>, &mut Vec<_>)        merge, no full sort
-└─ MatchGround (resource_scope)
-   └─ Ground::lower(&mut self, &[LoweredSample])                     touched coarse cells only
-
-MatchGround::follow(ResMut<Self>, Query<Ref<LoweredSamples>>)  [Ground step, each tick]
-└─ MatchGround::follow_to(&mut self, &LoweredSamples)
-   ├─ superset of applied → Ground::lower(new samples)               [no alloc]
-   └─ else → MapSpace::lowered(&self, &[LoweredSample]) -> MapSpace  [whole: restore, clear]
-
 ActionsEffect::Bar { change } .apply
 └─ PlayerBars::set(world, player, TypeBar, BarChange)
 
@@ -756,18 +696,9 @@ The group graph must keep the crate rule "no sibling modules import each other i
 
 Batches, most impactful first; each leaves `cargo xtask check` and the touched packages' tests green.
 
-##### Batch 2 — incremental ground (units)
-Files: `units/map/match_ground.rs`, `units/map/map_book.rs`, `units/map/ground/mod.rs`, `units/map/map_space.rs`, `units/map/lowered_samples.rs`, their tests; `MapBook` readers that build it (mode crate).
-- [ ] `units/map/map_book.rs:25` — `space: MapSpace` — `Arc<MapSpace>`.
-- [ ] `units/map/match_ground.rs:23-28` — `map: MapSpace` copy — `Arc<MapSpace>` shared with the book.
-- [ ] `units/map/ground/mod.rs:179-204` — add `Ground::lower(&mut self, &[LoweredSample])`, recomputing only the coarse cells that hold a lowered sample.
-- [ ] `units/map/match_ground.rs:78-83` — `follow_to` lowers in place when `lowered ⊇ applied`, else rebuilds whole.
-- [ ] `units/map/lowered_samples.rs:36-41` — merge the sorted new samples instead of a full sort; hand back the samples that went lower.
-- [ ] Test (extend `match_ground.rs` test): lowering in two steps equals one whole rebuild, sample by sample and coarse cell by coarse cell (cross-check incremental vs `Ground::lowered`); a list that drops a sample rebuilds to the map's height there.
-
 ##### Batch 2b — lowered samples sent as their changes (states, units, net-replication, session)
-Files: `states/src/replication/{sending.rs, part_diffs.rs (new)}`, `states/src/lib.rs` (`SendingWays` gains `diff::<C>`), `units/map/{lowered_samples.rs, match_ground.rs}`, `session/src` (the walk of the sending ways registers `replicate_diff` for each `SentAsDiff` part and moves `PartDiffs<C>` into Replicon's history each frame), their tests. After Batch 2.
-- [ ] `units/map/lowered_samples.rs:83-86` — `SentOnChange` resends the whole list — `SentAsDiff`, its writes through `PartDiffs::apply`.
+Files: `states/src/replication/{sending.rs, part_diffs.rs (new)}`, `states/src/lib.rs` (`SendingWays` gains `diff::<C>`), `units/map/{lowered_samples/mod.rs, match_ground.rs}`, `session/src` (the walk of the sending ways registers `replicate_diff` for each `SentAsDiff` part and moves `PartDiffs<C>` into Replicon's history each frame), their tests.
+- [ ] `units/map/lowered_samples/mod.rs:120-123` — `SentOnChange` resends the whole list — `SentAsDiff`, its writes through `PartDiffs::apply`.
 - [ ] Test (net-harness): a client that holds the map receives, for a second flatten, a diff of exactly that flatten's lowered samples, and its `MatchGround` equals the server's; a client that joins after the flattens receives the whole list once.
 
 ##### Batch 3 — public preconditions (units)
