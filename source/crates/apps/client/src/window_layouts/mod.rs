@@ -28,10 +28,10 @@ mod window_skins;
 pub(crate) mod window_state;
 
 /// The window layouts the client draws: each fit to the window by one factor and centered, as it
-/// spawns and as the window changes (02-engine-core.md, A layout keeps its shape), and each window
-/// drawn in its state, a button or a widget highlighted under the pointer (02-engine-core.md, What
+/// spawns and as the window changes (12-client.md, A layout keeps its shape), and each window
+/// drawn in its state, a button or a widget highlighted under the pointer (12-client.md, What
 /// a window draws), each widget Bevy's, which its own plugins, of Bevy's defaults, run
-/// (02-engine-core.md, Widgets are Bevy's), an entry field holding the keys while it holds the
+/// (12-client.md, Widgets are Bevy's), an entry field holding the keys while it holds the
 /// focus.
 #[derive(Debug)]
 pub(crate) struct WindowLayoutsPlugin;

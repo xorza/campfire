@@ -8,7 +8,7 @@ use bevy::ui::{BackgroundGradient, ConicGradient, Gradient, Node, PositionType, 
 use crate::command_panel::button;
 
 /// The clock over a button, which darkens what remains of its work or its cooldown, as Zero
-/// Hour's `drawRemainingRectClock` darkens it (02-engine-core.md, A button's clock shows what
+/// Hour's `drawRemainingRectClock` darkens it (12-client.md, A button's clock shows what
 /// remains).
 #[derive(Debug)]
 pub(super) struct ButtonClock;

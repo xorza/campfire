@@ -1951,7 +1951,7 @@ fn an_import_writes_each_model_once_and_each_object_s_models() {
         ..empty()
     };
     // The panels of the sets: each converted button at its place, the command center's rally at
-    // its 13, its second research of one action and the barracks' wall left out (02-engine-core.md,
+    // its 13, its second research of one action and the barracks' wall left out (12-client.md,
     // A look places its buttons).
     let declared = declared;
     let panel = |places: &[(u8, &str)]| {
@@ -2051,7 +2051,7 @@ fn an_import_writes_each_model_once_and_each_object_s_models() {
             ("tankcamo", tank()),
             // The pair draws no model of its own, and each of its variations the look of its
             // object, its turret's node among it
-            // (02-engine-core.md, A look varies by its unit's variation).
+            // (12-client.md, A look varies by its unit's variation).
             (
                 "tankpair",
                 ClientUnit {
@@ -2402,10 +2402,10 @@ fn a_portable_structures_model_is_drawn_at_its_carriers_bone_while_its_upgrades_
     // A carrier of the tank's model whose upgrade makes a turret, of the tank's model too, drawn
     // at its container's `Turret` bone: each of the carrier's states draws the turret's model at
     // that bone, hidden from its root down, the tank's `RootTransform`, but while the carrier
-    // holds the upgrade's tag (02-engine-core.md, A model may be drawn at another's bone).
+    // holds the upgrade's tag (12-client.md, A model may be drawn at another's bone).
     // The turret's first slot flashes the tank's `MuzzleFX`, which its model hides as the turret's
     // state does, and which waits, of the turret's own slot, for the slots its weapons take
-    // (02-engine-core.md, A carried model's barrels are its carrier's). It launches from the bone
+    // (12-client.md, A carried model's barrels are its carrier's). It launches from the bone
     // of its state drawn as it fires, its `FIRING_A`'s `TURRET`, numbered for none of that
     // state's bones, as `getProjectileLaunchOffset`
     // takes it: a half turn about `z` at (1, 2, 3); drawn at the carrier's `TURRET`, the same

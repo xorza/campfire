@@ -83,10 +83,10 @@ pub(crate) mod tread_run;
 pub(crate) mod type_way;
 pub(crate) mod wreck_run;
 
-/// Steps and draws the match's effects (02-engine-core.md, Particles run on the CPU and draw as
+/// Steps and draws the match's effects (12-client.md, Particles run on the CPU and draw as
 /// billboards of the one material). What it plays is a resource each, of the mode's own package's
 /// effects file: its book, the plays of its types and actions, and each run, which its load
-/// inserts together, or none of in a mode of no effects (02-engine-core.md, A client module
+/// inserts together, or none of in a mode of no effects (12-client.md, A client module
 /// list).
 #[derive(Debug)]
 pub(crate) struct EffectsPlugin;
@@ -216,7 +216,7 @@ impl EffectsPlugin {
             })
             .collect();
         // A track and a scorch draw as the ground they lie on, each of its own texture
-        // (02-engine-core.md, A scorch is a mark of the ground).
+        // (12-client.md, A scorch is a mark of the ground).
         let surface = load.terrain.as_ref().map(TerrainFile::surface);
         let mut mark = |path: &PackagePath| {
             let base = StandardMaterial {

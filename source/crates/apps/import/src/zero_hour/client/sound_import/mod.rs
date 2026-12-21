@@ -32,7 +32,7 @@ use crate::zero_hour::rules::claimed_names::ClaimedNames;
 use crate::zero_hour::rules::game_time;
 
 /// The install's audio events as the effects file's sounds, each converted once as a weapon, an
-/// effect or a look first names it (02-engine-core.md, An event is the game's, as data;
+/// effect or a look first names it (12-client.md, An event is the game's, as data;
 /// 09-zero-hour.md, A sound is PCM, the music the game's MP3): each file it names, its language's
 /// first, read once and written as it converts, an IMA ADPCM WAV decoded to 16-bit PCM, a PCM WAV
 /// and a track's MP3 kept as they are, so no file waits for the others; and what it drops of
@@ -180,13 +180,13 @@ where
         })
     }
 
-    /// The sounds of `of`, each converted (02-engine-core.md, A unit's sound follows what it does):
+    /// The sounds of `of`, each converted (12-client.md, A unit's sound follows what it does):
     /// its ambient sound by its life's damage, each of a damage of no sound of its own its
     /// undamaged one's, while `of.ambient` holds, as `Drawable::startAmbientSound` falls back,
     /// and its rubble's while it is dead; its walk's by whether it is really damaged as the walk
     /// starts, its move's start or, of none, its loop, as `AIInternalMoveToState::startMoveSound`
     /// picks; its turret's loop; its afterburners', of a unit that burns them; and a railcar's
-    /// (02-engine-core.md, A railcar's sounds follow its run). A sound of one file over each
+    /// (12-client.md, A railcar's sounds follow its run). A sound of one file over each
     /// damage is of any life.
     pub(crate) fn unit_sounds(
         &mut self,
@@ -370,7 +370,7 @@ where
         firsts.filter_map(|file| self.files[file]).sum()
     }
 
-    /// The announcer of `of` (02-engine-core.md, An announcer tells the player's events): each of
+    /// The announcer of `of` (12-client.md, An announcer tells the player's events): each of
     /// EVA's messages it tells, in their order, of its priority, its pause and its expiry, each
     /// faction's voice its side's sounds, matched by the side's name in either case as
     /// `Eva::processPlayingMessages` matches it, each converted, a `NoSound` none, as
@@ -490,7 +490,7 @@ where
     /// volume, the flat ones at theirs less their share past the positional ones, as the options
     /// apply `Relative2DVolume`, the speech and the music at theirs; the microphone; the zoom's
     /// boost; the events of a unit's rise and of a caption's letter, converted, none written to
-    /// `losses` (02-engine-core.md, A level's rise shows over its unit; 03-game-scripting.md, A
+    /// `losses` (12-client.md, A level's rise shows over its unit; 03-game-scripting.md, A
     /// caption is the match's); and the pieces of music the mode's scripts set.
     pub(crate) fn sound_file(
         &mut self,
@@ -592,7 +592,7 @@ where
     /// count below 1 plays once, as `AudioEventRTS::hasMoreLoops` counts it; unheard far or where
     /// its player does not see, and muffled off the screen, as the original's positional plays are;
     /// a dialog's speech, flat, as `Speech.ini` holds no dialog of the world, and at its own pitch,
-    /// as `MilesAudioManager::playStream` sets none (02-engine-core.md, The speech is a class of
+    /// as `MilesAudioManager::playStream` sets none (12-client.md, The speech is a class of
     /// its own).
     fn sound_event(
         event: &IniAudioEvent,

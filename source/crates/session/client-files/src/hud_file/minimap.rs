@@ -8,13 +8,13 @@ use crate::hud_file::attack_mark::AttackMark;
 use crate::hud_file::beacon_pulse::BeaconPulse;
 use crate::hud_file::radar_mark::RadarMark;
 
-/// The minimap's look (02-engine-core.md, A minimap by a radar tag; 02-engine-core.md, The minimap
+/// The minimap's look (12-client.md, A minimap by a radar tag; 12-client.md, The minimap
 /// is drawn from the terrain at load): the tag of a unit that gives its player a radar, none for a
 /// minimap at all times; its cells across and down, over the map; the share of its light, in
 /// percent, its terrain loses from the map's highest ground to its lowest; and the side of a unit's
 /// square, in cells; and how it marks an attack on its player's units, a beacon of its player's or
 /// of a friend's that comes, and each such beacon that stands, each none for no mark
-/// (02-engine-core.md, Radar events; 04-capabilities/control.md, Beacons). A mode of none shows 128
+/// (12-client.md, Radar events; 04-capabilities/control.md, Beacons). A mode of none shows 128
 /// cells at all times, darkened by 60 % at the lowest, with squares of 2, and marks nothing.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Minimap {

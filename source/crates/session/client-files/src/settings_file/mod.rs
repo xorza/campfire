@@ -9,8 +9,8 @@ use crate::player_setting::PlayerSetting;
 /// The player's settings, the data directory's `settings.toml`, which the options menu writes and
 /// the shell and each match read: each setting a share of what the mode's own files give, 1 for
 /// theirs, the Nostr relays the lobby reads, and the player's name, when they set one
-/// (02-engine-core.md, The player's settings are a file; 02-engine-core.md, A setting is a share of
-/// the mode's own; 02-engine-core.md, The relays are the player's settings; 02-engine-core.md, The
+/// (12-client.md, The player's settings are a file; 12-client.md, A setting is a share of
+/// the mode's own; 12-client.md, The relays are the player's settings; 12-client.md, The
 /// name is a setting).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SettingsFile {

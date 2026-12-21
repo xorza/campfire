@@ -23,7 +23,7 @@ use crate::view::float_num::FloatNum;
 
 /// The fog every file material darkens by: a texture of a texel for each cell of the map's vision
 /// grid, the light its player's team keeps there, sampled between cells, and the frame that places
-/// it on the ground (02-engine-core.md, The fog is the one material's). Before the match's grid,
+/// it on the ground (12-client.md, The fog is the one material's). Before the match's grid,
 /// and in a mode of no vision or for a spectator, every point keeps all of its light.
 #[derive(Resource, Debug)]
 pub(crate) struct MatchFog {

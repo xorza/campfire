@@ -7,7 +7,7 @@ use crate::client_file::{ClientFile, ClientFormat};
 use crate::client_path;
 use crate::error::MapWeatherError;
 
-/// A map's weather, `client/maps/<name>/weather.toml`, none for a map of none (02-engine-core.md,
+/// A map's weather, `client/maps/<name>/weather.toml`, none for a map of none (12-client.md,
 /// Weather falls about the camera): flakes of its texture, one in each column of a lattice of its
 /// spacing on the ground's plane within a box of its side about the camera, each falling at its
 /// speed from a height of its column's, then from the box's top again, swaying along each of the

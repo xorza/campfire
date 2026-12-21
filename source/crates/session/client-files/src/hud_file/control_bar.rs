@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 /// pick of a choice, as Zero Hour's takes its scheme by its player's side, the windows of each of
 /// its layouts the HUD draws its parts in, which the client binds as it loads, the texts of its
 /// lines, and the powers' shortcut bar of each value of the choice that has one, by the value's
-/// name (02-engine-core.md, The control bar is a layout; 02-engine-core.md, The powers' shortcut
+/// name (12-client.md, The control bar is a layout; 12-client.md, The powers' shortcut
 /// bar).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

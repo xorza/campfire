@@ -9,7 +9,7 @@ use crate::sway_look::SwayLook;
 /// the models it draws in their stead on a map of their conditions, and how it sways in the
 /// breeze, of a look that sways; no client object is
 /// built, turns a turret or varies, so a file that gives one those fails to read
-/// (02-engine-core.md, A client object's look is models and variants).
+/// (12-client.md, A client object's look is models and variants).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ObjectLook {

@@ -13,7 +13,7 @@ use crate::selection::Selection;
 use crate::view::float_num;
 
 /// A right click with producers selected and no walker sets their rally point at the unit under
-/// the cursor or the ground point (02-engine-core.md, A command panel from the actions), and takes
+/// the cursor or the ground point (12-client.md, A command panel from the actions), and takes
 /// the click.
 #[derive(Debug)]
 pub(crate) struct RallyClickPlugin;

@@ -48,7 +48,7 @@ use crate::view::unit_looks::look_scenes::LookScenes;
 use crate::view::wearer::Wearer;
 use crate::view::worn::Worn;
 
-/// The build preview (02-engine-core.md, A command panel from the actions): while the player places
+/// The build preview (12-client.md, A command panel from the actions): while the player places
 /// a build, its building's look follows the ground point under the cursor, at its type's angle,
 /// over its footprint drawn green where it may stand and red where it overlaps a wall or a body the
 /// client holds; a left click on green orders the build there, and a right click or the key map's

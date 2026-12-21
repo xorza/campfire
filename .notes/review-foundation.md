@@ -744,25 +744,6 @@ The first reading listed thirteen more as the owner's. The second took ten on th
 
 Each batch is one commit, leaves `cargo xtask gate` green, and names the decisions it rewords. A batch that changes the network crates, the server, the host or the client's start also runs `cargo xtask lan`.
 
-### Batch 10 — Every feature's off-state is built, or the feature goes
-
-Files: `checks/xtask/src/lanes/mod.rs`, `crates/network/{net-core,net-payload}/Cargo.toml` and the twelve manifests that name `bevy_reflect`, `docs/design/02-engine-core.md`.
-
-- [ ] `checks/xtask/src/lanes/mod.rs:18,29` — `values` without `ecs` is compiled by no command → one step of the gate, selected as the lint of the build that ships selects its binaries (`:185,236,262`), that checks `campfire-values`, `campfire-package-format`, `campfire-package-disk` and `campfire-client-files` together with no feature.
-- [ ] `net-core/Cargo.toml:11,22`, `net-payload/Cargo.toml:12,18`, the 99 derives of the network crates — `Reflect` with no reader → removed, with `bevy_reflect` from each manifest that names it for them. The build is the check: a bound that names `Reflect` fails it.
-- [ ] `docs/design/02-engine-core.md`, Every crate declares its kind — a problem crate's optional dependency may be glue, and its off-state is the build its kind describes, which the gate compiles.
-
-### Batch 11 — Documents follow the code
-
-Documents alone; ends with `cargo rules`.
-
-- [ ] `docs/design/02-engine-core.md:115`, A plain type's state impls sit beside it — "`units`' `SimComponent` and `Replication`" → `sim`'s `SimComponent` and `states`' `Replication`.
-- [ ] `docs/design/02-engine-core.md:118`, The senders' `Order` lives at the top — "`Order` and its `Action`" → `Order { units, directive }` and `Directive`.
-- [ ] `docs/design/02-engine-core.md:249`, A hook skips a restore's rules — "a hook that asserts a rule of the state" → a hook that asserts or derives: two of the three hooks that read `Restoring` derive state (`navigation/src/fliers.rs:121`, `stats/src/level.rs:62`).
-- [ ] `docs/design/02-engine-core.md:124`, The core's crates in order — "four layers" → one layer of the rule, ordered by Cargo, as every pair of its crates is joined by a path.
-- [ ] `docs/design/02-engine-core.md`, The session host is a crate apart from its glue to the stack — "names no network item" → no link, channel or plugin of the stack: `host` names `NetTick` and `Instant` of `net-core` in `MatchClock` and the sampler.
-- [ ] `docs/design/02-engine-core.md:343-561` — about 220 decisions of the client sit in the engine core's document → a document of the client's own.
-
 ## Changed
 
 - **Batch 1, the servers' bounded stop.** `STOP_WAIT`, `watch` and `stop` live on a crate-private `ServerThread` that `LocalServer` and `HostedServer` both hold, and its drop joins within the bound rather than leaving the thread: one shape for the two servers, and a drop on an error path still publishes (*A server's thread is joined within a bound at its stop and at its drop*).
@@ -786,6 +767,9 @@ Documents alone; ends with `cargo rules`.
 - **Batch 8, the contracts.** Read against the reworded rule, four move to their owner's crate: `NeededLevel` and `SpawnLevel` to `actions`, `FliesOff` to `navigation`, whose state name becomes `navigation.flies_off` at data version 225, and `LevelRaised` to `stats`. The rest stay: each has a reader below or beside its owner (`Disguise`, `DriveSet`, `UnitSight`, the pools' and stats' ids), its owner is `units` itself (`Lifespan`, `TimedDeath`, `Stuck`, `Tethered`, `Orphaned`, `FaceGoals`), or another contract of `units` names it (`PoolCost`, `WalkPace`, `ArrivedShort`).
 
 - **Batch 9, the two lists' homes.** The Replicon importers are `rules/src/replicon_importers.rs` and the patches `rules/src/patches.rs`, rules of their own, as each reads the manifests and neither is a ban; an importer is a crate that depends on Replicon by any kind of dependency, as `net-stack` and `net-harness` take it for their tests alone. A patch is listed at its repository and commit, so a move to another commit is a change of the list.
+
+- **Batch 11, the client's document.** `12-client.md` takes the sections Client and The shell, the shell being the client's own menus, and the citations of their decisions follow them; Console stays in the engine core's, as the server and the tools share it.
+- **Batch 10, `values`' off-state.** The gate's step `bare` lints the four crates with `--no-default-features` by `-p`, the one selection of the gate that names packages, as its own units are what it checks; the lanes decision says so.
 
 ## Declined
 

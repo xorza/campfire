@@ -25,7 +25,7 @@ use crate::view::scene_view::MatchStages;
 use crate::view::view_clock::ViewClock;
 use crate::view::view_dice::ViewDice;
 
-/// Draws a map's weather (02-engine-core.md, Weather falls about the camera).
+/// Draws a map's weather (12-client.md, Weather falls about the camera).
 #[derive(Debug)]
 pub(crate) struct WeatherFallPlugin;
 

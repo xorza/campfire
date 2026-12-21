@@ -4,7 +4,7 @@ use crate::zero_hour::format::ini::object_ini::ini_die_mux::IniDieMux;
 use crate::zero_hour::format::ini::object_ini::ini_instant_death::IniInstantDeath;
 
 /// A die module of an object's whose look plays as its death starts: an `FXListDie`, an
-/// `InstantDeathBehavior` or a `CreateObjectDie` (02-engine-core.md, A death plays by its kind).
+/// `InstantDeathBehavior` or a `CreateObjectDie` (12-client.md, A death plays by its kind).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum IniDie<'a> {
     Effect(&'a IniDeath),

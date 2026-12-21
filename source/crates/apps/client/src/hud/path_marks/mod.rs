@@ -26,7 +26,7 @@ use crate::view::scene_view::MARKS;
 
 /// The path of each selected unit of the player's on a path of waypoints, shown while the
 /// waypoints' modifier is held: a line from the unit through its destination and each point, and a
-/// ring at each, as Zero Hour's `W3DWaypointBuffer::drawWaypoints` (02-engine-core.md, A path shows
+/// ring at each, as Zero Hour's `W3DWaypointBuffer::drawWaypoints` (12-client.md, A path shows
 /// while its modifier is held). Its quads and rings are kept and shown again, never despawned, so
 /// they grow to the most a frame showed: the marked units times a path's most points, and one; a
 /// shape despawned with its match leaves the pool.

@@ -6,7 +6,7 @@ use bevy::ecs::resource::Resource;
 use crate::view::effects::effect_book::SoundId;
 use crate::view::sounds::sound_play::PlayStop;
 
-/// The plays their holders hold (02-engine-core.md, A loop is held), at most one of each sound of
+/// The plays their holders hold (12-client.md, A loop is held), at most one of each sound of
 /// a holder, as `FiringTracker` keeps one handle of its loop.
 #[derive(Resource, Debug, Default)]
 pub(super) struct HeldPlays(Vec<HeldPlay>);

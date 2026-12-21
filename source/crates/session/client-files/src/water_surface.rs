@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::TerrainFileError;
 
-/// A surface of water drawn over the terrain (02-engine-core.md, Water is a surface of the terrain
+/// A surface of water drawn over the terrain (12-client.md, Water is a surface of the terrain
 /// file): its texture, repeated, none to draw its color alone; its color, red, green and blue
 /// from 0 to 1, drawn unlit; how far its texture flows each second, in repeats; and its
 /// triangles, each of its vertices, counter-clockwise seen from above, blended by each vertex's

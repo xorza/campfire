@@ -10,7 +10,7 @@ use crate::shell::shell_binding::ShellBinding;
 
 /// The lobby of the mode's shell file bound to its layout: the layout, each button of no action
 /// disabled, the window of its list of sessions and of each of its other controls, each found
-/// once, and the name each of the mode's bots shows by, as the shell opens (02-engine-core.md, The
+/// once, and the name each of the mode's bots shows by, as the shell opens (12-client.md, The
 /// lobby is a screen of the shell).
 #[derive(Resource, Debug)]
 pub(crate) struct LobbyBinding {

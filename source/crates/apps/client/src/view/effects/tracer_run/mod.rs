@@ -8,7 +8,7 @@ use campfire_client_files::ListTracer;
 use crate::view::effects::particle_quads::{GroupQuads, StripCross};
 use crate::view::view_dice::ViewDice;
 
-/// The tracers the effects shot toward their targets (02-engine-core.md, A tracer is a streak
+/// The tracers the effects shot toward their targets (12-client.md, A tracer is a streak
 /// toward the target), the oldest first, each moving and fading as `W3DTracerDraw` moves and
 /// fades its line, and the quads they draw as.
 #[derive(Resource, Debug)]

@@ -13,7 +13,7 @@ use crate::window_layouts::window_parts::WindowParts;
 use crate::window_layouts::window_state::WindowState;
 
 /// A window's skins, each a child that draws one of its looks, and the sets of its looks, each
-/// the skin it shows in each state (02-engine-core.md, What a window draws).
+/// the skin it shows in each state (12-client.md, What a window draws).
 #[derive(Debug)]
 pub(super) struct WindowSkins {
     skins: Vec<Skin>,

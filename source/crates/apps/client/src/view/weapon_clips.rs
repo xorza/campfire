@@ -10,7 +10,7 @@ use campfire_values::{ActionId, Rank};
 
 /// The shots of each clip a weapon fires in, by its action and rank, as combat's part of the
 /// looks gives them as the client starts, so an attack's look names no book of combat's; none in
-/// a mode of no combat (02-engine-core.md, A client module list; 02-engine-core.md, A model shows
+/// a mode of no combat (12-client.md, A client module list; 12-client.md, A model shows
 /// its clip's rounds).
 #[derive(Resource, Debug, Default)]
 pub(crate) struct WeaponClips(BTreeMap<ActionId, Box<[NonZeroU16]>>);

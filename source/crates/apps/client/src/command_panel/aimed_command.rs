@@ -13,8 +13,8 @@ use crate::orders::cast_takes::CastTakes;
 use crate::selection::Selection;
 
 /// The command whose target the player picks, from a button of the command panel, by the next
-/// left click (02-engine-core.md, The panel's commands are the engine's orders;
-/// 02-engine-core.md, The command panel shows casts): its variant is the kind of click it waits
+/// left click (12-client.md, The panel's commands are the engine's orders;
+/// 12-client.md, The command panel shows casts): its variant is the kind of click it waits
 /// for, so no command meets a click of the other kind. It exists while the input's mode is
 /// `InputMode::Aim`.
 #[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]

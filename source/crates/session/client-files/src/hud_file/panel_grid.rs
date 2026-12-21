@@ -9,8 +9,8 @@ use crate::panel_icon::PanelIcon;
 use crate::panel_place::PanelCommand;
 
 /// The command panel's grid: its columns and rows, the order its places fill it in, and the look
-/// of each command a look places on it (02-engine-core.md, A look places its buttons;
-/// 02-engine-core.md, The panel's commands are the engine's orders); a mode of no grid lays 5
+/// of each command a look places on it (12-client.md, A look places its buttons;
+/// 12-client.md, The panel's commands are the engine's orders); a mode of no grid lays 5
 /// columns of 3 rows, its places across each row, as StarCraft II's command card does.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -33,8 +33,8 @@ pub enum PlaceOrder {
 }
 
 /// A button's icon, the key that presses it, and the text its tooltip shows under its name, none
-/// of each for a button of its text, no key and no description (02-engine-core.md, A button's
-/// look is its action's; 02-engine-core.md, A tooltip shows a description).
+/// of each for a button of its text, no key and no description (12-client.md, A button's
+/// look is its action's; 12-client.md, A tooltip shows a description).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ButtonLook {

@@ -133,7 +133,7 @@ pub(crate) enum Showing {
 }
 
 /// How a state plays its animation, as its file says it, its clips by their files' paths
-/// (02-engine-core.md, A state plays its animation by its mode).
+/// (12-client.md, A state plays its animation by its mode).
 #[derive(Debug)]
 pub(crate) struct StateClips {
     pub(crate) clips: Vec<ClipFile>,
@@ -245,7 +245,7 @@ impl UnitLooks {
     /// and of each of its look's variations, each state's sets against its package's tests and
     /// the map's conditions, each state's systems by their ids in the mode's own effects; a look
     /// whose variations are not as many as its type's is logged, and each of its units draws its
-    /// own (02-engine-core.md, A look varies by its unit's variation).
+    /// own (12-client.md, A look varies by its unit's variation).
     pub(crate) fn of(types: LookTypes<'_>, data: &ClientLoad, scenes: &mut LookScenes) -> Self {
         let mut known = Vec::with_capacity(data.packages.len());
         let mut tests = Vec::with_capacity(data.packages.len());
@@ -405,13 +405,13 @@ impl UnitLooks {
     }
 
     /// The least time `unit_type`'s look holds each stage of a steer; none for a type of a look
-    /// that does not steer, or of no look (02-engine-core.md, A look may steer).
+    /// that does not steer, or of no look (12-client.md, A look may steer).
     pub(crate) fn steer(&self, unit_type: UnitType) -> Option<Duration> {
         self.looks.get(unit_type.index())?.as_ref()?.steer
     }
 
     /// How `unit_type`'s look sways in the breeze; none for a type of a look that does not sway,
-    /// or of no look (02-engine-core.md, A drawing sways in the breeze).
+    /// or of no look (12-client.md, A drawing sways in the breeze).
     pub(crate) fn sway(&self, unit_type: UnitType) -> Option<&SwayLook> {
         self.looks.get(unit_type.index())?.as_ref()?.sway.as_ref()
     }
@@ -578,7 +578,7 @@ impl DrawStates {
     }
 
     /// Whether its clips stand still while its unit is `stilled` by a mark: unless it plays on
-    /// under one (02-engine-core.md, A tag marks its unit).
+    /// under one (12-client.md, A tag marks its unit).
     pub(crate) const fn stands(&self, stilled: bool) -> bool {
         stilled && matches!(self.marked, MarkedClips::Stilled)
     }
@@ -640,7 +640,7 @@ impl StateClips {
 
 impl SetMask {
     /// The mask of `set`, of conditions `known` by their package, those `ignored` and its untested
-    /// ones never held (02-engine-core.md, A set counts the conditions no test says).
+    /// ones never held (12-client.md, A set counts the conditions no test says).
     fn of(
         set: &StateSet,
         known: &BTreeMap<DeclaredName, Known>,

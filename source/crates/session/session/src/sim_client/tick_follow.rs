@@ -26,7 +26,7 @@ impl TickFollow {
     }
 
     /// Holds the instant of the interpolation timeline by the clock of the match the client plays
-    /// or watches, once the timeline synced (02-engine-core.md, A received unit is drawn on the
+    /// or watches, once the timeline synced (12-client.md, A received unit is drawn on the
     /// interpolation timeline).
     pub(super) fn shown(
         state: Res<'_, JoinState>,

@@ -6,7 +6,7 @@ use crate::pointer::Pointed;
 
 /// The right click of this frame on the ground that no click module took yet: the unit under the
 /// cursor, and the ground point under it. Each module that orders by a click takes it as it
-/// orders, in the order of `ClickSystems`, so one click gives one order (02-engine-core.md, A
+/// orders, in the order of `ClickSystems`, so one click gives one order (12-client.md, A
 /// client module list).
 #[derive(Resource, Debug, Default)]
 pub(crate) struct RightClick(Option<ClickAt>);

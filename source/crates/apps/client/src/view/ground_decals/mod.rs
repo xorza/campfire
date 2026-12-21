@@ -38,7 +38,7 @@ use crate::view::view_clock::ViewClock;
 use crate::view::view_systems::ViewSystems;
 use crate::view::wearer::Wearer;
 
-/// Draws the decals of radii on the ground (02-engine-core.md, A radius is a decal on the ground).
+/// Draws the decals of radii on the ground (12-client.md, A radius is a decal on the ground).
 #[derive(Debug)]
 pub(crate) struct GroundDecalsPlugin;
 

@@ -7,7 +7,7 @@ use crate::layout_bind_error::LayoutBindError;
 /// The main menu of the mode's shell, `client/shell.toml`, bound to its layout: the layout, each
 /// button of no action disabled, the place of each drop-down, and of each button with its action,
 /// each window found once, as the shell opens, and the option's value each button that plays a
-/// campaign plays it at, by the place its action names (02-engine-core.md, The shell file binds
+/// campaign plays it at, by the place its action names (12-client.md, The shell file binds
 /// the menus).
 #[derive(Debug)]
 pub(crate) struct ShellBinding {

@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 /// A weapon's beam: its strips, which the client draws from the barrel its shot left to the unit
 /// or the point it struck, following both, for `ms` milliseconds from the shot, as Zero Hour's
-/// `LaserUpdate` draws its weapon's `LaserName` (02-engine-core.md, A beam is a look of its
+/// `LaserUpdate` draws its weapon's `LaserName` (12-client.md, A beam is a look of its
 /// shot).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -38,7 +38,7 @@ pub struct BeamLayer {
 /// How often a beam's texture repeats along each strip: `along` times over its whole length, or
 /// `by_width` times its length over the strip's width as drawn, times its texture's width over its
 /// height, so its texels keep their shape at 1, as `W3DLaserDraw::doDrawModule` sets a tiled
-/// line's factor (02-engine-core.md, A beam is a look of its shot).
+/// line's factor (12-client.md, A beam is a look of its shot).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum BeamTiles {

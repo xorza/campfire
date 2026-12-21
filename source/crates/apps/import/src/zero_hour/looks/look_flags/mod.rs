@@ -37,15 +37,15 @@ use crate::zero_hour::types::upgrade_tag;
 /// `CONTINUOUS_FIRE_FAST` and `CONTINUOUS_FIRE_SLOW` the tags of a streak's stages and of its fall,
 /// which their modifiers give; `AFLAME` and `SMOLDERING` the tags of a burning and of a unit burned
 /// out, as `FlammableUpdate` sets them (09-zero-hour.md, Aflame is a modifier, burned a tag);
-/// `UNPACKING`, `DEPLOYED` and `PACKING` its deploy's stages (02-engine-core.md, A door may follow
+/// `UNPACKING`, `DEPLOYED` and `PACKING` its deploy's stages (12-client.md, A door may follow
 /// its action's cooldown); `JETEXHAUST` the engine tag `on_wings` and `JETAFTERBURNER` the engine
 /// tag `afterburner` (04-capabilities/airfields.md, A jet's exhaust and afterburners are tags);
 /// `CENTER_TO_LEFT`, `LEFT_TO_CENTER`, `CENTER_TO_RIGHT` and `RIGHT_TO_CENTER` its steer's stages
-/// (02-engine-core.md, A look may steer); a flag an upgrade module of an object sets the tag of its
+/// (12-client.md, A look may steer); a flag an upgrade module of an object sets the tag of its
 /// name, which the module's modifier gives, and `POWER_PLANT_UPGRADING`, which a plant's rods hold
 /// before its `PowerPlantUpgrade`'s (09-zero-hour.md, An upgrade's look is a tag; 09-zero-hour.md,
 /// The rods extend for a time); and any other flag none, a condition no test says, which a set
-/// counts (02-engine-core.md, A set counts the conditions no test says).
+/// counts (12-client.md, A set counts the conditions no test says).
 #[derive(Debug)]
 pub(crate) struct LookFlags {
     damaged: LifeShare,

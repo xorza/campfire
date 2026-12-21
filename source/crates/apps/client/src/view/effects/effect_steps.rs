@@ -95,7 +95,7 @@ impl EffectsPlugin {
     /// each drawing of a chassis by its rock and its pose past its heading, a shot's along its flight, a
     /// unit's by its yaw, lifts it by its pose's height over the place its glide gave it, and
     /// gives one whose look turns tires its wheels, and places each wreck piece and each falling
-    /// drawing, between its last two steps (02-engine-core.md, Particles, wreck pieces and falls
+    /// drawing, between its last two steps (12-client.md, Particles, wreck pieces and falls
     /// are drawn between their last two steps).
     pub(super) fn step(
         (time, clocks): (Res<'_, Time<ViewClock>>, FrameClocks<'_>),
@@ -134,7 +134,7 @@ impl EffectsPlugin {
                 .and_then(|unit| riders.get(unit).ok())
                 .map_or((None, None), |(turning, over)| (turning.copied(), over));
             // The unit it drives over, of a body and a look that is ridden, by the places the
-            // sim gives both (02-engine-core.md, A tread rides over what it drives over).
+            // sim gives both (12-client.md, A tread rides over what it drives over).
             let over = over.and_then(|&DrivenOver(over)| {
                 let (at, crusher, _) = bodies.get(unit?).ok()?;
                 let (place, body, &unit_type) = bodies.get(index.get(over?)?).ok()?;

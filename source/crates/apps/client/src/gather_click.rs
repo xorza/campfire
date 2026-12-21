@@ -8,7 +8,7 @@ use crate::right_click::{ClickSystems, RightClick};
 use crate::selection::Selection;
 
 /// A right click on a node or a drop-off orders each selected unit that gathers or returns there
-/// by its own gather (02-engine-core.md, A right-click on a node gathers), and takes the click
+/// by its own gather (12-client.md, A right-click on a node gathers), and takes the click
 /// when one does.
 #[derive(Debug)]
 pub(crate) struct GatherClickPlugin;

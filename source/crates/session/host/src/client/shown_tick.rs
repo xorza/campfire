@@ -5,7 +5,7 @@ use campfire_math::Num;
 /// The instant of the match a client draws the units it only receives at: the interpolation
 /// timeline's, which trails the newest state the client received by its delay, through the match
 /// clock; none while the timeline has not synced, or while the client neither plays nor watches
-/// (02-engine-core.md, A received unit is drawn on the interpolation timeline).
+/// (12-client.md, A received unit is drawn on the interpolation timeline).
 #[derive(Resource, Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ShownTick(Option<ShownAt>);
 

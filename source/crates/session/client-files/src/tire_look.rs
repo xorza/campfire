@@ -2,7 +2,7 @@ use campfire_math::Num;
 use serde::{Deserialize, Serialize};
 
 /// The tires a look turns as its unit drives, as Zero Hour's `W3DTruckDraw` turns its tire bones
-/// (02-engine-core.md, A look's tires turn as its unit drives): its tire nodes, the radians a
+/// (12-client.md, A look's tires turn as its unit drives): its tire nodes, the radians a
 /// tire spins for each metre its drawing moves, and the radians its rear tires spin more each
 /// step its unit turned the step before, its slide.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

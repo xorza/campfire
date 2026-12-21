@@ -9,7 +9,7 @@ use crate::zero_hour::format::ini::mouse_ini::MouseIni;
 /// The milliseconds of a second.
 const MILLISECONDS: f32 = 1000.0;
 
-/// The imported package's keys (02-engine-core.md, Keys are the mode's data):
+/// The imported package's keys (12-client.md, Keys are the mode's data):
 /// - each act of an event of `map`, its control groups', its saved views', its sets', its stop,
 ///   its scatter and its formation, the event's chord, and the modifiers of a right click that
 ///   force an attack and send a waypoint, those that begin the game's modes, none where the map

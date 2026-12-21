@@ -5,7 +5,7 @@ use crate::panel_icon::PanelIcon;
 
 /// What a tag's mark shows over its unit's bars: `frames`, at least one, each shown for
 /// `frame_ms` rounded up to whole ticks of the match, in a loop, as Zero Hour's `Anim2D` loops
-/// an `Animation2D.ini` animation of an `AnimationDelay` (02-engine-core.md, A tag's mark may
+/// an `Animation2D.ini` animation of an `AnimationDelay` (12-client.md, A tag's mark may
 /// show an icon).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct TagIcon {

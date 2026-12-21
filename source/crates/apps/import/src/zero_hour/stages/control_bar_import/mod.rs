@@ -24,8 +24,8 @@ use crate::zero_hour::stages::skirmish_start::FactionStart;
 
 /// The control bar: a layout of `ControlBar.wnd` for each scheme a faction's side or the observer
 /// takes and of each faction's powers' shortcut bar, each by its name, and the HUD's bar, which
-/// names them and the windows the HUD draws in (02-engine-core.md, The control bar is a layout;
-/// 02-engine-core.md, The powers' shortcut bar).
+/// names them and the windows the HUD draws in (12-client.md, The control bar is a layout;
+/// 12-client.md, The powers' shortcut bar).
 #[derive(Debug)]
 pub(crate) struct ControlBarImport {
     pub(crate) layouts: BTreeMap<DeclaredName, LayoutFile>,

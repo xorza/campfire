@@ -48,10 +48,10 @@ pub enum ImportLoss {
     /// Cells of a map whose terrain draws a tile of no texture, by their count.
     UntexturedCells { map: MapName, cells: usize },
     /// A map's weather of a number no weather holds, by the map's name, which falls nowhere
-    /// (02-engine-core.md, Weather falls about the camera).
+    /// (12-client.md, Weather falls about the camera).
     Weather(MapName),
     /// A map's sky whose five pictures are not squares of one size and one block format, by the
-    /// map's name, which draws none (02-engine-core.md, A map's sky is a cube of six pictures).
+    /// map's name, which draws none (12-client.md, A map's sky is a cube of six pictures).
     Sky(MapName),
     /// The looks of objects of no unit type, which nothing draws, by their count, with each model,
     /// animation and texture no other look draws (09-zero-hour.md, A look is a unit type's).
@@ -197,7 +197,7 @@ pub enum ImportLoss {
     Beacon { template: String, beacon: String },
     /// The flash of a selected object in its house's color, `SelectionFlashHouseColor`, which
     /// the import draws in the color its unit wears, short of the game's saturation, as a tint
-    /// adds a share of a color and no offset (02-engine-core.md, A selection flashes its units).
+    /// adds a share of a color and no offset (12-client.md, A selection flashes its units).
     HouseFlash,
 }
 

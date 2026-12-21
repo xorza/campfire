@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-/// A scorch an effect marks the ground with at its place (02-engine-core.md, A scorch is a mark of
+/// A scorch an effect marks the ground with at its place (12-client.md, A scorch is a mark of
 /// the ground): `radius` world units round it, of a cell of the marks' drawn from `first` to
 /// `last`, each as likely.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]

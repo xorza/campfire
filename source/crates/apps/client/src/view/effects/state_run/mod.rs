@@ -18,7 +18,7 @@ use crate::view::unit_looks::{DrawStates, Showing, UnitLooks};
 use crate::view::unit_models::dressed::Dressed;
 
 /// The systems each drawing's draws run while they show a state or a transition that names them
-/// (02-engine-core.md, A state runs systems at its bones): of each drawing of a look whose draws
+/// (12-client.md, A state runs systems at its bones): of each drawing of a look whose draws
 /// run any, its root and, for each of its draws, what it shows and the systems it started there.
 /// A drawing gone takes its systems along, their particles living out their lives, so the
 /// drawings held are bounded by those drawn.
@@ -190,7 +190,7 @@ impl EffectsPlugin {
     /// systems of what each of its draws shows anew and destroys those of what it showed, places
     /// each where it stands, and stops it while its drawing is hidden or a ghost in the fog, as
     /// `doStartOrStopParticleSys` stops a hidden or fogged drawable's; a drawing gone destroys its
-    /// systems (02-engine-core.md, A state runs systems at its bones).
+    /// systems (12-client.md, A state runs systems at its bones).
     pub(super) fn run_states(
         (book, looks): (Res<'_, EffectBook>, Res<'_, UnitLooks>),
         (mut run, mut states): (ResMut<'_, ParticleRun>, ResMut<'_, StateRun>),

@@ -18,15 +18,15 @@ use crate::tread_dust::TreadDust;
 use crate::wreck_ground::WreckGround;
 
 /// A package's `client/effects.toml`: the particle systems, the sounds and the effects of lists of
-/// them that its looks name, by name (02-engine-core.md, A sound is an effect); the length of the
+/// them that its looks name, by name (12-client.md, A sound is an effect); the length of the
 /// step every system counts in, in seconds; the most particles alive at once, past which a new one
-/// removes the oldest of a lower rank (02-engine-core.md, Effects are a format of the engine); how
-/// a wreck meets the ground (02-engine-core.md, Wrecks move by the client's step); how a tread
-/// throws its dust and lays its track (02-engine-core.md, A tread throws dust while it drives;
-/// 02-engine-core.md, A tread lays track marks); how a shake of the view carries
-/// (02-engine-core.md, A shake is an effect's); the most light pulses alive at once
-/// (02-engine-core.md, A light pulse is a Bevy point light); and how its scorches mark the ground,
-/// none for a file of no scorch (02-engine-core.md, A scorch is a mark of the ground).
+/// removes the oldest of a lower rank (12-client.md, Effects are a format of the engine); how
+/// a wreck meets the ground (12-client.md, Wrecks move by the client's step); how a tread
+/// throws its dust and lays its track (12-client.md, A tread throws dust while it drives;
+/// 12-client.md, A tread lays track marks); how a shake of the view carries
+/// (12-client.md, A shake is an effect's); the most light pulses alive at once
+/// (12-client.md, A light pulse is a Bevy point light); and how its scorches mark the ground,
+/// none for a file of no scorch (12-client.md, A scorch is a mark of the ground).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct EffectsFile {
     step: f32,

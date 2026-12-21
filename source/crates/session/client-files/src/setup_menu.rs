@@ -8,7 +8,7 @@ use crate::error::SetupMenuError;
 /// The shell's setup of a match: its layout; the windows of each player slot, the first the
 /// player's own; what another player slot's player may be; the rows of the choices, the team and
 /// the options a slot or the match picks; the windows of its map; the screen that picks the map;
-/// and the buttons that start the match and go back to the main menu (02-engine-core.md, The shell
+/// and the buttons that start the match and go back to the main menu (12-client.md, The shell
 /// file binds the match setup).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(transparent)]
@@ -55,7 +55,7 @@ pub struct SetupPlayer {
 
 /// Who takes a player slot of a row: a player who joins, whom a hosted session waits for; no one,
 /// though a late join may take it as the mode admits; or the mode's bot of its name. A skirmish
-/// leaves an open slot and a closed one alike empty (02-engine-core.md, A host's Open waits for a
+/// leaves an open slot and a closed one alike empty (12-client.md, A host's Open waits for a
 /// player).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

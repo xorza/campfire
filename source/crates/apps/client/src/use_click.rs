@@ -11,7 +11,7 @@ use crate::right_click::{ClickSystems, RightClick};
 use crate::selection::Selection;
 
 /// A right click on a unit that selected units may use orders each of them to use it; else a right
-/// click on a container orders each selected unit that may enter it in (02-engine-core.md, The
+/// click on a container orders each selected unit that may enter it in (12-client.md, The
 /// client orders entries by the right click); either takes the click.
 #[derive(Debug)]
 pub(crate) struct UseClickPlugin;

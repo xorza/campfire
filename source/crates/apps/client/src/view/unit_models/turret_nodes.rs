@@ -41,7 +41,7 @@ impl TurretNode {
 impl TurretNodes {
     /// Turns its nodes of `nodes` to `aim`: each node's base turned about its own up by the angle,
     /// and about its own side by the pitch, raising its forward, as Zero Hour's `W3DModelDraw`
-    /// controls a turret's bones in their own frames (02-engine-core.md, The client draws a
+    /// controls a turret's bones in their own frames (12-client.md, The client draws a
     /// projectile with its look). A node whose rotation is no longer the one its last turn wrote
     /// was posed by its clip, and takes the clip's rotation as its base, as W3D applies a
     /// captured bone after its animation (`PivotClass::Capture_Update`); a clip that moves the

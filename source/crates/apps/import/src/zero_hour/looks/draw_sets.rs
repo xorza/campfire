@@ -10,7 +10,7 @@ use crate::zero_hour::looks::look_flags::{FlagCondition, LookFlags};
 /// The sets of a draw module's states, each state's in order, each of the names of its tested
 /// conditions and the count of the others, less each set another beats whatever its unit holds
 /// (`StateSet::beats`), which no unit draws, as Zero Hour's `SparseMatchFinder::findBestInfoSlow`
-/// never picks it; and the test of each name they hold (02-engine-core.md, A set counts the
+/// never picks it; and the test of each name they hold (12-client.md, A set counts the
 /// conditions no test says). A state of no set left is never drawn.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct DrawSets {

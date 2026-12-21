@@ -74,8 +74,8 @@ pub(crate) mod shell_settings;
 /// The shell of a mode, which the client opens with no session: its main menu, a drop-down shown
 /// at a time, each button's action of the mode's shell file, the setup of a match, the options
 /// menu and the lobby its menu opens, and the match one of them plays, while which it has no
-/// window (02-engine-core.md, The shell is a client of no session; 02-engine-core.md, The shell
-/// file binds the menus; 02-engine-core.md, A match is the shell's child process).
+/// window (12-client.md, The shell is a client of no session; 12-client.md, The shell
+/// file binds the menus; 12-client.md, A match is the shell's child process).
 #[derive(Debug)]
 pub(crate) struct ShellPlugin;
 

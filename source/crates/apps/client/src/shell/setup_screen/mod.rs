@@ -34,7 +34,7 @@ use crate::window_layouts::row_taken::RowTaken;
 
 /// The shell's setup of a match, of a mode whose shell file gives one: its slots, its options and
 /// its map, each set by its window, and the match its start button starts, which plays in a
-/// process of its own (02-engine-core.md, The shell file binds the match setup; 02-engine-core.md,
+/// process of its own (12-client.md, The shell file binds the match setup; 12-client.md,
 /// A match is the shell's child process).
 #[derive(Debug)]
 pub(crate) struct SetupScreenPlugin;

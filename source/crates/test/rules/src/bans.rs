@@ -1095,7 +1095,7 @@ fn a_tick_s_removal_reader_is_found_in_production_code_alone() {
 }
 
 /// The directory of the client's view of the match, which draws and sounds by the match's clock
-/// (02-engine-core.md, The match is drawn by its own clock).
+/// (12-client.md, The match is drawn by its own clock).
 const MATCH_VIEW: &str = "crates/apps/client/src/view/";
 
 /// The files of the view that keep the frame's time: the camera's and the water's.

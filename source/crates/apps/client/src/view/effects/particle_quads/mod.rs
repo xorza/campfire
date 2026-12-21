@@ -8,12 +8,12 @@ use crate::view::effects::effect_book::{DrawGroup, EffectBook, GroupId, Particle
 use crate::view::effects::particle_run::{Particle, ParticleRun};
 
 /// The quads the particles alive draw as, one list for each of a book's draw groups
-/// (02-engine-core.md, Particles run on the CPU and draw as billboards of the one material): each
+/// (12-client.md, Particles run on the CPU and draw as billboards of the one material): each
 /// particle a square of its size about its place, turned by its angle, facing the camera or lying
 /// on the ground, its texture whole across it, tinted by its color and its alpha, in its layers;
-/// a streak's particles one strip (02-engine-core.md, Streaks and volumes are particles drawn
+/// a streak's particles one strip (12-client.md, Streaks and volumes are particles drawn
 /// otherwise); a smudge a square facing the camera, turned by its angle, its jitter at each of its
-/// vertices (02-engine-core.md, A smudge bends what lies behind it). Its lists are the scratch of
+/// vertices (12-client.md, A smudge bends what lies behind it). Its lists are the scratch of
 /// each frame in turn.
 #[derive(Debug, Default)]
 pub(crate) struct ParticleQuads {
@@ -85,7 +85,7 @@ const LAYER_SHIFT: f32 = 0.1;
 impl ParticleQuads {
     /// Fills its lists with the quads of `run`'s particles, of `book`'s groups, seen along
     /// `view`, each at the share `view.fraction` of the way from its place before its last step
-    /// to its place (02-engine-core.md, Particles, wreck pieces and falls are drawn between their
+    /// to its place (12-client.md, Particles, wreck pieces and falls are drawn between their
     /// last two steps). A particle of an alpha test draws its texture alone, as the game's
     /// shader of one draws no tint.
     pub(crate) fn build(&mut self, book: &EffectBook, run: &ParticleRun, view: ParticleView) {

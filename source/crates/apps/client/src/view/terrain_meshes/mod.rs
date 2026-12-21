@@ -10,7 +10,7 @@ use crate::view::terrain_meshes::ground_light::GroundLight;
 pub(crate) mod ground_light;
 
 /// A terrain file's two meshes over its map's height grid and the light baked at its samples
-/// (02-engine-core.md, A terrain is quads over the height grid; 02-engine-core.md, The terrain's
+/// (12-client.md, A terrain is quads over the height grid; 12-client.md, The terrain's
 /// light is baked at its samples): the ground, each cell's quad; and the overlays, in the file's
 /// order, then its decals, in theirs, so one draw blends them in that order. Each quad has its own
 /// four vertices, at the grid's samples of its cell's corners, with the sample's normal, its

@@ -26,7 +26,7 @@ pub enum ClientFileError {
 #[error("a look's state names the condition `{0}`, of no test")]
 pub struct UntestedCondition(pub DeclaredName);
 
-/// Why an effects file is none the client plays (02-engine-core.md, Effects are a format of the
+/// Why an effects file is none the client plays (12-client.md, Effects are a format of the
 /// engine).
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum EffectsError {
@@ -71,8 +71,8 @@ pub enum EffectsError {
     UnknownSound(DeclaredName),
 }
 
-/// Why a sound file is none the client plays (02-engine-core.md, The listener is the game's
-/// microphone; 02-engine-core.md, Music by a choice).
+/// Why a sound file is none the client plays (12-client.md, The listener is the game's
+/// microphone; 12-client.md, Music by a choice).
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum SoundFileError {
     /// A class's volume is past 0 to 1.
@@ -101,7 +101,7 @@ pub enum SoundFileError {
     Voiceless(usize),
 }
 
-/// Why a fog file is none the client draws (02-engine-core.md, The fog is the one material's).
+/// Why a fog file is none the client draws (12-client.md, The fog is the one material's).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum FogFileError {
     /// A seen cell keeps less light than an explored one, or an explored one than a shrouded one.
@@ -109,7 +109,7 @@ pub enum FogFileError {
     Order,
 }
 
-/// Why a terrain file is none the client draws (02-engine-core.md, Client): a shape, an index, a
+/// Why a terrain file is none the client draws (12-client.md, Client): a shape, an index, a
 /// number or a rectangle past what it holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum TerrainFileError {
@@ -157,7 +157,7 @@ pub enum TerrainFileError {
     WaterTriangle(usize),
 }
 
-/// Why a decal is none the ground shows (02-engine-core.md, A radius is a decal on the ground).
+/// Why a decal is none the ground shows (12-client.md, A radius is a decal on the ground).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum RadiusDecalError {
     /// Its opacity is below 0 or past 1.
@@ -165,7 +165,7 @@ pub enum RadiusDecalError {
     Opacity,
 }
 
-/// Why a map's weather is none that falls (02-engine-core.md, Weather falls about the camera).
+/// Why a map's weather is none that falls (12-client.md, Weather falls about the camera).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum MapWeatherError {
     /// Its side, its spacing or its speed is none or less.
@@ -182,7 +182,7 @@ pub enum MapWeatherError {
     Columns,
 }
 
-/// Why a look's sway is none a drawing sways by (02-engine-core.md, A drawing sways in the breeze).
+/// Why a look's sway is none a drawing sways by (12-client.md, A drawing sways in the breeze).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum SwayLookError {
     /// Its way has no length.

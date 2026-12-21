@@ -21,7 +21,7 @@ use crate::view::float_num::FloatNum;
 use crate::view::system_id::SystemId;
 
 /// What the match's unit types and actions play, of the mode's own package's looks, each name
-/// resolved once to the book's list or system (02-engine-core.md, An effect is the client's, from
+/// resolved once to the book's list or system (12-client.md, An effect is the client's, from
 /// the state it holds): each type's plays and each action's, dense by the type's and the action's
 /// place among the match's, as the looks are; the strips the actions' and the types' beams draw,
 /// each by its place; and
@@ -74,7 +74,7 @@ pub(crate) struct FireSoundPlay {
     pub(crate) held: Option<Duration>,
 }
 
-/// A shot's beam (02-engine-core.md, A beam is a look of its shot): its strips, by their place
+/// A shot's beam (12-client.md, A beam is a look of its shot): its strips, by their place
 /// among the plays' beams, and the time it is drawn for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ShotBeamPlay {
@@ -82,7 +82,7 @@ pub(crate) struct ShotBeamPlay {
     pub(crate) time: Duration,
 }
 
-/// A type's beam from orbit (02-engine-core.md, A beam may fall from orbit): its strips, by their
+/// A type's beam from orbit (12-client.md, A beam may fall from orbit): its strips, by their
 /// place among the plays' beams, and the metres above its unit it falls from.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct OrbitPlay {
@@ -90,8 +90,8 @@ pub(crate) struct OrbitPlay {
     pub(crate) height: f32,
 }
 
-/// What a type's treads play (02-engine-core.md, A tread throws dust while it drives;
-/// 02-engine-core.md, A tread lays track marks): their systems, of those the book holds, and their
+/// What a type's treads play (12-client.md, A tread throws dust while it drives;
+/// 12-client.md, A tread lays track marks): their systems, of those the book holds, and their
 /// track.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct TreadPlay {
@@ -99,7 +99,7 @@ pub(crate) struct TreadPlay {
     pub(crate) track: Option<TrackPlay>,
 }
 
-/// A projectile's stream (02-engine-core.md, A stream is a look of its shots): its
+/// A projectile's stream (12-client.md, A stream is a look of its shots): its
 /// texture's group, its width in metres, the times its texture repeats between two shots, the
 /// share of its texture it scrolls a second, and the most of the newest shots it passes through,
 /// all with none.

@@ -28,7 +28,7 @@ use crate::view::scene_lights::EXPOSURE;
 use crate::view::terrain_meshes::TerrainMeshes;
 
 /// Draws a map's terrain, its file and its composed texture as the client data keeps them
-/// (02-engine-core.md, Client): lays its ground, its overlays and its decals over the map's
+/// (12-client.md, Client): lays its ground, its overlays and its decals over the map's
 /// heights, lit by the map's lights as every model is, and its water's surfaces over them, their
 /// textures flowing. A map with no terrain draws none.
 #[derive(Debug)]
@@ -80,7 +80,7 @@ impl TerrainViewPlugin {
                 .take()
                 .expect("a terrain kept is read with its texture, and drawn once");
             // The minimap's terrain, of the HUD's look, as the composed texture shows it
-            // (02-engine-core.md, The minimap is drawn from the terrain at load).
+            // (12-client.md, The minimap is drawn from the terrain at load).
             let look = world
                 .get_resource::<MatchHud>()
                 .map_or_else(Minimap::default, |hud| hud.0.minimap.clone());
@@ -121,7 +121,7 @@ impl TerrainViewPlugin {
             let mut meshes = world.resource_mut::<Assets<Mesh>>();
             let ground = meshes.add(ground.into_mesh());
             let overlay = (!overlay.indices.is_empty()).then(|| meshes.add(overlay.into_mesh()));
-            // Its baked light over the whole grid, a sample a texel (02-engine-core.md, The
+            // Its baked light over the whole grid, a sample a texel (12-client.md, The
             // terrain's light is baked at its samples).
             let lightmap = Lightmap {
                 image: light.clone(),

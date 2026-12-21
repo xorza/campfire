@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use crate::material_extras::Blend;
 use crate::particle_shape::ParticleShape;
 
-/// What a system's particles draw (02-engine-core.md, A smudge bends what lies behind it): their
+/// What a system's particles draw (12-client.md, A smudge bends what lies behind it): their
 /// texture, in `blend`, in `shape`; or a smudge, each particle a square facing the camera, as
 /// large as the particle and turned by its angle, that draws what lies behind it, tinted by the
 /// particle's color, the middle of the square showing what lies behind a point of the square up

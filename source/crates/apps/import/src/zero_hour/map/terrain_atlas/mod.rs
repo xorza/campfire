@@ -10,7 +10,7 @@ use crate::zero_hour::loss::road_drop_cause::RoadDropCause;
 use crate::zero_hour::format::map::terrain::{Terrain, TerrainFields};
 
 /// Zero Hour's terrain texture, as `WorldHeightMap` lays it out and `TerrainTextureClass` fills it,
-/// as a terrain file's texture (02-engine-core.md, The terrain's texture is composed at load):
+/// as a terrain file's texture (12-client.md, The terrain's texture is composed at load):
 /// 2,048 texels wide, each texture class a square block of its tiles, 64 texels each, placed on a
 /// grid of 72-texel cells, the widest classes first, and wrapped about by a border of 4 texels, so
 /// a filtered or stretched sample near a block's edge reads its own class. Its three levels, as the
@@ -19,7 +19,7 @@ use crate::zero_hour::format::map::terrain::{Terrain, TerrainFields};
 /// level of that tile, and the wrap of a level is the level of the wrap. Beside the classes, when
 /// a map draws roads, the texture grows to twice the width, and each road type's texture takes a
 /// place of its own there, wrapped about by a border alike, so a road that repeats its texture
-/// samples its own copy (02-engine-core.md, A decal's texture joins the terrain's).
+/// samples its own copy (12-client.md, A decal's texture joins the terrain's).
 #[derive(Debug)]
 pub(crate) struct TerrainAtlas {
     /// Each class's block's corner, by the class's index, when the grid had room for it.

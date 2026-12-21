@@ -480,7 +480,7 @@ impl<'r> GameWrite<'r> {
         // The teams' colors, each team's by its index, the slots' of the multiplayer colors in
         // turn, then the neutral team's of the civilians' template, as the game colors the neutral
         // player by `FactionCivilian`'s `PreferredColor`, white when it gives none; and each
-        // player's, of its pick of the mode's colors (02-engine-core.md, Match colors in the one
+        // player's, of its pick of the mode's colors (12-client.md, Match colors in the one
         // material).
         let players = game.multiplayer.colors().iter().map(|color| color.rgb);
         let civilian = game
@@ -491,7 +491,7 @@ impl<'r> GameWrite<'r> {
         let teams = slots.chain([civilian.unwrap_or([u8::MAX; 3])]);
         let colors = ColorsFile::new(teams.collect(), Some(colors.players()))?;
         self.writer.write(ColorsFile::path(), &colors.encode())?;
-        // The fog of the game's shroud levels (02-engine-core.md, The fog is the one material's).
+        // The fog of the game's shroud levels (12-client.md, The fog is the one material's).
         let game_data = &game.game_data;
         let fog = FogFile::new(
             game_data.shroud_levels.map(FogLevel),
@@ -779,7 +779,7 @@ impl<'r> GameWrite<'r> {
 
     /// Writes the weather the map `map`'s snow `weather` falls as, its texture as the game finds
     /// it; a texture no archive holds, and a weather of numbers no weather holds, join `losses`
-    /// and fall as none (02-engine-core.md, Weather falls about the camera).
+    /// and fall as none (12-client.md, Weather falls about the camera).
     fn write_weather(
         &mut self,
         map: &MapName,
@@ -802,7 +802,7 @@ impl<'r> GameWrite<'r> {
 
     /// Writes the sky of the map `map`, of the pictures `names` names, as one cube, which the package
     /// holds once for the maps of one sky; a picture no archive holds, and pictures no cube holds,
-    /// join `losses` and draw none (02-engine-core.md, A map's sky is a cube of six pictures).
+    /// join `losses` and draw none (12-client.md, A map's sky is a cube of six pictures).
     fn write_sky(
         &mut self,
         map: &MapName,
@@ -845,7 +845,7 @@ impl<'r> GameWrite<'r> {
         let (game, art) = (self.game, self.art);
         let production = imported.production;
         // The panel's icons and keys, its grid, and the atlases its icons draw from
-        // (02-engine-core.md, A button's look is its action's).
+        // (12-client.md, A button's look is its action's).
         let mut panel = PanelImport::of(
             &production.panel,
             &game.images,
@@ -853,7 +853,7 @@ impl<'r> GameWrite<'r> {
             losses,
         )?;
         // Each cursor's decal, of each type an action aims by and of a guard's, each once
-        // (02-engine-core.md, An aimed action shows its radius).
+        // (12-client.md, An aimed action shows its radius).
         let cursors = production.panel.cursors(&game.powers, losses);
         let mut decals = BTreeMap::new();
         let kinds = cursors.values().map(|cursor| cursor.kind);
@@ -877,7 +877,7 @@ impl<'r> GameWrite<'r> {
             .collect();
         let guard_cursor = decals.remove(&RadiusCursorType::GuardArea).flatten();
         // The panel of perks: each faction's purchase sets, each at its places on the game's
-        // grid of 5 columns of 3, down each column, its buttons' icons (02-engine-core.md, The perk
+        // grid of 5 columns of 3, down each column, its buttons' icons (12-client.md, The perk
         // panel by a choice).
         let mut pages = BTreeMap::new();
         for (faction, faces) in ScienceImport::pages(game)? {
@@ -924,7 +924,7 @@ impl<'r> GameWrite<'r> {
             }
         }
         // Each type's icon, its `ButtonImage`, which a button that stands for its unit shows, as
-        // a container's exit shows its rider (02-engine-core.md, The client orders entries by the
+        // a container's exit shows its rider (12-client.md, The client orders entries by the
         // right click).
         for object in game.objects.objects() {
             let Some(image) = object.button_image() else {
@@ -939,7 +939,7 @@ impl<'r> GameWrite<'r> {
                 look.icon = Some(icon);
             }
         }
-        // The decal of each type's attack its power orders (02-engine-core.md, A radius is a decal
+        // The decal of each type's attack its power orders (12-client.md, A radius is a decal
         // on the ground).
         for object in game.objects.objects() {
             let Some(attack) = object.attack_decal(&game.creation_lists) else {
@@ -966,11 +966,11 @@ impl<'r> GameWrite<'r> {
         let disabled = panel.looped_icon(DISABLED_ANIMATION, disabled, found, losses)?;
         let promotion = Self::promotion_mark(game, &mut panel, found, losses)?;
         // The game draws a bar only over a unit selected or under the cursor
-        // (`Drawable::drawHealthBar`), and marks no hit (02-engine-core.md, The mode chooses its
+        // (`Drawable::drawHealthBar`), and marks no hit (12-client.md, The mode chooses its
         // hit mark).
         // The radar the game draws by a `RadarUpgrade`'s tag, over its `RADAR_CELL_WIDTH` of 128,
         // darkened by `interpolateColorForHeight`'s 0.6, its objects of 2 × 2 texels
-        // (02-engine-core.md, A minimap by a radar tag).
+        // (12-client.md, A minimap by a radar tag).
         let hud = HudFile {
             bars: ShownBars::Selected,
             hit_mark: HitMark::Hidden,
@@ -1137,7 +1137,7 @@ impl<'r> GameWrite<'r> {
         }
     }
 
-    /// The mark over a unit whose level rose, of `GameData.ini`'s level gain (02-engine-core.md, A
+    /// The mark over a unit whose level rose, of `GameData.ini`'s level gain (12-client.md, A
     /// level's rise shows over its unit): its animation, as `found` finds its images, in a loop;
     /// shown for the whole frames `addWorldAnimation` keeps it, its seconds at 30 a second
     /// truncated, and faded over its last 30 (`FRAMES_BEFORE_EXPIRE_TO_FADE`); rising its rise a
@@ -1187,7 +1187,7 @@ impl<'r> GameWrite<'r> {
 
     /// The mark of a disabled unit, as `Drawable` tints one by `DARK_GRAY_DISABLED_COLOR`, −0.5 on
     /// each channel, faded over its tint envelope's 30 frames, 1 s, pauses the animations of its
-    /// draws that need power, and draws `icon` over its bars (02-engine-core.md, A tag marks its
+    /// draws that need power, and draws `icon` over its bars (12-client.md, A tag marks its
     /// unit; 09-zero-hour.md, A disabled unit shows its lightning).
     fn disabled_mark(names: &RulesNames, icon: Option<TagIcon>) -> TagMark {
         let dark = -Num::HALF;
@@ -1233,7 +1233,7 @@ impl<'r> GameWrite<'r> {
     }
 
     /// A mark of the radar's events, as `W3DRadar::drawSingleGenericEvent` draws it
-    /// (02-engine-core.md, Radar events): the radar color table's `colors`; `life_ms`, faded over
+    /// (12-client.md, Radar events): the radar color table's `colors`; `life_ms`, faded over
     /// its last 0.5 s, `secondsBeforeDieToFade`, its whole life when shorter; a radius from half
     /// the radar's width at its creation resolution, `LeftHUD`'s 152 pixels fitted square, in its
     /// 128 cells, shrunk at the pace that ends it in 1.5 s to 6 cells at the least; and turned once
@@ -1268,7 +1268,7 @@ impl<'r> GameWrite<'r> {
     }
 
     /// The power bar of `game`'s `GameData.ini` and the icons `icons` of its fills and needle, as
-    /// `W3DPowerDraw` draws it (02-engine-core.md, The panel shows the power bar); none of no
+    /// `W3DPowerDraw` draws it (12-client.md, The panel shows the power bar); none of no
     /// icons, or of a base, intervals or margin the bar holds none of.
     fn power_bar(game: &ZeroHourRules, icons: &[PanelIcon]) -> Option<PowerBar> {
         let [enough, near, short, needle] = icons else {
@@ -1315,15 +1315,15 @@ impl<'r> GameWrite<'r> {
         converted.extend(production.fired_shots());
         let mut trails = converted.exhausts(&game.weapons);
         // And the systems the treads throw, which a look names as it names a trail
-        // (02-engine-core.md, A tread throws dust while it drives).
+        // (12-client.md, A tread throws dust while it drives).
         let treads = game.objects.objects().flat_map(IniObject::draws);
         trails.extend(treads.flat_map(|draw| draw.tread_dust.iter().flatten().map(String::as_str)));
-        // And the systems a model's states run on its bones (02-engine-core.md, A state runs
+        // And the systems a model's states run on its bones (12-client.md, A state runs
         // systems at its bones).
         let bones = game.objects.objects().flat_map(IniObject::draws);
         trails.extend(bones.flat_map(DrawModule::bone_systems));
         // And the systems an object plays by its damage, and those a body spreads over its bones
-        // (02-engine-core.md, A look plays effects by its unit's damage).
+        // (12-client.md, A look plays effects by its unit's damage).
         let damage = game.objects.objects().flat_map(IniObject::damage_fx);
         trails.extend(damage.flat_map(IniDamageFx::systems));
         let body = game.game_data.body_systems.iter();
@@ -1380,9 +1380,9 @@ impl<'r> GameWrite<'r> {
             losses.drop(ImportLoss::UnnamedLooks { looks: unnamed });
         }
         // Each look's voices and sounds, and who sees it on the minimap, and the music of each
-        // faction's base side (02-engine-core.md, A look names its voices; 02-engine-core.md, A
-        // unit's sound follows what it does; 02-engine-core.md, The minimap is drawn from the
-        // terrain at load; 02-engine-core.md, Music by a choice).
+        // faction's base side (12-client.md, A look names its voices; 12-client.md, A
+        // unit's sound follows what it does; 12-client.md, The minimap is drawn from the
+        // terrain at load; 12-client.md, Music by a choice).
         let bands = LookFlags::damage_bands(&game.game_data)?;
         let afterburner = DeclaredName::new(Airfields::AFTERBURNER.name())
             .expect("an engine tag's name is a name");
@@ -1430,7 +1430,7 @@ impl<'r> GameWrite<'r> {
         let choice = FactionStart::choice();
         let music = sounds.music(choice.clone(), factions)?;
         // EVA's messages in each faction's voice, of the superweapons' public powers' actions
-        // (02-engine-core.md, An announcer tells the player's events).
+        // (12-client.md, An announcer tells the player's events).
         let mut superweapons = BTreeMap::<Superweapon, Vec<DeclaredName>>::new();
         for (power, action) in production.power_actions() {
             let Some(template) = game.powers.named(power) else {
@@ -1476,7 +1476,7 @@ impl<'r> GameWrite<'r> {
         })
     }
 
-    /// The ground the wrecks fall to, by the game's gravity (02-engine-core.md, Wrecks move by the
+    /// The ground the wrecks fall to, by the game's gravity (12-client.md, Wrecks move by the
     /// client's step): an object's friction on the ground, `DEFAULT_FORWARD_FRICTION` and
     /// `DEFAULT_LATERAL_FRICTION`, takes 0.15 of its speed a frame, and it rests below
     /// `STUN_RELIEF_EPSILON`, half a world unit a frame.

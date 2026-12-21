@@ -14,7 +14,7 @@ use crate::view::scene_lights::EXPOSURE;
 use crate::view::scene_view::MatchStages;
 
 /// The map's sky, behind all the world, at the colors its file gives whatever the lights
-/// (02-engine-core.md, A map's sky is a cube of six pictures).
+/// (12-client.md, A map's sky is a cube of six pictures).
 #[derive(Resource, Debug)]
 pub(super) struct ShownSky(Handle<Image>);
 

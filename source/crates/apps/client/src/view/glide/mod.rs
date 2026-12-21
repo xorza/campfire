@@ -22,7 +22,7 @@ pub(crate) enum Glide {
     /// at any speed, at a pause, and after a rollback, which runs the ticks again.
     Ticked { before: Spot, last: Spot },
     /// A unit the client only receives: the spots its states gave it, drawn at the instant the
-    /// client shows received units at, between the two about it (02-engine-core.md, A received
+    /// client shows received units at, between the two about it (12-client.md, A received
     /// unit is drawn on the interpolation timeline).
     Received(StateTrack),
 }
@@ -108,7 +108,7 @@ impl Glide {
 
     /// A received unit's drawing that takes over a drawing standing at `from` on `clock`, whose
     /// first state is `stop`: it glides from there to the state on the timeline, as a stand-in
-    /// hands its place to its projectile (02-engine-core.md, A predicted shot draws a stand-in).
+    /// hands its place to its projectile (12-client.md, A predicted shot draws a stand-in).
     pub(crate) fn handed(from: Spot, stop: StateStop, clock: FrameClock) -> Self {
         let mut track = StateTrack::new(stop);
         if let Some(shown) = clock.shown.filter(|shown| shown.tick() < stop.tick) {

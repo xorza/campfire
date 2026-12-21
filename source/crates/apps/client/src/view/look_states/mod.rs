@@ -61,9 +61,9 @@ pub(crate) mod slot_attack;
 
 /// Draws each unit of a look of states in the state of each of its draws whose conditions best
 /// match its own, which it picks again as what its conditions test changes: its life, its tags, its
-/// destination, its site, its attack, and whether it moved of late (02-engine-core.md, A look is
+/// destination, its site, its attack, and whether it moved of late (12-client.md, A look is
 /// states of conditions); and plays each state's clip by its mode, through a transition between two
-/// states of one, and its idle clips one after another (02-engine-core.md, A state plays its
+/// states of one, and its idle clips one after another (12-client.md, A state plays its
 /// animation by its mode). A state of other models than the last spawns them hidden, and they
 /// replace the last as they are dressed, so the unit is never drawn of none.
 #[derive(Debug)]
@@ -292,7 +292,7 @@ impl LookStates {
     /// The barrels the weapon slot `slot` fires from, of the first of its draws whose shown state,
     /// or the state its transition goes to, names them, of its look in `looks`, and the model
     /// whose nodes they are, none during a transition; none when no draw names them
-    /// (02-engine-core.md, A carried model's barrels are its carrier's).
+    /// (12-client.md, A carried model's barrels are its carrier's).
     pub(crate) fn barrels<'l>(&self, looks: &'l UnitLooks, slot: u8) -> Option<SlotBarrels<'l>> {
         let draws = looks.draws(self.unit_type, self.variation)?.draws();
         self.draws.iter().zip(draws).find_map(|(show, draw)| {
@@ -644,7 +644,7 @@ impl LookStatesPlugin {
     }
 
     /// Moves the clip of each draw of each drawing by the frame's time, but a draw a mark of its
-    /// unit stills (02-engine-core.md, A tag marks its unit), its drawing's walk setting
+    /// unit stills (12-client.md, A tag marks its unit), its drawing's walk setting
     /// the rate of a clip of a stride, and poses its models by it: each model's player plays the
     /// clip's graph, held at the clip's time, and each pivot's own meshes the clip hides at its
     /// frame are hidden, but those its look hides. A state that rises sinks its models by its rise
@@ -807,7 +807,7 @@ impl ClipHiding<'_, '_, '_> {
     /// Hides the mesh nodes of `dressed`'s pivots that the clip of `pose` hides at its frame, but
     /// those its look hides, and shows again those it hid that it no longer hides, the clip's
     /// pivots resolved by their names into `hidden` as the model first plays it; none for a model
-    /// of no pivots (02-engine-core.md, A visibility channel hides its pivot's own meshes).
+    /// of no pivots (12-client.md, A visibility channel hides its pivot's own meshes).
     fn hide(&mut self, dressed: &Dressed, hidden: &mut ClipHidden, pose: ClipPose<'_>) {
         let Some(pivots) = &dressed.pivots else {
             return;

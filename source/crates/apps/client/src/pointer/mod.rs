@@ -98,7 +98,7 @@ impl Pointer<'_, '_> {
 
     /// The point of the ground under the cursor, when the cursor is over the window and the ground:
     /// the drawn ground of a map with heights, else the plane at height 0, or a deck's above it,
-    /// as `W3DView::screenToTerrain` takes a bridge's point over the terrain's (02-engine-core.md,
+    /// as `W3DView::screenToTerrain` takes a bridge's point over the terrain's (12-client.md,
     /// A click over a deck picks its point on the deck).
     pub(crate) fn ground(&self) -> Option<Vec3> {
         let ray = self.ray()?;
@@ -138,7 +138,7 @@ impl Pointer<'_, '_> {
 
     /// Adds to `out` each living unit of the player's own that walks whose ground point shows
     /// within `rect` of the window, in logical pixels, edges included: a drag's, which takes no
-    /// building (02-engine-core.md, A drag selects no building).
+    /// building (12-client.md, A drag selects no building).
     pub(crate) fn own_walkers_within(&self, rect: Rect, out: &mut Vec<StableId>) {
         out.extend(shown_within(
             Some(rect),
@@ -149,7 +149,7 @@ impl Pointer<'_, '_> {
     }
 
     /// Adds to `out` each living unit of the player's own of the type of `unit` that walks, as a
-    /// double click on `unit` takes them, in `area` (02-engine-core.md, Shift adds, a double click
+    /// double click on `unit` takes them, in `area` (12-client.md, Shift adds, a double click
     /// takes a kind).
     /// None for a unit that does not walk, as no mass selection takes a building.
     pub(crate) fn own_kind_of(&self, unit: StableId, area: ShownArea, out: &mut Vec<StableId>) {
@@ -291,7 +291,7 @@ mod tests {
             shown_within(rect, slot, units.into_iter(), takes).collect::<Vec<_>>()
         };
         let walks = |shown: Shown| shown.walks;
-        // A drag takes the walkers inside, not the building (02-engine-core.md, A drag
+        // A drag takes the walkers inside, not the building (12-client.md, A drag
         // selects no building).
         assert_eq!(
             within(Some(rect), Some(own), &walks),

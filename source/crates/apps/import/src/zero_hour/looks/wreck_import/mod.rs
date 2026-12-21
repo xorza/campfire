@@ -32,8 +32,8 @@ use crate::zero_hour::rules::game_time;
 use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::rules::type_name::TypeName;
 
-/// The wrecks of the install's deaths, as each look names them (02-engine-core.md, A death names
-/// its wrecks by phase; 02-engine-core.md, An aircraft's death falls as a wreck): the hulks and the
+/// The wrecks of the install's deaths, as each look names them (12-client.md, A death names
+/// its wrecks by phase; 12-client.md, An aircraft's death falls as a wreck): the hulks and the
 /// debris of the creation lists each phase of a slow death names, and an aircraft's fall with its
 /// own; each model a wreck draws converted as a look's; and what it leaves, written to the losses.
 pub(crate) struct WreckImport<'a> {
@@ -135,7 +135,7 @@ impl<'a> WreckImport<'a> {
     /// Names in `looks` each way of each object's death, its wrecks, its fall and its motion, and
     /// each die that plays as its death starts, its test and its wrecks; a look of a way or a die
     /// whose part the engine cannot hold keeps its ways and its dies, of no wrecks
-    /// (04-capabilities/combat.md, A death takes a way of its type; 02-engine-core.md, A death
+    /// (04-capabilities/combat.md, A death takes a way of its type; 12-client.md, A death
     /// plays by its kind). It counts each slow death and each die it leaves, each exempt status
     /// no tag says, and each weapon of an instant death.
     pub(crate) fn name(
@@ -306,7 +306,7 @@ impl<'a> WreckImport<'a> {
     }
 
     /// The spiral of the helicopter `object`'s `fall`, as `HelicopterSlowDeathBehavior` pushes it
-    /// (02-engine-core.md, An aircraft's death falls as a wreck): its push, a velocity a frame
+    /// (12-client.md, An aircraft's death falls as a wreck): its push, a velocity a frame
     /// over its `Mass` each frame, as `PhysicsBehavior::applyForce` takes a force, in metres a
     /// second squared; its turn and its spin's rates in radians a second, its spin's change in
     /// radians a second, as each change adds its amount over the frames of a second, and its delay

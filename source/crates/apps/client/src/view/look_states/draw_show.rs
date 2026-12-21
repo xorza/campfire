@@ -37,7 +37,7 @@ pub(crate) struct DrawShow {
 /// Whether a draw's clip moves: `Moving` while a frame may pose its models anew; `Settling` for
 /// the one frame its last pose is applied in, as its models' players play it still; and `Held`
 /// once they stopped, which no frame poses until the draw shows anew or a model of it is dressed
-/// (02-engine-core.md, A clip at rest is held).
+/// (12-client.md, A clip at rest is held).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) enum ClipRun {
     #[default]

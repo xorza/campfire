@@ -168,7 +168,7 @@ pub enum PowerDropCause {
     /// Its beam's leftovers: its pulses' reach of units whose centers lie within it alone, its sweep at a computer's or a script's
     /// command, its width's jump to whole as a disabled building's beam starts to narrow, and its
     /// uplink's lights, lists and sounds (04-capabilities/combat.md, A pulse may swell;
-    /// 04-capabilities/production.md, A tied unit may be driven; 02-engine-core.md, A beam may fall
+    /// 04-capabilities/production.md, A tied unit may be driven; 12-client.md, A beam may fall
     /// from orbit).
     BeamLeftovers,
     /// Its marker's weapon bonus is of no frenzy's condition, which no stat of the mode holds, of

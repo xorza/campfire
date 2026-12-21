@@ -19,7 +19,7 @@ pub(crate) struct Conflict {
 
 /// Each research a type's upgrades' conflicts may refuse, by its type and modifier, with what
 /// refuses it, as stats' part of the panel gives them as the client starts; none in a mode of no
-/// stats, whose types have no upgrades (02-engine-core.md, A client module list).
+/// stats, whose types have no upgrades (12-client.md, A client module list).
 #[derive(Resource, Debug, Default)]
 pub(crate) struct UpgradeConflicts(BTreeMap<(UnitType, ModifierId), Conflict>);
 

@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 /// The facts of a player's report, its `report.toml`: the engine release, the mode, the directory
 /// the client read it from, which a replay of the report loads, the map, the session, the last
 /// tick the client ran, whose end it drew, the player slot it plays in, the units it selected,
-/// its camera, and its window's size in pixels (02-engine-core.md, A report is a folder of plain
+/// its camera, and its window's size in pixels (12-client.md, A report is a folder of plain
 /// files).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -34,7 +34,7 @@ impl ReportFile {
 /// A report's camera: its rig's pivot on the ground, yaw and pitch in radians, height, the share of
 /// its pitch's slope it looks down by, and its pivot's level where a scene gave it one, which put
 /// it back exactly, and for a reader its place and its forward in the world
-/// (02-engine-core.md, The camera is the rig's state).
+/// (12-client.md, The camera is the rig's state).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReportCamera {

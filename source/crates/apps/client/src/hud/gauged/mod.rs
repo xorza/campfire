@@ -46,7 +46,7 @@ pub(super) struct Gauged {
 /// A unit's stand and what stands on it: its bars, which a HUD that shows the selected units'
 /// bars alone hides, and, of a unit with a life, the badge of its level and the icon of its
 /// marked tag, which show whether or not it is selected, as Zero Hour's `Drawable::drawIconUI`
-/// draws its icons (02-engine-core.md, A level shows its icon; 02-engine-core.md, A tag's mark
+/// draws its icons (12-client.md, A level shows its icon; 12-client.md, A tag's mark
 /// may show an icon).
 #[derive(Debug, Clone, Copy)]
 pub(super) struct GaugeParts {
@@ -198,7 +198,7 @@ impl Gauged {
     }
 
     /// Takes down the gauges of each drawing torn off its unit, as an aircraft's falls as a wreck
-    /// of its own (02-engine-core.md, An aircraft's death falls as a wreck).
+    /// of its own (12-client.md, An aircraft's death falls as a wreck).
     pub(super) fn take_down_torn(
         mut torn: RemovedComponents<'_, '_, DrawingOf>,
         roots: Roots<'_, '_>,
@@ -396,7 +396,7 @@ impl Gauged {
 
     /// Shows the bars of the units the HUD marks as selected and of the one under the cursor
     /// alone, and hides the others', their stands' badges and icons shown still
-    /// (02-engine-core.md, Bars in screen space). Bars show or hide again only as the marked
+    /// (12-client.md, Bars in screen space). Bars show or hide again only as the marked
     /// units or the pointed unit change, or as they are new.
     pub(super) fn show_selected(
         (marked, pointer): (Res<'_, MarkedUnits>, Pointer<'_, '_>),
@@ -431,7 +431,7 @@ impl Gauged {
 
     /// Turns each gauge stand to face the camera in the world, its up, the gauges' face, toward
     /// the camera's back, its right along the camera's, and scales it so one of its units is a
-    /// pixel of the screen at its depth, as an RTS draws its bars (02-engine-core.md, Bars in
+    /// pixel of the screen at its depth, as an RTS draws its bars (12-client.md, Bars in
     /// screen space). A stand turns in its drawing's root, which turns as its unit faces, so its
     /// own turn takes the root's away. A stand changes again only as the camera, its projection or
     /// the window's height changes, its root moves, or it is new: a window changes as its cursor

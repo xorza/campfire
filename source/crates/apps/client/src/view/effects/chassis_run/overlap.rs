@@ -8,7 +8,7 @@ use crate::view::view_dice::ViewDice;
 
 /// The unit a drawing's crusher drives over, as its chassis on treads rides it: the way to its
 /// center on the ground plane from the crusher's, in metres, the two bodies' radii together, and
-/// how it is ridden (02-engine-core.md, A tread rides over what it drives over).
+/// how it is ridden (12-client.md, A tread rides over what it drives over).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Overlap {
     pub(crate) toward: Vec3,

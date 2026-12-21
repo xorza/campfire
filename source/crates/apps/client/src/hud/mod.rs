@@ -37,14 +37,14 @@ mod unit_ring;
 
 /// Makes the match readable with plain shapes over the drawings: a bar of the life over every unit
 /// with one, or, as the mode's HUD file says, over the selected and the pointed alone, beside it
-/// the icon of the unit's level the HUD file gives (02-engine-core.md, A level shows its icon);
+/// the icon of the unit's level the HUD file gives (12-client.md, A level shows its icon);
 /// under the own avatar's, its other pools, a gold mark over each ability it may learn a rank of,
 /// its cooldowns, a tick for each rank of an ability that ranks up, bright once learned, and a tick
 /// for each charge of an ability with charges, bright while held and filling while it comes back; a
 /// ring where each hit lands; and one overlay of rings under units, one under each unit the player
 /// selected and a wider one under the unit the own avatar attacks; the path of each selected
 /// unit of the player's on waypoints, while the waypoints' modifier is held; and the mark the HUD
-/// file gives a unit whose level rose (02-engine-core.md, A level's rise shows over its unit). It
+/// file gives a unit whose level rose (12-client.md, A level's rise shows over its unit). It
 /// reads the sim's components and changes none, and keeps its own on its drawings.
 #[derive(Debug)]
 pub(crate) struct HudPlugin;
@@ -154,7 +154,7 @@ impl HudPlugin {
         hud.0.bars == ShownBars::Selected
     }
 
-    /// Whether the mode's HUD file marks a hit with a ring (02-engine-core.md, The mode chooses its
+    /// Whether the mode's HUD file marks a hit with a ring (12-client.md, The mode chooses its
     /// hit mark).
     fn marks_hits(hud: Res<'_, MatchHud>) -> bool {
         hud.0.hit_mark == HitMark::Ring

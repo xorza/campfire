@@ -45,7 +45,7 @@ use crate::view::view_tremor::ViewTremor;
 /// which its recall chord returns to. It starts over the middle of the map's
 /// heightmap, or the origin, then over the player's first unit as the client first holds one, as
 /// Zero Hour starts its camera over the player's start, which a shrouded map's middle hides; or
-/// where a replayed report's camera stood, `start` (02-engine-core.md, The camera starts over the
+/// where a replayed report's camera stood, `start` (12-client.md, The camera starts over the
 /// player's first unit). A scene of the match's moves it too, until the player does. It stays over
 /// the match's play area on the heightmap. The window keeps the cursor within it while it has the focus, so the cursor
 /// reaches the edges that scroll, and lets it go when it loses the focus.
@@ -124,7 +124,7 @@ impl PlayerCameraPlugin {
         // No tonemapping: the default one needs lookup tables the client does not build with. With
         // none, Bevy dithers nothing, so the dither its camera requires goes too. Its view copies
         // what the opaque pass drew for the smudges, a frame of none copying nothing
-        // (02-engine-core.md, A smudge bends what lies behind it).
+        // (12-client.md, A smudge bends what lies behind it).
         commands.spawn((
             Camera3d::default(),
             Tonemapping::None,
@@ -172,7 +172,7 @@ impl PlayerCameraPlugin {
 
     /// Saves the rig's pose as the view of each save chord that went down this frame, then sets
     /// the rig to the view of each recall chord that did, within its limits; a view never saved
-    /// recalls nothing (02-engine-core.md, A view is the camera's pose).
+    /// recalls nothing (12-client.md, A view is the camera's pose).
     fn views(
         (keys, input): (Res<'_, ButtonInput<KeyCode>>, Res<'_, InputMap>),
         mut saved: ResMut<'_, SavedViews>,
@@ -304,7 +304,7 @@ impl PlayerCameraPlugin {
     }
 
     /// Puts the camera where the rig says, its pivot on the ground, moved with its pivot by the
-    /// view's shake, in a mode of effects (02-engine-core.md, A shake is an effect's), and turned by
+    /// view's shake, in a mode of effects (12-client.md, A shake is an effect's), and turned by
     /// its tremors, its field of view on the window's shape, and its far plane past the map's far
     /// corner, a power of two, so it seldom moves.
     fn place(

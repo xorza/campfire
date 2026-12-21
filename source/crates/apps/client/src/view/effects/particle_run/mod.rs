@@ -17,7 +17,7 @@ use crate::view::system_id::SystemId;
 use crate::view::view_dice::ViewDice;
 
 /// The particle systems alive and their particles, stepped in whole steps of the book's length
-/// (02-engine-core.md, A system steps as its file says; 02-engine-core.md, A cap by priority, from
+/// (12-client.md, A system steps as its file says; 12-client.md, A cap by priority, from
 /// the file), as Zero Hour's `ParticleSystemManager` updates its systems each logic frame
 /// (`ParticleSystem::update`, `Particle::update` and `Particle::draw` at a frame's time scale of 1,
 /// as GeneralsX gives them). Each slot of a system or a particle is reused once its own goes; a
@@ -58,7 +58,7 @@ pub(crate) struct FeltAt {
 
 /// A sound an effect, a fire, a voice or a unit played: its id, the place it plays at, the player
 /// and the team of the unit that played it, which say who hears it, none for an effect of no
-/// unit's (02-engine-core.md, A sound is an effect), and the entity whose place it follows, none
+/// unit's (12-client.md, A sound is an effect), and the entity whose place it follows, none
 /// for none.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct HeardAt {
@@ -68,7 +68,7 @@ pub(crate) struct HeardAt {
     pub(crate) follows: Option<Entity>,
 }
 
-/// A sound a holder keeps playing (02-engine-core.md, A loop is held): its id, the entity it
+/// A sound a holder keeps playing (12-client.md, A loop is held): its id, the entity it
 /// plays at and follows, the player and the team of the unit it plays for, and the time of the
 /// view's clock until which it holds it; asked again, a play of it the holder still holds is held
 /// to the later time.
@@ -192,7 +192,7 @@ pub(crate) struct Particle {
     carries: Option<u32>,
     pub(crate) position: Vec3,
     /// Its place before its last step, and its place for a particle made in that step, which it
-    /// is drawn between (02-engine-core.md, Particles, wreck pieces and falls are drawn between
+    /// is drawn between (12-client.md, Particles, wreck pieces and falls are drawn between
     /// their last two steps).
     pub(crate) before: Vec3,
     velocity: Vec3,
@@ -218,7 +218,7 @@ pub(crate) struct Particle {
     up_towards_emitter: bool,
     pub(crate) form: ParticleForm,
     /// Where a smudge's middle shows what lies behind, as shares of its side along each of its
-    /// sides from its middle, drawn anew each step (02-engine-core.md, A smudge bends what lies
+    /// sides from its middle, drawn anew each step (12-client.md, A smudge bends what lies
     /// behind it); none for a particle of a texture.
     pub(crate) jitter: Vec2,
     pub(crate) group: GroupId,

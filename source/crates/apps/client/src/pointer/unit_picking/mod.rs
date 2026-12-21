@@ -41,12 +41,12 @@ use crate::view::pixel_scale::PixelScale;
 
 /// The units' picking backend: each frame, the units the ray of each pointer through the match's
 /// camera meets, by their shapes, sent to Bevy's picking as hits of their drawings' roots, ranked
-/// by tier, then depth, then stable id (02-engine-core.md, Picking is a Bevy picking backend).
+/// by tier, then depth, then stable id (12-client.md, Picking is a Bevy picking backend).
 #[derive(Debug)]
 pub(crate) struct UnitPickingPlugin;
 
 /// The living units the mouse's ray meets this frame, ranked as the hover ranks them, the first
-/// on top (02-engine-core.md, One ranked list for the client's queries).
+/// on top (12-client.md, One ranked list for the client's queries).
 #[derive(Resource, Debug, Default)]
 pub(crate) struct UnderMouse(Vec<Pointed>);
 
@@ -54,7 +54,7 @@ pub(crate) struct UnderMouse(Vec<Pointed>);
 /// against the match's tags: the tiers' filters, a unit in the tier of the first that selects it
 /// and one none selects in a last tier, and the least radius on the screen in pixels; one tier
 /// and no least size until the match's names come, or for a file that names a tag the match
-/// lacks (02-engine-core.md, The mode chooses its picking).
+/// lacks (12-client.md, The mode chooses its picking).
 #[derive(Resource, Debug, Default)]
 pub(crate) struct UnitPicking {
     filters: Box<[Filter]>,

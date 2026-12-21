@@ -13,7 +13,7 @@ use crate::shell_campaign::ShellCampaign;
 
 /// A mode's `client/shell.toml`: the shell the client opens with no session, its main menu, the
 /// setup of a match, the options menu and the lobby its menu opens, if any, and the campaigns its
-/// buttons play; a mode of no file has no shell (02-engine-core.md, The shell file binds the
+/// buttons play; a mode of no file has no shell (12-client.md, The shell file binds the
 /// menus).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ShellFile {

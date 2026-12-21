@@ -10,7 +10,7 @@ use crate::view::effects::type_way::TypeWay;
 use crate::view::effects::wreck_run::WreckPlay;
 use crate::view::float_num::FloatNum;
 
-/// The aircraft that fall as wrecks, the client's alone (02-engine-core.md, An aircraft's death
+/// The aircraft that fall as wrecks, the client's alone (12-client.md, An aircraft's death
 /// falls as a wreck): each drawing torn off its unit as its death started, falling at its type's
 /// share of the effects' gravity, rolling or spiralling, which plays its hit as it meets the drawn
 /// ground and its blow-up its delay after, then goes.
@@ -293,7 +293,7 @@ impl Falling {
     }
 
     /// Where it stands and how it turns the share `fraction` of the way from before its last
-    /// step to after it (02-engine-core.md, Particles, wreck pieces and falls are drawn between
+    /// step to after it (12-client.md, Particles, wreck pieces and falls are drawn between
     /// their last two steps).
     pub(crate) fn transform(&self, fraction: f32) -> Transform {
         let at = self.before.translation.lerp(self.at, fraction);

@@ -5,7 +5,7 @@ use campfire_units::MatchDecks;
 use crate::view::float_num::FloatNum;
 
 /// The surfaces of the living decks the client holds, the map's and its units', which a click
-/// picks its point on, as the order it gives aims there (02-engine-core.md, A click over a deck
+/// picks its point on, as the order it gives aims there (12-client.md, A click over a deck
 /// picks its point on the deck).
 #[derive(SystemParam)]
 pub(super) struct DeckSurfaces<'w> {

@@ -18,7 +18,7 @@ use crate::window_layouts::drawn_layout::DrawnLayout;
 use crate::window_layouts::drawn_window::DrawnWindow;
 
 /// The lobby's entry of the player's name: the entity of its text, and whether it held the focus
-/// at the last frame, so a loss of it takes the name (02-engine-core.md, The name is a setting).
+/// at the last frame, so a loss of it takes the name (12-client.md, The name is a setting).
 #[derive(Resource, Debug)]
 pub(crate) struct NameEntry {
     pub(super) text: Entity,

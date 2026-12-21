@@ -43,7 +43,7 @@ pub(crate) struct SlotAttack {
 
 impl AttackParts<'_> {
     /// What the phase of `slot` reads of the unit. Its shot's tick is the one its effect played
-    /// in (02-engine-core.md, A shot plays in its tick's first prediction).
+    /// in (12-client.md, A shot plays in its tick's first prediction).
     pub(crate) fn slot(&self, slot: u8) -> SlotAttack {
         let under_way = matches!(
             self.progress.in_progress(),

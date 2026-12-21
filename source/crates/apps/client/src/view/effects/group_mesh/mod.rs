@@ -73,7 +73,7 @@ pub(crate) struct GroupMesh {
 }
 
 /// What a group draws with: a file material, or the smudges' material, whose mesh carries each
-/// vertex's jitter as its second texture coordinates (02-engine-core.md, A smudge bends what lies
+/// vertex's jitter as its second texture coordinates (12-client.md, A smudge bends what lies
 /// behind it).
 #[derive(Debug)]
 enum GroupMaterial {
@@ -334,7 +334,7 @@ impl GroupMesh {
 
     /// Makes its mesh of `quads`, whose buffers it takes, and its entity. Particles hold the box
     /// about them, written each frame, so the transparent phase orders their group by where
-    /// they are (02-engine-core.md, The ground's overlays draw first of the blended meshes);
+    /// they are (12-client.md, The ground's overlays draw first of the blended meshes);
     /// marks lie over the whole ground and are never culled.
     fn make(
         &self,

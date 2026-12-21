@@ -612,7 +612,7 @@ impl UpgradeImport {
                 ("subobjects".to_owned(), ImportedModifier::tagged(&tag()?))
             }
             // An upgrade that swaps its object's command set gives the tag its look's panel of
-            // that set tests (02-engine-core.md, An upgrade swaps a look's panel).
+            // that set tests (12-client.md, An upgrade swaps a look's panel).
             UpgradeEffect::CommandSet { set: Some(_), .. } => {
                 ("commandset".to_owned(), ImportedModifier::tagged(&tag()?))
             }

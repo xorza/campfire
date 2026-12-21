@@ -9,11 +9,11 @@ use crate::spread::Spread;
 
 /// An effect a weapon or a death plays: the particle systems it starts, each as its entry says,
 /// in their order, the sounds it plays at its place, each by its name in the effects file
-/// (02-engine-core.md, A sound is an effect), the strength it shakes the view by at its place
-/// (02-engine-core.md, A shake is an effect's), the lights it pulses there (02-engine-core.md, A
+/// (12-client.md, A sound is an effect), the strength it shakes the view by at its place
+/// (12-client.md, A shake is an effect's), the lights it pulses there (12-client.md, A
 /// light pulse is a Bevy point light), the scorches it marks the ground with there
-/// (02-engine-core.md, A scorch is a mark of the ground), and the tracers it shoots toward its
-/// target, played at one (02-engine-core.md, A tracer is a streak toward the target).
+/// (12-client.md, A scorch is a mark of the ground), and the tracers it shoots toward its
+/// target, played at one (12-client.md, A tracer is a streak toward the target).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EffectList {

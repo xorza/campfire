@@ -26,12 +26,12 @@ use crate::radius_decal::RadiusDecal;
 /// a field the file does not give, shows every unit's bars, a ring for each hit, the default grid,
 /// a bar of progress, the default minimap, no level, no power bar, no flash, no button and no control bar,
 /// each part in its corner, no message, no caption, no chat, no diplomacy screen, nothing over a unit that
-/// rises and no guard's radius (02-engine-core.md, Bars in screen space;
-/// 02-engine-core.md, The mode chooses its hit mark; 02-engine-core.md, A look places its buttons;
-/// 02-engine-core.md, A level shows its icon; 02-engine-core.md, The panel shows the power bar;
-/// 02-engine-core.md, A button's clock shows what remains; 02-engine-core.md, The control bar is a
-/// layout; 08-sessions.md, Chat; 02-engine-core.md, The diplomacy screen; 02-engine-core.md, A
-/// level's rise shows over its unit; 02-engine-core.md, An aimed action shows its radius).
+/// rises and no guard's radius (12-client.md, Bars in screen space;
+/// 12-client.md, The mode chooses its hit mark; 12-client.md, A look places its buttons;
+/// 12-client.md, A level shows its icon; 12-client.md, The panel shows the power bar;
+/// 12-client.md, A button's clock shows what remains; 12-client.md, The control bar is a
+/// layout; 08-sessions.md, Chat; 12-client.md, The diplomacy screen; 12-client.md, A
+/// level's rise shows over its unit; 12-client.md, An aimed action shows its radius).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct HudFile {
@@ -94,7 +94,7 @@ pub enum ShownBars {
 
 /// Whether the HUD shows the button of the player's idle workers, which shows their count, dimmed
 /// at none, and selects the next as the idle worker key does, as StarCraft II's counts them
-/// (02-engine-core.md, The idle worker key and button take the next idle worker).
+/// (12-client.md, The idle worker key and button take the next idle worker).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum IdleWorkers {

@@ -12,7 +12,7 @@ pub(crate) struct LobbyPeople {
 
 impl LobbyPeople {
     /// The most players it holds: a presence of another past them is dropped, so a relay that
-    /// sends many costs the lobby no more (02-engine-core.md, One subscription reads the lobby).
+    /// sends many costs the lobby no more (12-client.md, One subscription reads the lobby).
     pub(crate) const MOST: usize = 256;
 
     /// Takes `presence` if it is of the lobby of `mode`, live at `now`, in Unix seconds, and

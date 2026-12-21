@@ -51,7 +51,7 @@ use crate::zero_hour::rules::import_name::ImportName;
 use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::stages::combat_import::converted_shot::{ConvertedShot, WeaponShot};
 
-/// The install's particle systems and effect lists as the engine's effects file (02-engine-core.md,
+/// The install's particle systems and effect lists as the engine's effects file (12-client.md,
 /// Effects are a format of the engine; 09-zero-hour.md, The import hands the client consistent
 /// effects): each list of the systems its nuggets start, and each system a list or another system
 /// starts, those of its losses dropped and counted, each name resolved to a system it
@@ -164,7 +164,7 @@ impl EffectsImport {
     /// A scorch's lift over the terrain, a tenth of a height step, `MAP_HEIGHT_SCALE / 10`.
     const SCORCH_LIFT: f32 = 10.0 / 16.0 / 10.0;
 
-    /// The effects of `sources`, each list's sounds of `sounds` (02-engine-core.md, A sound is an
+    /// The effects of `sources`, each list's sounds of `sounds` (12-client.md, A sound is an
     /// effect); an error for two systems or two lists whose names give one, a texture of a name no
     /// package path holds, or a number not finite.
     pub(crate) fn of<F, R, W>(
@@ -192,7 +192,7 @@ impl EffectsImport {
                 continue;
             }
             // A drawable's particles draw nothing, as the game's draw passes over their system
-            // (02-engine-core.md, Streaks and volumes are particles drawn otherwise).
+            // (12-client.md, Streaks and volumes are particles drawn otherwise).
             if system.kind == ParticleKind::Drawable {
                 continue;
             }
@@ -402,14 +402,14 @@ impl EffectsImport {
 
     /// Names, in `looks`, the effects each unit type of an object of `objects` plays as it dies, of
     /// the lists it holds: each way's, as the wrecks' import named its ways, the FX lists of its
-    /// slow death's `INITIAL`, `MIDPOINT` and `FINAL` phases (02-engine-core.md, A death plays its
+    /// slow death's `INITIAL`, `MIDPOINT` and `FINAL` phases (12-client.md, A death plays its
     /// phases), or an aircraft's fall's; each die's, an `FXListDie`'s `DeathFX` and an
-    /// `InstantDeathBehavior`'s FX lists, a die that plays nothing left (02-engine-core.md, A
+    /// `InstantDeathBehavior`'s FX lists, a die that plays nothing left (12-client.md, A
     /// death plays by its kind), and its ways left when none plays anything; and what its
     /// treads do, their particle systems of the file and their track: its marks' texture, which
     /// `texture` finds and the import converts, of the look's width, or the game's
-    /// `DEFAULT_TRACK_SPACING` for a model of no tread bones (02-engine-core.md, A tread throws
-    /// dust while it drives; 02-engine-core.md, A tread lays track marks). It counts what it leaves
+    /// `DEFAULT_TRACK_SPACING` for a model of no tread bones (12-client.md, A tread throws
+    /// dust while it drives; 12-client.md, A tread lays track marks). It counts what it leaves
     /// of each: a fall's phases, a tread's system the file lacks and a texture no archive holds.
     /// An error for an object of no name a package holds.
     pub(crate) fn name_deaths(
@@ -569,8 +569,8 @@ impl EffectsImport {
     /// loop of it counted, and, of a shot of no projectile, its hit's list; and, in `units`, what
     /// the type of its projectile plays, its hit's list where it ends, its exhaust as it flies,
     /// each of those the file holds, and the stream its `ProjectileStreamName`'s object draws
-    /// (02-engine-core.md, A stream is a look of its shots); and of a shot of no projectile, the
-    /// beam its `LaserName`'s object draws (02-engine-core.md, A beam is a look of
+    /// (12-client.md, A stream is a look of its shots); and of a shot of no projectile, the
+    /// beam its `LaserName`'s object draws (12-client.md, A beam is a look of
     /// its shot). None for an action that plays nothing.
     pub(crate) fn action_looks<'d, C, T, R, W>(
         &mut self,
@@ -764,7 +764,7 @@ impl EffectsImport {
 
     /// The beam each cannon's beam object of `objects` draws from orbit, `ORBITAL_BEAM_Z_OFFSET`
     /// above it, of its laser's strips, set in `units`, the looks by their types' names
-    /// (02-engine-core.md, A beam may fall from orbit).
+    /// (12-client.md, A beam may fall from orbit).
     pub(crate) fn orbit_looks(
         &mut self,
         objects: &ObjectIni,
@@ -912,7 +912,7 @@ impl EffectsImport {
         }
     }
 
-    /// The pulse of the list `list` that `nugget` makes (02-engine-core.md, A light pulse is a Bevy
+    /// The pulse of the list `list` that `nugget` makes (12-client.md, A light pulse is a Bevy
     /// point light): its color's channels as shares of 255, its times in frames, as the game turns
     /// them; none, counted, for one too small to light anything, whose inner radius of 1 and
     /// radius add to less than `LEAST_PULSE`, or that never falls, of a fall of no frame. A pulse
@@ -948,7 +948,7 @@ impl EffectsImport {
         })
     }
 
-    /// The scorch of the list `list` that `nugget` makes (02-engine-core.md, A scorch is a mark of
+    /// The scorch of the list `list` that `nugget` makes (12-client.md, A scorch is a mark of
     /// the ground): of its cell, or of the four scorches' at random, as
     /// `TerrainScorchFXNugget::doFXPos` draws one from `SCORCH_1` to `SCORCH_4`; none, counted, for
     /// one of no radius, which draws nothing a mark can show, or of a radius not finite.
@@ -976,7 +976,7 @@ impl EffectsImport {
         })
     }
 
-    /// The tracer of the list `list` that `nugget` makes (02-engine-core.md, A tracer is a streak
+    /// The tracer of the list `list` that `nugget` makes (12-client.md, A tracer is a streak
     /// toward the target): its color's channels as shares of 255, its chance at most 1, its speed
     /// its own, or that of the first of `speeds`, the speeds of the weapons that fire the list,
     /// counted where they differ; none, counted, for one that never shows, of no chance, no

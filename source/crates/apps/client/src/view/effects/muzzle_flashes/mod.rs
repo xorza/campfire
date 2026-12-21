@@ -11,7 +11,7 @@ use crate::view::view_clock::ViewClock;
 
 /// The muzzle flashes shots show, each node until the time it hides again, as Zero Hour shows a
 /// barrel's flash while its recoil starts and hides it each frame after (`W3DModelDraw::
-/// handleClientRecoil`) (02-engine-core.md, A shot shows its barrel's flash).
+/// handleClientRecoil`) (12-client.md, A shot shows its barrel's flash).
 #[derive(Resource, Debug, Default)]
 pub(crate) struct MuzzleFlashes {
     shown: Vec<ShownFlash>,

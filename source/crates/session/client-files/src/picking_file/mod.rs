@@ -8,7 +8,7 @@ use crate::client_path;
 /// A mode's `client/picking.toml`: the tiers that rank the units under the pointer, a unit in
 /// the tier of the first filter that selects it and one no filter selects in a last tier, and
 /// the least radius on the screen a unit's shape widens to; a mode of no file, or a field the
-/// file does not give, has one tier and no least size (02-engine-core.md, The mode chooses its
+/// file does not give, has one tier and no least size (12-client.md, The mode chooses its
 /// picking).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]

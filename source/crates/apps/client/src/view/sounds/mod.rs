@@ -89,12 +89,12 @@ mod timer_watch;
 mod type_sounds;
 mod unit_sound_state;
 
-/// The match's sounds (02-engine-core.md, The client plays by Bevy's audio; 02-engine-core.md, A
-/// sound falls off as the release game's and fades to its range's end; 02-engine-core.md, The
-/// listener is the game's microphone; 02-engine-core.md, A look names its voices;
-/// 02-engine-core.md, Music by a choice; 02-engine-core.md, A play is its portions;
-/// 02-engine-core.md, A loop is held; 02-engine-core.md, A unit's sound follows what it does;
-/// 02-engine-core.md, An announcer tells the player's events): each sound an effect, a fire, a
+/// The match's sounds (12-client.md, The client plays by Bevy's audio; 12-client.md, A
+/// sound falls off as the release game's and fades to its range's end; 12-client.md, The
+/// listener is the game's microphone; 12-client.md, A look names its voices;
+/// 12-client.md, Music by a choice; 12-client.md, A play is its portions;
+/// 12-client.md, A loop is held; 12-client.md, A unit's sound follows what it does;
+/// 12-client.md, An announcer tells the player's events): each sound an effect, a fire, a
 /// voice, a unit or the announcer plays, or a holder holds, starts once the frame's
 /// effects ran, if its player hears it there, its files loaded and its limit leaves room, its first
 /// file as its pick draws it, at a volume and a pitch drawn of its ranges, and plays its portions;
@@ -502,7 +502,7 @@ impl SoundsPlugin {
     /// Asks each voice of the frame: each voice the player's pick and orders ask of the
     /// selection, of its first unit of one, the created voice of each unit of the player's
     /// that a producer made, and the sound of each unit's rise, at the unit, its owner's
-    /// (02-engine-core.md, A level's rise shows over its unit).
+    /// (12-client.md, A level's rise shows over its unit).
     fn voice(
         own: OwnPlayer<'_, '_>,
         (selection, index): (Res<'_, Selection>, Res<'_, EntityIndex>),
@@ -577,8 +577,8 @@ impl SoundsPlugin {
 
     /// Steps the sounds of each drawn unit of a type of them, its state added to its drawing's root
     /// as the root comes, and asks their plays at the root, following it: one held while its sound
-    /// holds, and one played once as its sound starts to hold (02-engine-core.md, A unit's sound
-    /// follows what it does; 02-engine-core.md, A turret turns for two ticks).
+    /// holds, and one played once as its sound starts to hold (12-client.md, A unit's sound
+    /// follows what it does; 12-client.md, A turret turns for two ticks).
     fn unit_sounds(
         (time, rate, received): (
             Res<'_, Time<ViewClock>>,
@@ -669,7 +669,7 @@ impl SoundsPlugin {
     }
 
     /// Tells the announcer the frame's events, of the player's own alone, a spectator hearing none
-    /// (02-engine-core.md, An announcement tells what its player's client sees): the value the
+    /// (12-client.md, An announcement tells what its player's client sees): the value the
     /// player holds of its choice, once it holds one; each attack the minimap marked on a unit of
     /// the player's; whether its power is short; and every player's public cooldowns, each whose
     /// it is to the player, an enemy's for a hostile one's and an ally's for another's, as `Eva`
@@ -1039,7 +1039,7 @@ impl SoundsPlugin {
     }
 
     /// Whether a play of a sound of `cull` and `range` at `at` goes unheard as it starts, the
-    /// listener at `listener` and its player seeing by `sight` (02-engine-core.md, A sound is not
+    /// listener at `listener` and its player seeing by `sight` (12-client.md, A sound is not
     /// heard past its range or where its player does not see): from its range's end on, of a sound
     /// that culls far plays, as `SoundManager::canPlayNow` culls one at its `MaxRange`; and where
     /// its player does not see, of a sound that culls unseen ones.
@@ -1062,9 +1062,9 @@ impl SoundsPlugin {
     /// at the entity's place, and cuts it as the entity goes, as `processPlayingList` stops a play
     /// that lost its object's place; cuts a positional one from its range's end on, of a sound that
     /// culls far plays, as `MilesAudioManager::processPlayingList` stops a play its distance
-    /// silences (02-engine-core.md, A sound is not heard past its range or where its player does
+    /// silences (12-client.md, A sound is not heard past its range or where its player does
     /// not see); and releases the held plays: one past its time stops, its holder's cut forgotten
-    /// (02-engine-core.md, A loop is held).
+    /// (12-client.md, A loop is held).
     fn release(
         (time, book, hearing): (
             Res<'_, Time<ViewClock>>,
@@ -1124,7 +1124,7 @@ impl SoundsPlugin {
     }
 
     /// Pauses the match's plays while the match stands, and plays them on as it runs again
-    /// (02-engine-core.md, A pause stills the match's sounds).
+    /// (12-client.md, A pause stills the match's sounds).
     fn pause(
         (frame, sounds): (Res<'_, Time<Virtual>>, Res<'_, MatchSounds>),
         mut pause: Local<'_, Option<MatchPause>>,
@@ -1170,7 +1170,7 @@ impl Heard {
 }
 
 impl Sight<'_> {
-    /// Whether the player sees `at` (02-engine-core.md, A sound is not heard past its range or
+    /// Whether the player sees `at` (12-client.md, A sound is not heard past its range or
     /// where its player does not see): everywhere of no vision or as a spectator; past the grid,
     /// nowhere, as no cell there is clear.
     fn sees(self, at: Vec3) -> bool {
@@ -1193,7 +1193,7 @@ impl TypeVoices {
 }
 
 /// Whether `at` stands in the view of the camera of `camera`, as `AudioManager::isOnScreen` asks
-/// it of the view: in front of it, within its frame (02-engine-core.md, A play off the screen is
+/// it of the view: in front of it, within its frame (12-client.md, A play off the screen is
 /// muffled).
 fn on_screen((camera, place): (&Camera, &GlobalTransform), at: Vec3) -> bool {
     camera.world_to_ndc(place, at).is_some_and(in_frame)
@@ -1256,7 +1256,7 @@ fn hears(
 /// draw times its class's of `volumes`, the flat sounds' or the speech's, at most 1, as OpenAL
 /// clamps a source's gain to its `AL_MAX_GAIN` of 1, which only a change of its sound's volume
 /// changes while it plays; one at the place `at` none, until the mix hears it from the listener
-/// (02-engine-core.md, The speech is a class of its own; 03-game-scripting.md, A mode's sounds are
+/// (12-client.md, The speech is a class of its own; 03-game-scripting.md, A mode's sounds are
 /// its declared ones).
 fn start_volume(volume: f32, at: Option<Vec3>, class: SoundClass, volumes: SoundVolumes) -> Volume {
     let share = match class {
@@ -1284,7 +1284,7 @@ fn class_shares(volumes: SoundVolumes, mix: &MatchMix) -> SoundVolumes {
 /// The share of a positional sound's volume at `distance` from the listener: all of it up to
 /// `full`; past it `full / distance`, as the release game falls off, times `1 − ((distance − full)
 /// / (silent − full))⁴`, TheSuperHackers' fade in place of its cut; and none from `silent`
-/// (02-engine-core.md, A sound falls off as the release game's and fades to its range's end).
+/// (12-client.md, A sound falls off as the release game's and fades to its range's end).
 fn fade(distance: f32, full: f32, silent: f32) -> f32 {
     if distance >= silent {
         0.0

@@ -23,13 +23,13 @@ use crate::view::match_colors::MatchColors;
 /// The material of a model's glTF material: its standard material, as Bevy draws the glTF
 /// material, drawn with its extras' blend, depth write, alpha test and depth bias, which the
 /// standard material alone cannot all say, and painted by its mesh's tag, the color its unit
-/// wears, and its tint (02-engine-core.md, Match colors in the one material).
+/// wears, and its tint (12-client.md, Match colors in the one material).
 pub(crate) type FileMaterial = ExtendedMaterial<StandardMaterial, FileBlend>;
 
 /// What a material's extras say past the standard material: how its color meets what is behind it,
 /// whether it writes depth, the alpha below which it is not drawn, 0 for none, how its wearer's
 /// color paints it, the match's colors its mesh's tag names, the match's fog and its frame, which darken it
-/// where its player's team does not see (02-engine-core.md, The fog is the one material's), and
+/// where its player's team does not see (12-client.md, The fog is the one material's), and
 /// where it stands among the meshes Bevy blends.
 #[derive(Asset, AsBindGroup, Reflect, Debug, Clone, PartialEq)]
 #[bind_group_data(FileBlendKey)]
@@ -241,7 +241,7 @@ impl FileBlend {
 
     /// The material the decals of radii draw in over the ground, of `texture` tinted by each
     /// vertex's color, blended by its alpha and unlit: as the ground's marks, but after the water,
-    /// its depth biased by `bias` over the ground's quads (02-engine-core.md, A radius is a decal
+    /// its depth biased by `bias` over the ground's quads (12-client.md, A radius is a decal
     /// on the ground).
     pub(crate) fn decals(texture: Handle<Image>, bias: i32) -> FileMaterial {
         let base = StandardMaterial {
@@ -254,7 +254,7 @@ impl FileBlend {
         decals
     }
 
-    /// The material particles of `texture` draw in, in `blend` (02-engine-core.md, Particles run on
+    /// The material particles of `texture` draw in, in `blend` (12-client.md, Particles run on
     /// the CPU and draw as billboards of the one material): the texture tinted by each vertex's
     /// color, unlit, of both faces, writing no depth, and painted by no wearer.
     pub(crate) fn particles(texture: Handle<Image>, blend: Blend) -> FileMaterial {

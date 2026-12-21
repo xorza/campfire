@@ -137,7 +137,7 @@ pub(crate) struct CommandLine {
 #[derive(Debug, clap::Subcommand)]
 enum Play {
     /// Opens the mode's shell, its main menu, where the player sets up a match and plays it
-    /// (02-engine-core.md, The shell is a client of no session)
+    /// (12-client.md, The shell is a client of no session)
     Shell(Shell),
     /// Joins a session on a server, as its listing gives it
     Join(Join),

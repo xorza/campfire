@@ -99,7 +99,7 @@ impl MaterialKey {
     /// the one material; 09-zero-hour.md, A full emissive light draws the texture alone); and, for
     /// a triangle of no texture under a shader that textures, of what its shader draws of the null
     /// vector. Its extras go in its extension when its shader is more than glTF's material says
-    /// (02-engine-core.md, Material extras in a glTF extension).
+    /// (12-client.md, Material extras in a glTF extension).
     pub(super) fn convert(
         &self,
         name: &str,

@@ -4,7 +4,7 @@ use bevy::math::Vec3;
 use crate::view::effects::effect_book::SoundId;
 
 /// The plays the mode's scripts and the announcer ask, each until its files load, as a speech's
-/// load at its first play (02-engine-core.md, The effects load as the match starts, a speech and a
+/// load at its first play (12-client.md, The effects load as the match starts, a speech and a
 /// track at their first play): the oldest first, at most `MOST`, past which the oldest goes.
 #[derive(Debug, Default)]
 pub(super) struct AskedPlays(Vec<AskedPlay>);
@@ -19,7 +19,7 @@ pub(super) struct AskedPlay {
 
 /// Who asked a play, which its entity keeps: the mode's scripts; their speech that plays alone,
 /// while which no other speech is asked; or the announcer, who speaks while it plays
-/// (02-engine-core.md, An announcement waits its turn).
+/// (12-client.md, An announcement waits its turn).
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum AskedBy {
     Mode,

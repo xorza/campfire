@@ -3,7 +3,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// A set of conditions a state is drawn for: the names of the conditions of a test it names, and
 /// how many conditions of its game it also names that no test says, which no unit holds, so each
-/// counts as one it lacks (02-engine-core.md, A set counts the conditions no test says). A units
+/// counts as one it lacks (12-client.md, A set counts the conditions no test says). A units
 /// file writes a set of none of them as its list of names, `["damaged", "night"]`, and one of some
 /// as `{ names = ["damaged"], untested = 1 }`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

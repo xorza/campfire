@@ -6,7 +6,7 @@ use bevy::reflect::TypePath;
 use bevy::render::render_resource::AsBindGroup;
 use bevy::shader::ShaderRef;
 
-/// The material of the smudges' mesh (02-engine-core.md, A smudge bends what lies behind it): it
+/// The material of the smudges' mesh (12-client.md, A smudge bends what lies behind it): it
 /// reads what the opaque pass drew, which Bevy's transmissive phase copies for it, and mixes by
 /// its alpha, its shader drawing what lies behind each square; of no binding of its own, its
 /// vertices carrying each smudge's tint, alpha and jitter.

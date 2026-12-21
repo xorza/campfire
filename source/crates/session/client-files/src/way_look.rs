@@ -8,10 +8,10 @@ use crate::death_wrecks::DeathWrecks;
 /// What a way of a type's death plays, each effect by its name in the effects file: as its unit
 /// dies, at a draw between 35 % and 65 % of the time its death keeps it, and as it goes, of each
 /// phase one list drawn at random, as Zero Hour's slow death plays an FX list in its `INITIAL`,
-/// `MIDPOINT` and `FINAL` phases (02-engine-core.md, A death plays its phases); the wrecks each
-/// phase throws; an aircraft's fall (02-engine-core.md, A death names its wrecks by phase;
-/// 02-engine-core.md, An aircraft's death falls as a wreck); and how its drawing moves while its
-/// death keeps it (02-engine-core.md, A dying look may sink, collapse or fall).
+/// `MIDPOINT` and `FINAL` phases (12-client.md, A death plays its phases); the wrecks each
+/// phase throws; an aircraft's fall (12-client.md, A death names its wrecks by phase;
+/// 12-client.md, An aircraft's death falls as a wreck); and how its drawing moves while its
+/// death keeps it (12-client.md, A dying look may sink, collapse or fall).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WayLook {

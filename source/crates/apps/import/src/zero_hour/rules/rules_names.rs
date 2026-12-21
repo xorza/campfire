@@ -303,7 +303,7 @@ pub(crate) struct RulesNames {
     pub(crate) ignitable: FilterData,
     pub(crate) trainable: DeclaredName,
     /// The tag of a unit that gives its player a radar, which the minimap shows by
-    /// (02-engine-core.md, A minimap by a radar tag).
+    /// (12-client.md, A minimap by a radar tag).
     pub(crate) radar: DeclaredName,
     /// The tag of a unit that may stealth, which a `StealthUpgrade` gives and a stealth of
     /// `InnateStealth = No` requires, and of a detector, of the property `detects`

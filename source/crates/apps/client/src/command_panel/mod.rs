@@ -95,9 +95,9 @@ mod radius_cursor;
 mod shown;
 pub(crate) mod upgrade_conflicts;
 
-/// The command panel (02-engine-core.md, A command panel from the actions; 02-engine-core.md, A key
-/// presses a shown button; 02-engine-core.md, A tooltip tells what an icon hides;
-/// 02-engine-core.md, The panel's commands are the engine's orders): it shows the first selected
+/// The command panel (12-client.md, A command panel from the actions; 12-client.md, A key
+/// presses a shown button; 12-client.md, A tooltip tells what an icon hides;
+/// 12-client.md, The panel's commands are the engine's orders): it shows the first selected
 /// unit, in stable id order, of the player's own that has a button or is a site. It shows the
 /// player's amount of each of the mode's resources; the unit's buttons in the HUD file's grid, at
 /// the places its look gives, or a look of none its trains, builds and researches in slot order,
@@ -109,11 +109,11 @@ pub(crate) mod upgrade_conflicts;
 /// key with no modifier that a shown button's look gives, presses it: a train or a research orders
 /// the unit alone to start it; a build starts the build preview; a sale, a stop and an evacuation
 /// order the selection at once; a rider's button orders its container to let it out
-/// (02-engine-core.md, The client orders entries by the right click); an attack move and a rally
+/// (12-client.md, The client orders entries by the right click); an attack move and a rally
 /// take the point the next left click on the ground picks, a right click or the drop chord dropping
 /// it; the beacon's key, or a left click on the bar's window of it, takes the point of the
 /// player's beacon so (04-capabilities/control.md, Beacons). It stands in the window's bottom right
-/// corner, or in the control bar's windows once the bar lays (02-engine-core.md, The HUD's parts
+/// corner, or in the control bar's windows once the bar lays (12-client.md, The HUD's parts
 /// draw in the bar's windows).
 #[derive(Debug)]
 pub(crate) struct CommandPanelPlugin;
@@ -205,7 +205,7 @@ enum LineText {
 }
 
 /// Where the panel's cells draw: in the rows of its own panel in the window's corner, which shows
-/// while it shows a unit; or in the control bar's windows (02-engine-core.md, The HUD's parts draw
+/// while it shows a unit; or in the control bar's windows (12-client.md, The HUD's parts draw
 /// in the bar's windows).
 #[derive(Debug)]
 enum CellHome {

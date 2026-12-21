@@ -14,9 +14,9 @@ use crate::view::sounds::low_pass::LowPass;
 use crate::view::sounds::play_portions::{PlayPortions, Portion};
 
 /// A play of a sound as one source of Bevy's audio, its portions one after another, each file
-/// starting on the sample after the last one's end (02-engine-core.md, A play is one source): the
+/// starting on the sample after the last one's end (12-client.md, A play is one source): the
 /// sources of its event, its portions as they stand at its start, its stop, and the share of each
-/// file's highest frequency its low pass lets through, none for none (02-engine-core.md, A play off
+/// file's highest frequency its low pass lets through, none for none (12-client.md, A play off
 /// the screen is muffled).
 #[derive(Asset, TypePath, Debug)]
 pub(super) struct SoundPlay {

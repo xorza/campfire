@@ -38,7 +38,7 @@ pub struct ClientUnit {
     pub draws: Vec<LookDraw>,
     /// By its type's variations' order, what a unit of each draws in place of the look's own;
     /// none for a look that does not vary, whose own a unit of any variation draws, as a build
-    /// preview and a client object do (02-engine-core.md, A look varies by its unit's variation).
+    /// preview and a client object do (12-client.md, A look varies by its unit's variation).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub variations: Vec<LookVariation>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -51,7 +51,7 @@ pub struct ClientUnit {
     /// (04-capabilities/combat.md, A turret may pitch).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turret_pitch: Option<String>,
-    /// The tires its models turn as its unit drives, of a look of a chassis (02-engine-core.md, A
+    /// The tires its models turn as its unit drives, of a look of a chassis (12-client.md, A
     /// look's tires turn as its unit drives).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tires: Option<TireLook>,
@@ -60,15 +60,15 @@ pub struct ClientUnit {
     /// slot A in each of its sets (09-zero-hour.md, A condition is the game's name for a test).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub weapons: Vec<Vec<DeclaredName>>,
-    /// The effects a unit of its type plays as it dies (02-engine-core.md, A death plays its
+    /// The effects a unit of its type plays as it dies (12-client.md, A death plays its
     /// phases).
     #[serde(default, skip_serializing_if = "DeathLook::is_empty")]
     pub death: DeathLook,
-    /// The effects its unit plays by its damage, none for a type of none (02-engine-core.md, A look
+    /// The effects its unit plays by its damage, none for a type of none (12-client.md, A look
     /// plays effects by its unit's damage).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub damage: Option<DamageLook>,
-    /// How its unit's drawing falls once felled, of a type that topples (02-engine-core.md, A
+    /// How its unit's drawing falls once felled, of a type that topples (12-client.md, A
     /// dying look may sink, collapse or fall).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub topple: Option<ToppleLook>,
@@ -94,30 +94,30 @@ pub struct ClientUnit {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sway: Option<SwayLook>,
     /// The decal its owner sees about the point of the ground its unit attacks, while it does,
-    /// of a type whose power orders it an attack (02-engine-core.md, A radius is a decal on the
+    /// of a type whose power orders it an attack (12-client.md, A radius is a decal on the
     /// ground).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attack_decal: Option<SizedDecal>,
     /// How a chassis on treads rides over its unit, of a type a crusher drives over; none for one
-    /// driven through (02-engine-core.md, A type says how it is ridden).
+    /// driven through (12-client.md, A type says how it is ridden).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ridden: Option<Ridden>,
     /// The least milliseconds its drawing holds each stage of a steer, of a type whose look steers;
-    /// none for one that does not, whose steer never leaves the center (02-engine-core.md, A look
+    /// none for one that does not, whose steer never leaves the center (12-client.md, A look
     /// may steer).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub steer_ms: Option<u32>,
     /// The door its unit's action drives, of a type whose first door its producing does not
-    /// (02-engine-core.md, A door may follow its action's cooldown).
+    /// (12-client.md, A door may follow its action's cooldown).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub door: Option<ActionDoor>,
     /// The buttons its unit's command panel places, none for a panel that lays its actions in
-    /// slot order (02-engine-core.md, A look places its buttons).
+    /// slot order (12-client.md, A look places its buttons).
     #[serde(default, skip_serializing_if = "PanelPlaces::is_empty")]
     pub panel: PanelPlaces,
     /// The panels its unit's upgrades put in place of `panel`, each while its unit holds its tag,
     /// the last in this order of those it holds winning, as Zero Hour's `CommandSetUpgrade`
-    /// overrides its object's command set (02-engine-core.md, An upgrade swaps a look's panel).
+    /// overrides its object's command set (12-client.md, An upgrade swaps a look's panel).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub panel_upgrades: Vec<PanelUpgrade>,
     /// The icon a button that stands for its unit shows, as a container's exit shows its rider,
@@ -126,11 +126,11 @@ pub struct ClientUnit {
     pub icon: Option<PanelIcon>,
     #[serde(default, skip_serializing_if = "UnitVoices::is_empty")]
     pub voices: UnitVoices,
-    /// The sounds its unit plays by what it does (02-engine-core.md, A unit's sound follows what it
+    /// The sounds its unit plays by what it does (12-client.md, A unit's sound follows what it
     /// does).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sounds: Vec<UnitSound>,
-    /// Who sees its unit on the minimap (02-engine-core.md, The minimap is drawn from the terrain
+    /// Who sees its unit on the minimap (12-client.md, The minimap is drawn from the terrain
     /// at load).
     #[serde(default, skip_serializing_if = "RadarShown::is_everyone")]
     pub radar: RadarShown,
@@ -154,7 +154,7 @@ impl RadarShown {
 }
 
 /// The voices a unit of a type answers with, each by its sound's name in the effects file, none
-/// where it gives none (02-engine-core.md, A look names its voices): as a selection takes it, as it
+/// where it gives none (12-client.md, A look names its voices): as a selection takes it, as it
 /// is ordered to move and to attack, and as its player trains it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -186,7 +186,7 @@ impl UnitVoices {
 /// What a unit of a type plays as it dies: the look of each way of its type's death, by the
 /// way's place in its type's ways, which the way its unit took plays (04-capabilities/combat.md,
 /// A death takes a way of its type); and the effects and wrecks each kind of death plays as it
-/// starts, of each its own (02-engine-core.md, A death plays by its kind).
+/// starts, of each its own (12-client.md, A death plays by its kind).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DeathLook {
@@ -225,7 +225,7 @@ pub struct LookVariation {
 
 /// One of a look's draws, as a Zero Hour object draws each of its draw modules: its states, of
 /// which a unit draws the one whose conditions best match its own, and the conditions it ignores
-/// as it matches them, as no unit held them (02-engine-core.md, A look is states of conditions).
+/// as it matches them, as no unit held them (12-client.md, A look is states of conditions).
 /// The first state is the draw's default.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct LookDraw {
@@ -242,7 +242,7 @@ pub struct LookDraw {
 
 /// What a draw's clips do while its unit holds a tag whose mark stills them: stop, or play on, as
 /// a Zero Hour draw module of `AnimationsRequirePower = No` animates disabled by power
-/// (02-engine-core.md, A tag marks its unit).
+/// (12-client.md, A tag marks its unit).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MarkedClips {
@@ -280,8 +280,8 @@ pub struct LookState {
     pub waits_for: Option<DeclaredName>,
     /// The barrels of its models' weapon slots, where a shot's fire effect plays and which flash
     /// it shows, by the slot's place among the look's weapons, none for a slot of no barrel,
-    /// whose effect plays at its unit's place (02-engine-core.md, A shot's effect at its barrel;
-    /// 02-engine-core.md, A shot shows its barrel's flash).
+    /// whose effect plays at its unit's place (12-client.md, A shot's effect at its barrel;
+    /// 12-client.md, A shot shows its barrel's flash).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fire_bones: Vec<FireBone>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -290,7 +290,7 @@ pub struct LookState {
 
 /// The barrels of the weapon slot `slot` of the state's model at the place `model` among its
 /// models, in the order its shots take them, where each shot's fire effect plays and which muzzle
-/// flash it shows, each node of that model's (02-engine-core.md, A carried model's barrels
+/// flash it shows, each node of that model's (12-client.md, A carried model's barrels
 /// are its carrier's).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -321,7 +321,7 @@ pub struct BarrelFlash {
 }
 
 /// What a draw draws between a state of the key `from` and one of the key `to`, as Zero Hour's
-/// `TransitionState` (02-engine-core.md, A state plays its animation by its mode).
+/// `TransitionState` (12-client.md, A state plays its animation by its mode).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct LookTransition {
     from: DeclaredName,
@@ -548,7 +548,7 @@ impl LookDraw {
     }
 
     /// Adds `model` to the models of each of its states, as a portable structure is drawn at its
-    /// container in every state (02-engine-core.md, A model may be drawn at another's bone).
+    /// container in every state (12-client.md, A model may be drawn at another's bone).
     pub fn add_model(&mut self, model: &ClientModel) {
         for state in &mut self.states {
             state.models.push(model.clone());

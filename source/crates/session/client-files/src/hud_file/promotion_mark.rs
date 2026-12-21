@@ -6,7 +6,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::hud_file::tag_icon::TagIcon;
 
-/// What shows over a unit as its level rises (02-engine-core.md, A level's rise shows over its
+/// What shows over a unit as its level rises (12-client.md, A level's rise shows over its
 /// unit): its icon, in a loop, standing at its unit's place as the rise starts and rising `rise`
 /// a second, for `show_ms`, its alpha falling linearly to none over its last `fade_ms`, each of
 /// its frames drawn `scale` pixels of the screen for each of its own, as Zero Hour's

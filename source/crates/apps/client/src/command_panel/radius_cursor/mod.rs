@@ -16,7 +16,7 @@ use crate::view::ground_decals::{GroundDecals, ShownDecal, SizedLook};
 
 /// The decal that follows the ground point under the cursor while the player aims a cast at a
 /// point whose action's look gives its cursor, or a guard, as `InGameUI::handleRadiusCursor`
-/// moves the original's radius decal (02-engine-core.md, An aimed action shows its radius).
+/// moves the original's radius decal (12-client.md, An aimed action shows its radius).
 #[derive(Component, Debug)]
 pub(super) struct RadiusCursor;
 

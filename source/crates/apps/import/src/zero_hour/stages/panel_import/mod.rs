@@ -34,8 +34,8 @@ use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::types::text_pattern::TextPattern;
 
 /// The buttons of the install's command sets as its producers' panels place them
-/// (02-engine-core.md, A look places its buttons): each producer's places, the places of each
-/// panel its upgrades put in their stead (02-engine-core.md, An upgrade swaps a look's panel), the
+/// (12-client.md, A look places its buttons): each producer's places, the places of each
+/// panel its upgrades put in their stead (12-client.md, An upgrade swaps a look's panel), the
 /// face of each action and command a button gives, the first button's, and the action each
 /// producer's own buttons made; what it drops of them it writes to the losses.
 #[derive(Debug, Default)]
@@ -85,12 +85,12 @@ pub(crate) struct PanelImport {
     pub(crate) grid: PanelGrid,
     pub(crate) textures: BTreeSet<ArchivePath>,
     /// The icons of a veteran, an elite and a heroic unit, as `Drawable` draws `SCVeter1` to
-    /// `SCVeter3`, none when one of them draws from no texture (02-engine-core.md, A level shows
+    /// `SCVeter3`, none when one of them draws from no texture (12-client.md, A level shows
     /// its icon).
     pub(crate) level_icons: Vec<PanelIcon>,
     /// The tiles of the power bar's fill, of power enough, near and short, and its needle, as
     /// `W3DPowerDraw` draws `PowerPointG`, `PowerPointY`, `PowerPointR` and `PowerBarSlider`, none
-    /// when one of them draws from no texture (02-engine-core.md, The panel shows the power bar).
+    /// when one of them draws from no texture (12-client.md, The panel shows the power bar).
     pub(crate) power_icons: Vec<PanelIcon>,
 }
 
@@ -138,7 +138,7 @@ impl PanelButtons {
 
     /// The cursor that aims each action whose button's cursor sizes by its power, of that
     /// power's `RadiusCursorRadius` in `powers`, as `InGameUI::setRadiusCursor` sizes it
-    /// (02-engine-core.md, An aimed action shows its radius); none for a power of none past 0, as
+    /// (12-client.md, An aimed action shows its radius); none for a power of none past 0, as
     /// it draws none, or of one no number holds, written to `losses`.
     pub(crate) fn cursors(
         &self,
@@ -379,7 +379,7 @@ impl PanelImport {
 
     /// The color of a button's clock, the first of `schemes`' by their names, as every side's
     /// scheme of the game's gives the same; a scheme of another written to `losses`; the game's
-    /// default of no scheme (02-engine-core.md, A button's clock shows what remains).
+    /// default of no scheme (12-client.md, A button's clock shows what remains).
     pub(crate) fn clock(schemes: &ControlBarSchemeIni, losses: &mut LossLog) -> [u8; 4] {
         let mut schemes = schemes.schemes();
         let Some(first) = schemes.next() else {
@@ -432,7 +432,7 @@ impl PanelImport {
     /// The icon of `animation`, the 2D animation `name`, each of its images as `found` finds it,
     /// a frame each `AnimationDelay`, in a loop, as `Drawable::drawDisabled` draws
     /// `DISABLED_ANIMATION` over a disabled unit's bars (09-zero-hour.md, A disabled unit shows
-    /// its lightning) and `createVeterancyLevelFX` the level's gain over a unit (02-engine-core.md,
+    /// its lightning) and `createVeterancyLevelFX` the level's gain over a unit (12-client.md,
     /// A level's rise shows over its unit); none, written to `losses`, of no animation, of one of
     /// another mode or count of images, or of an image the panel does not draw.
     pub(crate) fn looped_icon(
@@ -477,7 +477,7 @@ impl PanelImport {
     }
 
     /// The decal of `decal`, its texture among those the panel writes, as
-    /// `RadiusDecalTemplate::createRadiusDecal` draws it (02-engine-core.md, A radius is a decal on
+    /// `RadiusDecalTemplate::createRadiusDecal` draws it (12-client.md, A radius is a decal on
     /// the ground): none of no texture, which draws none; or one the client cannot draw as the
     /// game does, of a style but the alpha decal's, a throb of no frame, an opacity past 0 to 1
     /// or seen by every player, dropped as `item`'s, or of a texture no archive holds, its name

@@ -21,8 +21,8 @@ use crate::view::view_systems::{DrawSystems, ViewSystems};
 
 /// Marks each drawn unit by the tags it holds, as the HUD file's tag marks say: tints its models,
 /// faded in and out, and stills its clips; and flashes each unit as the player selects it, and
-/// what rides it, as the HUD file's selection flash says (02-engine-core.md, A tag marks its
-/// unit; 02-engine-core.md, A selection flashes its units).
+/// what rides it, as the HUD file's selection flash says (12-client.md, A tag marks its
+/// unit; 12-client.md, A selection flashes its units).
 #[derive(Debug)]
 pub(crate) struct TagMarksPlugin;
 

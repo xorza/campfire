@@ -42,7 +42,7 @@ use crate::view::view_systems::ViewSystems;
 /// opens and closes it; it shows the own player's rank, its progress and its points above, then
 /// each page of perks of its pick of the perks file's choice, its perks in their places' order,
 /// each with its cost; a perk it may learn now is bright, one it holds says so, and any other is
-/// dimmed; a click learns it (02-engine-core.md, The perk panel by a choice).
+/// dimmed; a click learns it (12-client.md, The perk panel by a choice).
 #[derive(Debug)]
 pub(crate) struct PerkPanelPlugin;
 
@@ -109,7 +109,7 @@ impl PerkPanelPlugin {
     }
 
     /// Has the control bar's window of the perks, enabled, open and close the panel as its key
-    /// does (02-engine-core.md, The HUD's parts draw in the bar's windows).
+    /// does (12-client.md, The HUD's parts draw in the bar's windows).
     fn move_in(homes: Res<'_, BarHomes>, mut commands: Commands<'_, '_>) {
         commands
             .entity(homes.perks)

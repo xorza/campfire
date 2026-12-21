@@ -167,7 +167,7 @@ impl SetupImport {
 
     /// What another slot's player may be: a player who joins, of a slot left open, none, of one
     /// closed, or the skirmish AI at each of its levels (09-zero-hour.md, Three levels;
-    /// 02-engine-core.md, A host's Open waits for a player).
+    /// 12-client.md, A host's Open waits for a player).
     fn players<F: Fn(&str) -> Option<ArchivePath>>(
         import: &mut LayoutImport<'_, F>,
     ) -> Vec<SetupPlayer> {

@@ -3,19 +3,19 @@ use std::num::NonZeroU16;
 use campfire_values::PackagePath;
 use serde::{Deserialize, Serialize};
 
-/// A sound an effect plays and a look's voice names (02-engine-core.md, An event is the game's, as
+/// A sound an effect plays and a look's voice names (12-client.md, An event is the game's, as
 /// data): its files, one for each loop of a play, as `pick` draws it; the files a play starts with,
 /// `attack`, and ends with, `decay`, one of each drawn, none for none; the delay before a play's
 /// start and before each loop's file, in milliseconds, drawn between its two; its loops; its
 /// volume, from 0 to 1, and the share of it a play may lose, a play's volume drawn between
 /// `volume × (1 − loss)` and `volume`; its pitch's range, a play's rate drawn between its two, 1
 /// the file's own; its limit of plays at once, none for no limit; its range, none for a flat
-/// sound; its class (02-engine-core.md, The speech is a class of its own); who hears it
-/// (02-engine-core.md, A play is its portions), and which of its positional plays
-/// the player does not hear (02-engine-core.md, A sound is not heard past its range or where its
+/// sound; its class (12-client.md, The speech is a class of its own); who hears it
+/// (12-client.md, A play is its portions), and which of its positional plays
+/// the player does not hear (12-client.md, A sound is not heard past its range or where its
 /// player does not see); and the low pass of a
 /// positional play that starts off the screen, the share of its file's highest frequency it lets
-/// through, none for none (02-engine-core.md, A play off the screen is muffled).
+/// through, none for none (12-client.md, A play off the screen is muffled).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SoundEvent {
@@ -48,7 +48,7 @@ pub struct SoundEvent {
     pub low_pass: Option<f32>,
 }
 
-/// Which positional plays of a sound the player does not hear (02-engine-core.md, A sound is not
+/// Which positional plays of a sound the player does not hear (12-client.md, A sound is not
 /// heard past its range or where its player does not see): none, as a flat sound's; one from its
 /// range's end on from the listener, as it starts and as it plays; or that one, and one that starts
 /// where its player does not see.
@@ -63,7 +63,7 @@ pub enum SoundCull {
 
 /// The class a sound plays in, whose volume it takes: an effect's, flat or positional by its
 /// range, or the speech's, flat, as Zero Hour's dialog streams at the speech's volume
-/// (02-engine-core.md, The speech is a class of its own).
+/// (12-client.md, The speech is a class of its own).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SoundClass {
@@ -83,7 +83,7 @@ pub enum SoundPick {
 }
 
 /// How many of its files a play plays, one after another: a count, or for as long as what holds
-/// it asks, as a weapon's shots hold its fire's loop (02-engine-core.md, A loop is held).
+/// it asks, as a weapon's shots hold its fire's loop (12-client.md, A loop is held).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SoundLoops {
@@ -102,7 +102,7 @@ pub struct SoundLimit {
 }
 
 /// A positional sound's range: the distance in meters up to which it plays at its full volume, and
-/// the distance at which it falls silent (02-engine-core.md, A sound falls off as the release
+/// the distance at which it falls silent (12-client.md, A sound falls off as the release
 /// game's and fades to its range's end).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

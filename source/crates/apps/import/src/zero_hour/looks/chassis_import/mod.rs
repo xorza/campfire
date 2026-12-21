@@ -18,7 +18,7 @@ use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 
 /// The chassis of the install's tracked, wheeled, hovering and winged units and its missiles that
-/// wobble or spin (02-engine-core.md, A chassis follows the ground on springs; 02-engine-core.md,
+/// wobble or spin (12-client.md, A chassis follows the ground on springs; 12-client.md,
 /// A chassis rides its locomotor's way).
 #[derive(Debug)]
 pub(crate) struct ChassisImport;
@@ -30,7 +30,7 @@ impl ChassisImport {
     /// type moves by (09-zero-hour.md, A variation varies the body and the look alone); one of a
     /// number the engine cannot hold goes, written to `losses`; and the rock of each that floats,
     /// of its chassis on springs, a float that lifts its object or of no such chassis written to
-    /// `losses` (02-engine-core.md, A floating drawing rocks with the match's steps).
+    /// `losses` (12-client.md, A floating drawing rocks with the match's steps).
     pub(crate) fn name(
         rules: &ZeroHourRules,
         looks: &mut BTreeMap<DeclaredName, ClientUnit>,

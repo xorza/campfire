@@ -30,12 +30,12 @@ use crate::view::view_systems::{DrawSystems, ViewSystems};
 /// The ticks a stand-in's tick and the tick of the state its server's projectile arrives with may
 /// lie apart: a frame may bring several states, whose newest the client takes for its
 /// projectile's, as Netcode for Entities matches a predicted spawn within 5 ticks
-/// (02-engine-core.md, A predicted shot draws a stand-in).
+/// (12-client.md, A predicted shot draws a stand-in).
 const SLACK: u64 = 5;
 
 /// The stand-ins for the projectiles of the client's own units' shots, oldest first, each until
 /// the server's projectile of its unit and type, of its tick within `SLACK`, takes its place, or
-/// the server's state past that arrives with none (02-engine-core.md, A predicted shot draws a
+/// the server's state past that arrives with none (12-client.md, A predicted shot draws a
 /// stand-in).
 #[derive(Resource, Debug, Default)]
 pub(crate) struct ShotStandIns(Vec<StandIn>);
@@ -63,8 +63,8 @@ type LaunchBooks<'w> = (
 );
 
 /// Combat's and projectiles' part of the view: the stand-ins of the client's own units' shots,
-/// which the view's projectiles take the place of (02-engine-core.md, A predicted shot draws a
-/// stand-in; 02-engine-core.md, A client module list).
+/// which the view's projectiles take the place of (12-client.md, A predicted shot draws a
+/// stand-in; 12-client.md, A client module list).
 #[derive(Debug)]
 pub(crate) struct ShotStandInsPlugin;
 

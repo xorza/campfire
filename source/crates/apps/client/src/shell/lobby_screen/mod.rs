@@ -54,8 +54,8 @@ mod name_entry;
 
 /// The shell's lobby, of a mode whose shell file gives one: the sessions of the mode its servers
 /// list on the player's relays, the players in its lobby and their chat, read while it shows, and
-/// its join, which plays the chosen one in a process of its own (02-engine-core.md, The lobby is a
-/// screen of the shell; 02-engine-core.md, A match is the shell's child process; 02-engine-core.md,
+/// its join, which plays the chosen one in a process of its own (12-client.md, The lobby is a
+/// screen of the shell; 12-client.md, A match is the shell's child process; 12-client.md,
 /// One subscription reads the lobby).
 #[derive(Debug)]
 pub(crate) struct LobbyScreenPlugin;
@@ -379,7 +379,7 @@ impl LobbyState {
 
 impl LobbyState {
     /// The most events a frame checks: a signature's check takes tens of microseconds, so a frame
-    /// checks no more than a millisecond's (02-engine-core.md, One subscription reads the lobby).
+    /// checks no more than a millisecond's (12-client.md, One subscription reads the lobby).
     const MOST_CHECKED: usize = 16;
 
     /// How long after the player's presence the lobby signs it again, in seconds: half its

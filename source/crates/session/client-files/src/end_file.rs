@@ -10,7 +10,7 @@ use crate::score_picks::ScorePicks;
 
 /// A mode's `client/end.toml`: the screens the client shows as a match ends, the banner of its
 /// player's result for its time, then the score screen; a mode of no file ends as before
-/// (02-engine-core.md, The end's screens are client data; 02-engine-core.md, A banner, then the score
+/// (12-client.md, The end's screens are client data; 12-client.md, A banner, then the score
 /// screen).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

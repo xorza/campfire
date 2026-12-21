@@ -22,7 +22,7 @@ use crate::zero_hour::loss::effect_drop_cause::EffectDropCause;
 use crate::zero_hour::loss::loss_log::LossLog;
 use crate::zero_hour::rules::import_name::ImportName;
 
-/// The import of the effects an object plays by its damage (02-engine-core.md, A look plays effects
+/// The import of the effects an object plays by its damage (12-client.md, A look plays effects
 /// by its unit's damage): the shares of its most life at or below which an object is damaged and
 /// really damaged, the systems a body spreads over its bones, and the tag of an object aflame.
 #[derive(Debug, Clone, Copy)]

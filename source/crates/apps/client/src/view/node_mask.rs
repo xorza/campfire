@@ -1,6 +1,6 @@
 /// A set of a model's named nodes, by their places among the names its look shows and hides, as
 /// `LookNodes::names` lists them, at most `NodeMask::MOST`: held inline, so a shot that hides a
-/// clip's round sets a bit and names no node (02-engine-core.md, A model shows its clip's rounds).
+/// clip's round sets a bit and names no node (12-client.md, A model shows its clip's rounds).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct NodeMask([u64; WORDS]);
 

@@ -8,7 +8,7 @@ use crate::wreck::WreckList;
 /// falls at `gravity` times the effects' gravity, rolling at `roll` radians a second, or
 /// spiralling as `spiral` says; it plays `hit` as it meets the ground and `blow_up`
 /// `blow_up_after` seconds after; a jet that dies on the ground falls not and plays its `ground`
-/// death alone (02-engine-core.md, An aircraft's death falls as a wreck).
+/// death alone (12-client.md, An aircraft's death falls as a wreck).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DeathFall {
@@ -42,7 +42,7 @@ pub struct GroundDeath {
 /// starts at its facing and turns left `turn` radians a second, the push kept `fade` of itself
 /// each step; its hover's brake along its facing, by up to `braking` metres a second squared
 /// forward and `acceleration` backward, as a hover with no goal holds its place; and its own spin,
-/// `spin` (02-engine-core.md, An aircraft's death falls as a wreck).
+/// `spin` (12-client.md, An aircraft's death falls as a wreck).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Spiral {

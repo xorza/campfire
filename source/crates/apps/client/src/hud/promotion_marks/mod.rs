@@ -28,9 +28,9 @@ use crate::view::package_source::PackageAssets;
 use crate::view::scene_view::MARKS;
 
 /// The mark a unit's rise shows over it, of the HUD file, and the marks shown, the oldest first
-/// (02-engine-core.md, A level's rise shows over its unit): each a root that rises from where its
+/// (12-client.md, A level's rise shows over its unit): each a root that rises from where its
 /// unit stood, a stand on it that faces the camera at a pixel a unit, as a unit's bars do
-/// (02-engine-core.md, Bars in screen space), and a quad on the stand of its own material, whose
+/// (12-client.md, Bars in screen space), and a quad on the stand of its own material, whose
 /// frame and alpha change as it shows. At most `MOST_SHOWN` show, a new one past them taking the
 /// oldest's place.
 #[derive(Resource, Debug)]

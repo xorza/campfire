@@ -220,7 +220,7 @@ impl LocalLobby {
     /// The lobby of a new session of `packages` on `server`, its files in `dir`: the client's
     /// player in player slot 0, or watching, the bots in their player slots, the player slots
     /// `waits` names the players' whom its match waits for, of a hosted session, every other open,
-    /// for a late join (02-engine-core.md, A host's Open waits for a player), and on a map of
+    /// for a late join (12-client.md, A host's Open waits for a player), and on a map of
     /// players the client's player in the first person's and no slot of no one's open
     /// (campaign.md, A map declares its players); an error when a wait
     /// names a player slot the mode does not have or a bot's, or when a bot or the session does

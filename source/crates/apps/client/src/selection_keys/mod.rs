@@ -41,7 +41,7 @@ mod own_units;
 mod selection_sets;
 
 /// The keys that select the player's sets and step through its units, and the HUD's button of its
-/// idle workers, each set as the mode's selecting file names it (02-engine-core.md, The mode
+/// idle workers, each set as the mode's selecting file names it (12-client.md, The mode
 /// names what each key takes).
 #[derive(Debug)]
 pub(crate) struct SelectionKeysPlugin;
@@ -51,7 +51,7 @@ pub(crate) struct SelectionKeysPlugin;
 struct IdleButton;
 
 /// The control bar's window of the idle workers, which takes the button's place, disabled while
-/// the player has none (02-engine-core.md, The HUD's parts draw in the bar's windows).
+/// the player has none (12-client.md, The HUD's parts draw in the bar's windows).
 #[derive(Component, Debug)]
 struct IdleWindow;
 
@@ -126,7 +126,7 @@ impl SelectionKeysPlugin {
     }
 
     /// Selects the set of each key of a set that went down: the army and the aircraft with their
-    /// voice, the units of the selection's types that walk with none (02-engine-core.md,
+    /// voice, the units of the selection's types that walk with none (12-client.md,
     /// The screen first, then the map).
     fn select_sets(
         (input, keys): (Res<'_, InputMap>, Res<'_, ButtonInput<KeyCode>>),

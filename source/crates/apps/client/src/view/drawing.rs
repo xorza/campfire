@@ -34,7 +34,7 @@ pub(crate) struct TornOff;
 pub(crate) struct Undrawn;
 
 /// Tears the drawing `root` off its unit `unit`, as an aircraft's falls as a wreck of its own
-/// (02-engine-core.md, An aircraft's death falls as a wreck): the drawing stands where it stood,
+/// (12-client.md, An aircraft's death falls as a wreck): the drawing stands where it stood,
 /// follows its unit no more and outlives it, and the unit is drawn no more, as Unreal's `TearOff`
 /// hands a dying actor to its client.
 #[derive(Debug)]

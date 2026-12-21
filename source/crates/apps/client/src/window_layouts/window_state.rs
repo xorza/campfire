@@ -1,7 +1,7 @@
 use campfire_client_files::ByState;
 
 /// The state a window draws: its own, disabled, or highlighted under the pointer, as a button
-/// alone takes it (02-engine-core.md, What a window draws).
+/// alone takes it (12-client.md, What a window draws).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum WindowState {
     Enabled,

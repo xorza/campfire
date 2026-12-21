@@ -25,7 +25,7 @@ pub struct ClientObject {
     pub height: Num,
     pub angle: Num,
     /// The conditions its look draws in, in place of the map's, as Zero Hour's placed object
-    /// draws its own night or snow; none for the map's (02-engine-core.md, A unit may hold or lack
+    /// draws its own night or snow; none for the map's (12-client.md, A unit may hold or lack
     /// a map's condition of its own).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conditions: Option<Vec<DeclaredName>>,

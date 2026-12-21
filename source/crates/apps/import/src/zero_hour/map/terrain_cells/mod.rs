@@ -94,7 +94,7 @@ impl<'a> TerrainCells<'a> {
         i32::from(self.samples[self.at([x, y])])
     }
 
-    /// The terrain file's quads of the cells the game draws (02-engine-core.md, A terrain is quads
+    /// The terrain file's quads of the cells the game draws (12-client.md, A terrain is quads
     /// over the height grid): each cell's tile as its ground, and its blend and its third blend as
     /// overlays, in that order, each when it has one of some alpha: a custom edge's blend has none,
     /// as the import draws no custom edge. Of `n` rows of cells, the file's cell `[column, row]` is

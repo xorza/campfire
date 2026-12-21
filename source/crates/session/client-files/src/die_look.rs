@@ -8,7 +8,7 @@ use crate::wreck::WreckList;
 /// plays for, `deaths`, every kind when empty; the test its unit's tags pass as it died, `when`;
 /// and one of its effect lists and one of its wreck lists, each drawn at random, as Zero Hour's
 /// `FXListDie`, `InstantDeathBehavior` and `CreateObjectDie` play theirs as their `DieMuxData`
-/// admits the death (02-engine-core.md, A death plays by its kind).
+/// admits the death (12-client.md, A death plays by its kind).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DieLook {

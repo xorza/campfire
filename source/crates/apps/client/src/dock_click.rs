@@ -10,7 +10,7 @@ use campfire_sim::{EntityIndex, StableId, Unpredicted};
 use campfire_units::Owner;
 use campfire_values::{ActionId, ResourceId, UnitType};
 
-/// What a right click on a unit is to a selection's gatherers (02-engine-core.md, A
+/// What a right click on a unit is to a selection's gatherers (12-client.md, A
 /// right-click on a node gathers): a node of its resource, or a drop-off of its player, of the
 /// resources it takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

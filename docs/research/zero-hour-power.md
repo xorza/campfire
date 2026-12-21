@@ -63,5 +63,5 @@ How Zero Hour counts a player's power, what a shortage slows and switches off, w
 - **Supply is a derived count.** The holdings keep what each unit counts for and follow the marked units (`holdings.rs:31`); each player's supply is written on its entity as each tick ends and sent on change (`player_supply.rs:20`).
 - **Effects by tags and player modifiers.** A tag may block moving and each action group (`tag_properties.rs:51`; the rules package's `second_life` blocks `move`); a player modifier holds on each of its units its `affects` selects, by `Hold::Player` (`lifetime.rs:35`), and a type's `upgrades` hold a modifier while its player's or its own modifiers meet their triggers.
 - **The Control Rods' tag.** A `PowerPlantUpgrade` converts to the tag `power_plant_upgraded`, which its states test, and no power (`upgrade_import/mod.rs:244`).
-- **The minimap.** It shows while the player holds a unit of the HUD file's radar tag, which a `RadarUpgrade` gives (02-engine-core.md, A minimap by a radar tag).
+- **The minimap.** It shows while the player holds a unit of the HUD file's radar tag, which a `RadarUpgrade` gives (12-client.md, A minimap by a radar tag).
 - **The bot.** It builds the first base building of its list that it lacks, one of each (`bot.rhai:87`).

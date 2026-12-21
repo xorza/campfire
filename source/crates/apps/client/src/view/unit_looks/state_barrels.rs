@@ -6,7 +6,7 @@ use crate::view::unit_looks::look_model::LookModel;
 use crate::view::unit_looks::look_scenes::{LookScenes, NodePlace};
 
 /// The barrels a weapon slot fires from in a state, and the place among the state's models of
-/// the model whose nodes they name (02-engine-core.md, A carried model's barrels are its
+/// the model whose nodes they name (12-client.md, A carried model's barrels are its
 /// carrier's).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct StateBarrels {

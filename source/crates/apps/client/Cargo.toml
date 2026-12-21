@@ -159,7 +159,7 @@ clap = { workspace = true, features = [
     "usage",
 ] }
 fluent-bundle.workspace = true
-# For its sources alone: a play chains its files and its silences as one (02-engine-core.md, A play
+# For its sources alone: a play chains its files and its silences as one (12-client.md, A play
 # is one source).
 rodio.workspace = true
 serde = { workspace = true, features = ["derive", "std"] }

@@ -22,9 +22,9 @@ pub(crate) mod overlap;
 /// it, or level in the air, and kicked by its drawing's change of velocity, or wobbled and spun
 /// by its thrust, each step of the effects file, as Zero Hour's `Drawable::calcPhysicsXform`
 /// moves a unit's every frame, and the wheels of each on springs steered, lowered and rolled
-/// (02-engine-core.md, A chassis follows the ground on springs; 02-engine-core.md, A chassis
-/// rides its locomotor's way; 02-engine-core.md, A suspension steers and lowers its wheels),
-/// and those that float rocked by the steps it ran since the match's start (02-engine-core.md, A
+/// (12-client.md, A chassis follows the ground on springs; 12-client.md, A chassis
+/// rides its locomotor's way; 12-client.md, A suspension steers and lowers its wheels),
+/// and those that float rocked by the steps it ran since the match's start (12-client.md, A
 /// floating drawing rocks with the match's steps). Its dice draw a wheel's bounces.
 #[derive(Resource, Debug)]
 pub(crate) struct ChassisRun {
@@ -621,7 +621,7 @@ impl Sprung {
     /// steer the way its unit turns, the other way backing, and each wheel's offset toward its
     /// share of the pitch and the roll off the ground over its half length and width, at once up
     /// and halfway down, never below its lowest, a motorcycle's of its pitch alone
-    /// (02-engine-core.md, A tire spins the way its drawing moves; 02-engine-core.md, A
+    /// (12-client.md, A tire spins the way its drawing moves; 12-client.md, A
     /// suspension steers and lowers its wheels).
     fn roll(&mut self, ride: Ride, moved: f32, off: Pose) {
         // The share of a wheel's offset each pitch and roll lowers by, `SPRING_FACTOR`.

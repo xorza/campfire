@@ -17,9 +17,9 @@ use crate::view::float_num::FloatNum;
 use crate::view::package_source::PackageAssets;
 use crate::view::view_dice::ViewDice;
 
-/// The wrecks of the match's deaths, the client's alone (02-engine-core.md, A wreck is the
+/// The wrecks of the match's deaths, the client's alone (12-client.md, A wreck is the
 /// client's): each piece thrown from its unit's drawing, stepped at the effects' step by their
-/// gravity, landing on the drawn ground, resting, sinking and gone (02-engine-core.md, Wrecks move
+/// gravity, landing on the drawn ground, resting, sinking and gone (12-client.md, Wrecks move
 /// by the client's step); and the client's own random sequence its throws draw from, as nothing of
 /// them is state.
 #[derive(Resource, Debug)]
@@ -94,7 +94,7 @@ impl WreckRun {
         }
     }
 
-    /// Follows how long the match's stage has a wreck stay and sink (02-engine-core.md, A scene may
+    /// Follows how long the match's stage has a wreck stay and sink (12-client.md, A scene may
     /// time its wrecks).
     pub(crate) fn follow_stage(
         stages: Query<'_, '_, &MatchStage, (Changed<MatchStage>, Allow<Unpredicted>)>,
@@ -347,7 +347,7 @@ impl WreckPiece {
     }
 
     /// Where it stands and how it turns the share `fraction` of the way from before its last
-    /// step to after it (02-engine-core.md, Particles, wreck pieces and falls are drawn between
+    /// step to after it (12-client.md, Particles, wreck pieces and falls are drawn between
     /// their last two steps).
     pub(crate) fn transform(&self, fraction: f32) -> Transform {
         let at = self.before.translation.lerp(self.at, fraction);

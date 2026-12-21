@@ -24,7 +24,7 @@ use crate::view::sounds::MatchSounds;
 use crate::view::sounds::audio_load::AudioLoad;
 use crate::view::sounds::playlist::Playlist;
 
-/// The match's music (02-engine-core.md, Music by a choice; 03-game-scripting.md, A mode's scripts
+/// The match's music (12-client.md, Music by a choice; 03-game-scripting.md, A mode's scripts
 /// may set the music): the playlists of the mode's choice, and the one of the value the player
 /// holds, once known; the pieces the mode's scripts set, as the match numbers them, none for one
 /// the sound file lacks; and what they last set, in place of the playlist from the first on.
