@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use campfire_actions::ActionBook;
 use campfire_capabilities::{
     Books, GroundLocation, Location, MarkerLocation, NamedRefs, NearLocation, RiderRef, UnitRef,
@@ -8,7 +6,7 @@ use campfire_common::DeclaredName;
 use campfire_geometry::{Bounds, GridReach, GridReachError};
 use campfire_items::ItemBook;
 use campfire_math::{Num, Vec3};
-use campfire_mode::{InputBook, MarkerSpec};
+use campfire_mode::{InputBook, MapMarkers};
 use campfire_names::Filter;
 use campfire_progression::PerkBook;
 use campfire_sim::StableId;
@@ -34,7 +32,7 @@ pub struct BotNames<'b> {
     items: Option<&'b ItemBook>,
     perks: Option<&'b PerkBook>,
     map: &'b MapBook,
-    markers: &'b [MarkerSpec],
+    markers: &'b MapMarkers,
     inputs: &'b InputBook,
 }
 
@@ -160,9 +158,9 @@ impl RefMap<NamedRefs, Loaded> for LoadRefs<'_, '_> {
         if actions.is_empty() {
             return Err(UnknownName::new(ActionId::NAMES, &slot).into());
         }
-        let name = ActionName(Arc::from(actions));
+        let name = ActionName(actions);
         debug_assert!(self.slot.is_none(), "an action names one slot");
-        self.slot = Some(name.clone());
+        self.slot = Some(name);
         Ok(name)
     }
 
@@ -192,7 +190,7 @@ impl RefMap<NamedRefs, Loaded> for LoadRefs<'_, '_> {
         let map = self.names.map;
         match point {
             Location::Marker(MarkerLocation { marker }) => {
-                let found = self.names.markers.iter().find(|spec| spec.name == marker);
+                let found = self.names.markers.named(marker.as_str());
                 let spec = found.ok_or_else(|| UnknownName::new(MARKERS, &marker))?;
                 spec.position.ok_or(BotScriptError::NoPoint(marker))
             }
@@ -225,7 +223,7 @@ impl RefMap<NamedRefs, Loaded> for LoadRefs<'_, '_> {
 
     /// The region its marker's name gives.
     fn region(&mut self, region: DeclaredName) -> Result<RegionId, BotScriptError> {
-        let found = self.names.markers.iter().find(|spec| spec.name == region);
+        let found = self.names.markers.named(region.as_str());
         let found = found.and_then(|spec| spec.region);
         Ok(found.ok_or_else(|| UnknownName::new(RegionId::NAMES, &region))?)
     }

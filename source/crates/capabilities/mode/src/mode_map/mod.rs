@@ -12,6 +12,7 @@ use campfire_values::{
 
 use crate::error::ModeError;
 use crate::map_data::MapData;
+use crate::map_markers::MapMarkers;
 use crate::map_player::MapPlayer;
 use crate::marker_spec::MarkerSpec;
 use crate::mode_data::ModeData;
@@ -58,7 +59,7 @@ pub struct ModeMap {
     pub teams: Arc<Names<Team>>,
     pub relations: Relations,
     pub placed: Vec<PlacedUnit>,
-    pub markers: Vec<MarkerSpec>,
+    pub markers: MapMarkers,
     pub regions: Vec<MapRegion>,
     pub players: Vec<MapPlayer>,
 }
@@ -244,7 +245,7 @@ impl ModeMap {
             teams,
             relations: resolved,
             placed,
-            markers: specs,
+            markers: MapMarkers::new(specs),
             regions,
             players,
         })

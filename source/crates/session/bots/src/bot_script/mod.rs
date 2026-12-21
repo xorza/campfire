@@ -10,7 +10,7 @@ use campfire_units::{GroundPoint, Ids, RefMap};
 use campfire_values::{ItemId, PerkId, RegionId, UnitType};
 use campfire_vision::TeamSight;
 
-use crate::bot_script::bot_buffers::{BotBuffers, OrderScratch};
+use crate::bot_script::bot_buffers::{BotBuffers, OrderBuffers, OrderScratch};
 use crate::bot_script::bot_names::BotNames;
 use crate::bot_script::bot_sink::BotSink;
 use crate::bot_script::error::{BotScriptError, OrderUnsent};
@@ -126,14 +126,19 @@ impl BotScript {
         buffers: &mut BotBuffers,
         sink: &mut impl BotSink,
     ) {
-        let BotBuffers { payload, body, .. } = buffers;
+        let BotBuffers {
+            payload,
+            body,
+            sending,
+            ..
+        } = buffers;
         for input in self.due_inputs(tick) {
             payload.clear();
             input.write_payload(body, payload);
             sink.send(player_slot, payload);
         }
         for scripted in self.due_orders(tick) {
-            scripted.send(player_slot, view, buffers, sink);
+            scripted.send(player_slot, view, sending, sink);
         }
     }
 
@@ -187,18 +192,17 @@ impl BotOrder {
 
     /// Sends `sink` the payload of each order it gives for the player of `player_slot`, for its
     /// units as `view` holds them now, and why it goes unsent to all of them or to some.
-    pub fn send<S: TeamSight>(
+    pub(crate) fn send<S: TeamSight>(
         &self,
         player_slot: PlayerSlot,
         view: &BotView<'_, '_, S>,
-        buffers: &mut BotBuffers,
+        buffers: &mut OrderBuffers,
         sink: &mut impl BotSink,
     ) {
-        let BotBuffers {
+        let OrderBuffers {
             order_payloads,
             orders,
             scratch,
-            ..
         } = buffers;
         orders.clear();
         let unsent = self.orders(player_slot, view, scratch, orders);
@@ -254,7 +258,7 @@ impl BotOrder {
         if units.is_empty() {
             return Some(OrderUnsent::NoUnit);
         }
-        let Some(name) = &self.slot else {
+        let Some(name) = self.slot else {
             return self.give(units, None, view, &mut split, out).err();
         };
         let missing = by_slot(units, |id| view.slot_of(id, name), slotted);

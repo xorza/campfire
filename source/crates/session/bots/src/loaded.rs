@@ -1,11 +1,10 @@
-use std::sync::Arc;
-
+use campfire_actions::ActionsNamed;
 use campfire_geometry::GridReach;
 use campfire_math::Vec3;
 use campfire_names::Filter;
 use campfire_sim::StableId;
 use campfire_units::{GroundPoint, OrderRefs};
-use campfire_values::{ActionId, ItemId, PerkId, RegionId};
+use campfire_values::{ItemId, PerkId, RegionId};
 
 /// The references of a bot's order once its start resolved the script's names: a unit by the
 /// filter whose nearest unit the order takes as it is due, or by its stable id, a slot by its action's name, a location
@@ -46,6 +45,6 @@ pub(crate) enum LoadedPlace {
 }
 
 /// An action's name as a bot's start resolved it: the actions of that name, one for each package
-/// that names one so, which a clone shares.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct ActionName(pub(crate) Arc<[ActionId]>);
+/// that names one so, as the match's action book holds them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ActionName(pub(crate) ActionsNamed);

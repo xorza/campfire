@@ -2,7 +2,7 @@
 //! match reads, built from it with no world.
 
 use campfire_declarations::{Book, BuiltBooks, CapabilitySet};
-use campfire_mode::{MarkerSpec, ModeInputs};
+use campfire_mode::{MapMarkers, ModeInputs};
 use campfire_names::MatchNames;
 
 pub(crate) mod book_cells;
@@ -34,8 +34,8 @@ impl Books {
         self.built.get::<B>()
     }
 
-    /// The markers of the match's map, in the map's order.
-    pub fn markers(&self) -> &[MarkerSpec] {
+    /// The markers of the match's map.
+    pub const fn markers(&self) -> &MapMarkers {
         &self.inputs.load.map.markers
     }
 }

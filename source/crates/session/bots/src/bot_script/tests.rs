@@ -93,9 +93,8 @@ fn a_bot_resolves_each_name_of_its_script_as_it_starts_or_refuses_the_first_the_
     let first = |bot: &BotScript| bot.orders[0].clone();
     // The walker's package and the runner's each name an action `first`: a slot of that name is
     // either, as each hero holds its own.
-    let actions = books.get::<ActionBook>().unwrap().names();
-    let firsts: Vec<ActionId> = actions
-        .iter()
+    let book = books.get::<ActionBook>().unwrap();
+    let firsts: Vec<ActionId> = (book.names().iter())
         .filter(|&(_, name)| name == "first")
         .map(|(action, _)| action)
         .collect();
@@ -106,11 +105,12 @@ fn a_bot_resolves_each_name_of_its_script_as_it_starts_or_refuses_the_first_the_
         &bot("directive.orders.slot = { slot = \"first\", target.unit = \"enemies:avatar\" }")
             .unwrap(),
     );
-    assert_eq!(cast.slot, Some(ActionName(firsts.clone().into())));
+    let slot = cast.slot.unwrap();
+    assert_eq!(book.actions(slot.0), firsts);
     assert_eq!(
         cast.directive,
         Directive::Orders(OrdersDirective::Slot {
-            slot: ActionName(firsts.into()),
+            slot,
             target: ActionTarget::Unit(LoadedUnit::Nearest(
                 Filter::resolve(&enemies, tags).unwrap()
             )),
@@ -411,7 +411,7 @@ fn an_attack_goes_to_the_units_that_may_attack_its_target_and_the_others_attack_
     order.send(
         PlayerSlot::new(0),
         &view,
-        &mut BotBuffers::default(),
+        &mut OrderBuffers::default(),
         &mut heard,
     );
     let at = MatchUnits::of(fixed.game()).position(runner);

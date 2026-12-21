@@ -116,10 +116,20 @@ impl ThinkingBot {
             view.get(world)
                 .facts(player_slot, now, &mut buffers.owned, call.facts_mut());
         }
-        let given = &mut buffers.given;
-        let sent = &mut buffers.sent;
+        let BotBuffers {
+            payload,
+            body,
+            sending,
+            given,
+            sent,
+            thought,
+            inputs,
+            ..
+        } = buffers;
         given.clear();
         sent.clear();
+        thought.clear();
+        inputs.clear();
         world.script_batch(|batch| {
             let ctx = batch.ctx().clone();
             batch.run(CallStart::bot(player, now), |batch| {
@@ -133,31 +143,29 @@ impl ThinkingBot {
             call.take_inputs(sent);
             Ok::<_, CallError>(())
         })?;
-        let orders = given
-            .drain(..)
-            .map(|order| BotOrder::of_think(order, now, names))
-            .collect::<Result<Vec<_>, _>>()?;
-        let inputs = sent
-            .drain(..)
-            .map(|ThinkInput { name, value }| {
-                let input = ScriptedInput {
-                    tick: now,
-                    name,
-                    value,
-                };
-                names.input(&input).map(|()| input)
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        let BotBuffers { payload, body, .. } = buffers;
-        for input in &inputs {
+        for order in given.drain(..) {
+            thought.push(BotOrder::of_think(order, now, names)?);
+        }
+        for ThinkInput { name, value } in sent.drain(..) {
+            let input = ScriptedInput {
+                tick: now,
+                name,
+                value,
+            };
+            names.input(&input)?;
+            inputs.push(input);
+        }
+        for input in &*inputs {
             payload.clear();
             input.write_payload(body, payload);
             sink.send(player_slot, payload);
         }
         let view = view.get(world);
-        for order in &orders {
-            order.send(player_slot, &view, buffers, sink);
+        for order in &*thought {
+            order.send(player_slot, &view, sending, sink);
         }
+        thought.clear();
+        inputs.clear();
         Ok(())
     }
 }

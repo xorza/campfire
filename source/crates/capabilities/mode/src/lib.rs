@@ -75,6 +75,7 @@ mod input_data;
 mod loadout;
 mod loadout_setup;
 mod map_data;
+mod map_markers;
 mod map_player;
 mod map_player_data;
 mod map_unit;
@@ -175,6 +176,7 @@ pub use crate::input_book::InputBook;
 pub use crate::input_data::InputData;
 pub use crate::loadout_setup::LoadoutSetup;
 pub use crate::map_data::{MapData, MapPatch, MapSeed, MarkerData, PlacedUnitData};
+pub use crate::map_markers::MapMarkers;
 pub use crate::map_player::MapPlayer;
 pub use crate::map_player_data::{MapPlayerData, MapPlays};
 pub use crate::map_victory::MapVictory;
@@ -511,7 +513,7 @@ impl Mode {
         let path_names = paths.into_iter().flat_map(|paths| paths.names().texts());
         let bounds = world.resource::<MapBook>().bounds;
         let parts = GameMapParts {
-            markers: &markers,
+            markers: markers.as_slice(),
             regions: world.resource::<RegionBook>(),
             tags,
             placed: &placed,

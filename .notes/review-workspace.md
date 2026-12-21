@@ -160,7 +160,7 @@ Each part's own decisions, with their sources, are in its section of Part 3. The
 
 The batches are those of Part 3, named `P<part>-B<n>`, in the order below. A batch keeps its part's files and items. Each batch ends as AGENTS.md's Workflow says: `cargo xtask check`, the tests of its packages, then `cargo xtask gate` before its commit. Waves go most impactful first. Within a wave, batches are independent unless an arrow says otherwise.
 
-5. **Deltas instead of rebuilds:** P08-B4, P08-B5, P08-B6.
+5. **Deltas instead of rebuilds:** P08-B5, P08-B6.
 6. **Types and one route:** P11-B2, P03-B3, P03-B4, P02-B3, P02-B4, P02-B5, P04-B3, P08-B7, P09-B2 → P09-B3, P09-B4, P12-B2, P12-B3, P12-B4, P12-B5, P13-B3, P13-B4, P13-B5, P13-B6, P14-B3, P14-B5, P06-B3, P14-B9.
 7. **Granularity and layout:** P06-B4, P14-B4, P12-B6 → P12-B7, P12-B8, P12-B9, P12-B10, P13-B7, P13-B8, P13-B9, P13-B10, P15-B4 → P15-B5, P02-B6, P07-B6, P05-B4.
 8. **Small items:** P01-B1, P01-B2, P01-B3, P02-B7, P02-B8, P03-B5, P04-B5, P04-B6, P04-B7, P06-B5, P07-B5, P09-B5, P09-B6, P09-B7, P10-B4, P11-B4, P14-B8, P15-B6, P12-B11.
@@ -189,6 +189,7 @@ The user took these, each folded into its part with its options refused; the fir
 
 ## Changed
 
+- **P08-B4, a think's buffers and its names.** The map's markers are found by name on the mode's map, as `MapMarkers::named`, since no book holds them; and no allocation audit holds a think, as a think runs Rhai and each order its script gives carries its own names, which allocate apart from the kept buffers.
 - **P14-B6, the minimap's layers.** The overlay is written as its units, their places or the radar's marks change, with no tick counter, as a counter would also hold back a tick's change; the view is the four sides of the camera's outline clipped to the grid, in texel centers with a mask of the sides shown, as the shader steps Bresenham's line between them, the drawing the old outline gave; and the layers are `Rgba8Unorm`, the shader decoding sRGB, as a UI material writes linear color.
 - **P10-B2, install-time facts.** The install asserts that the component registry holds the predicted component, rather than that the registry is sealed and adding its systems only where it holds it: `predict` takes a registration whose mode only a replication gives, so the component is always held, and one that is not is a logic error; the test is of that assert, as the stack's rollback tests already run the survey and the scan of each replicated component.
 - **P04-B4, income as a timed process.** The clock no longer keeps its own copy of the unit's owner, which only a poll needed and which its spawn always made empty, as a part is made before its unit holds its owner, so a snapshot of a unit spawned or changed after the tick's incomes failed its restore; the snapshots' data version rises with it. The capture's bonus is paid as the side changes, not in the tick's pass of incomes, and its test changes sides by `change_side`, the one route, whose existing case already holds a capture between two periods.
@@ -1708,7 +1709,6 @@ Scope: `crates/session/{protocol,runner,host,relays,console,bots}`, about 44,000
   - Player packets are checked cheapest first.
   - No defect in the log's format or in verification.
 - **Smaller groups:**
-  - Bots allocate on every think.
   - Some state lacks a bound or a cheap first check: the client's chain history, the order of Nostr checks, and the serial relay writer.
   - Two types can be put into an invalid state.
   - The relays tests use a short, home-made wait.
@@ -1717,25 +1717,7 @@ Scope: `crates/session/{protocol,runner,host,relays,console,bots}`, about 44,000
 
 #### 2 Findings, by root cause
 
-##### RC3: Bots do per-think work that could be kept or resolved once
-
-**F6. Two fresh `Vec`s per think, beside the kept `BotBuffers`.**
-- Lens: Resources (hot path).
-- Where: `crates/session/bots/src/thinking_bot/mod.rs:136-139` (orders) and `:140-150` (inputs), each `collect::<Result<Vec<_>, _>>()`.
-- `BotBuffers` already keeps `given`, `sent`, `payload` and `body` for reuse. These two allocate on every think of every bot: two allocations per bot per think period.
-
-**F7. One `Arc<[ActionId]>` allocation and copy per order that names a slot, per think.**
-- Lens: Resources, Interfaces.
-- Where: `crates/session/bots/src/bot_script/bot_names.rs:163`, `ActionName(Arc::from(actions))`; the type is `crates/session/bots/src/loaded.rs:51`.
-- The ids come from `ActionBook::actions_named`, which is immutable for the whole match. A handle into the book would cost nothing.
-
-**F8. Marker lookups by name are a linear `find`, not a `*named` method.**
-- Lens: Structure, Code.
-- Where: `crates/session/bots/src/bot_script/bot_names.rs:195` (`point`) and `:228` (`region`), `self.names.markers.iter().find(|spec| spec.name == …)`.
-- This breaches 02-engine-core Structural rules: every lookup by name is a method ending in `named`, on the book that owns the names.
-- It also costs O(markers) per order point on every think.
-
-##### RC4: Missing bounds, and an expensive check before a cheap one, on peer-driven work
+##### RC3: Missing bounds, and an expensive check before a cheap one, on peer-driven work
 
 **F9. The client's chain history has no bound.**
 - Lens: Resources, Correctness.
@@ -1777,7 +1759,7 @@ Scope: `crates/session/{protocol,runner,host,relays,console,bots}`, about 44,000
   - `web_socket/mod.rs:341`, `input.resize(start + READ, 0)`, zero-fills 16 KiB per read.
 - Each of the last two is small: about 10 calls a second per relay, up to 16 relays.
 
-##### RC5: Types that admit invalid states or reinterpret values
+##### RC4: Types that admit invalid states or reinterpret values
 
 **F14. `CheckedTerms` and `OfferedTerms` have public fields.**
 - Lens: Interfaces (Types).
@@ -1829,7 +1811,6 @@ These were candidates that did not hold up:
 | `host/src/server/server_bots/mod.rs:21,91` | `Arc<Books>` | Keep | Immutable books, shared with the match's load |
 | `host/src/unix_clock.rs:9,35` | `Arc<AtomicU64>` (`Manual`, internals) | Keep | A test clock shared with the test's thread |
 | `runner/src/session/mod.rs:76,84,94,383`, `session/session_source.rs:19,28` | `Arc<Signer>` | Keep | As above |
-| `bots/src/loaded.rs:51` | `ActionName(Arc<[ActionId]>)` | **Replace** (F7) | `ActionName(ActionsNamed)`, a `Copy` range into the book's by-name index |
 | `bots/src/thinking_bot/mod.rs:30` | `Arc<[(DeclaredName, ModeParam)]>` | Keep | Immutable, handed to each script call without a copy |
 | `bots/src/thinking_bot/mod.rs:32` | `Option<Arc<DataTree>>` | Keep | Immutable, shared with the script engine |
 | `relays/src/relay_reader.rs:23,49,80,89` | `Arc<ReaderShared{WorkerLock, Condvar}>` | Keep | Up to 16 workers fill one store; condvar wake |
@@ -1841,25 +1822,6 @@ Nothing in these crates matches `Rc`, `RefCell`, `RwLock`, `OnceLock`, `LazyLock
 #### 4 Proposal
 
 ##### 4.1 Data structures
-
-```rust
-// bots
-pub(crate) struct BotBuffers {
-    given: Vec<ThinkOrder>,
-    sent: Vec<ThinkInput>,
-    orders: Vec<BotOrder>,        // new, kept
-    inputs: Vec<ScriptedInput>,   // new, kept
-    payload: Vec<u8>,
-    body: Vec<u8>,
-}
-
-/// The actions of one slot name, as `ActionBook`'s by-name index holds them: a range into it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct ActionName(ActionsNamed);   // ActionsNamed { start: u32, end: u32 }, Copy
-
-// declarations: the book that owns markers gains its named lookup.
-impl MarkerBook { pub fn named(&self, name: &str) -> Option<&MarkerSpec>; }
-```
 
 ```rust
 // relays
@@ -1930,7 +1892,6 @@ App (server)
 ##### 4.3 Call graph (the changed paths)
 
 ```
-bots:  ThinkingBot::think → buffers.orders/inputs (cleared, refilled) → ActionsNamed from ActionBook
 relays: RelayWriter::give → each relay's LatestWriter (parallel), RelayTls shared
 ```
 
@@ -1954,18 +1915,9 @@ relays: RelayWriter::give → each relay's LatestWriter (parallel), RelayTls sha
   - Name resolution moves inside each worker, so an unbounded getaddrinfo stalls one relay only.
 - **D6: One TLS config per reader and per writer.**
   - rustls keeps the resumption store in `ClientConfig`, and its docs expect the config to be shared ([rustls ClientConfig](https://docs.rs/rustls/latest/rustls/client/struct.ClientConfig.html)).
-- **D7: `ActionName` becomes a range into the book's by-name index, not an `Arc`.**
-  - The book is immutable for the match, so a `Copy` range is the canonical handle (index over shared pointer).
-
 #### 5 Plan
 
 Batches go in order. Each ends with `cargo xtask gate`.
-
-**B4: Bots keep their buffers and resolve slots to handles (F6, F7, F8).**
-- [ ] `BotBuffers.orders` and `.inputs`, cleared and refilled.
-- [ ] `ActionsNamed` range on `ActionBook`; `ActionName` becomes `Copy`.
-- [ ] The marker book gains `named`; `point` and `region` use it.
-- [ ] Test: a think that gives a slot order and a point order yields the same inputs as before (an existing golden). An allocation counter over a think shows zero new allocations after the first.
 
 **B5: Untrusted Nostr input and relay I/O (F10, F11, F12, F13, F16).**
 - [ ] `from_event` and `parse` check in the order of D3. `hex32` takes lowercase only, with no allocation.

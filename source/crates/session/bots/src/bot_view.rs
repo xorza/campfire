@@ -177,9 +177,10 @@ impl<S: TeamSight> BotView<'_, '_, S> {
     }
 
     /// The first slot of the unit `id` that holds an action of `name`, when it holds one.
-    pub(crate) fn slot_of(&self, id: StableId, name: &ActionName) -> Option<u8> {
+    pub(crate) fn slot_of(&self, id: StableId, name: ActionName) -> Option<u8> {
         let (.., slots, _, _) = self.units.get(self.index.get(id)?).ok()?;
-        let holds = |action| name.0.contains(&action);
+        let actions = self.book.actions(name.0);
+        let holds = |action| actions.contains(&action);
         let found = slots?
             .indexed()
             .find(|(_, slot)| slot.action.is_some_and(holds));

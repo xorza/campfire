@@ -112,7 +112,7 @@ mod type_slots_data;
 mod unslotted_cast;
 
 pub use crate::action::{Action, Aim, Passive};
-pub use crate::action_book::{ActionBook, PackageAction};
+pub use crate::action_book::{ActionBook, ActionsNamed, PackageAction};
 pub use crate::action_call::{ActionCall, DueCast, ResolvedCast, StartedOrder};
 pub use crate::action_cooldown::{ActionCooldown, PlayerCooling, SlotCooling};
 pub use crate::action_data::ActionData;

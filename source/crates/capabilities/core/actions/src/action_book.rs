@@ -35,7 +35,30 @@ struct ActionTable {
 #[derive(Debug, Clone)]
 struct NamedRun {
     name: Box<str>,
-    ids: Range<usize>,
+    ids: ActionsNamed,
+}
+
+/// The actions of one name in every package that names one so, as an `ActionBook` holds them:
+/// their run of its ids by name, which `ActionBook::actions` gives, so a holder keeps no copy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ActionsNamed {
+    start: u32,
+    end: u32,
+}
+
+impl ActionsNamed {
+    /// The run of no action, of a name no package gives one.
+    const NONE: Self = Self { start: 0, end: 0 };
+
+    /// Whether no package names an action so.
+    pub const fn is_empty(self) -> bool {
+        self.start == self.end
+    }
+
+    fn range(self) -> Range<usize> {
+        let at = |place: u32| usize::try_from(place).expect("a u32 fits usize");
+        at(self.start)..at(self.end)
+    }
 }
 
 /// An `ActionBook` as the load fills it, action by action, each action's name in its package
@@ -129,10 +152,10 @@ impl ActionBookBuilder {
             .chunk_by(|a, b| a.0 == b.0)
             .map(|run| {
                 let start = end;
-                end += run.len();
+                end += u32::try_from(run.len()).expect("a book's actions count in u32");
                 NamedRun {
                     name: run[0].0.into(),
-                    ids: start..end,
+                    ids: ActionsNamed { start, end },
                 }
             })
             .collect();
@@ -157,12 +180,17 @@ impl ActionBook {
         &self.0.names
     }
 
-    /// The actions named `name` in every package that names one so, by id; empty for a name no
+    /// The actions named `name` in every package that names one so; empty for a name no
     /// package gives an action.
-    pub fn actions_named(&self, name: &str) -> &[ActionId] {
+    pub fn actions_named(&self, name: &str) -> ActionsNamed {
         let named = &self.0.named;
         let found = named.binary_search_by(|named| (*named.name).cmp(name));
-        found.map_or(&[], |at| &self.0.named_ids[named[at].ids.clone()])
+        found.map_or(ActionsNamed::NONE, |at| named[at].ids)
+    }
+
+    /// The actions of `named`, a run of this book's, by id.
+    pub fn actions(&self, named: ActionsNamed) -> &[ActionId] {
+        &self.0.named_ids[named.range()]
     }
 
     pub fn get(&self, id: ActionId) -> Option<&Action> {
@@ -331,13 +359,16 @@ mod tests {
         };
         let book = build();
         let named = |name| {
-            let ids = book.actions_named(name).iter();
+            let ids = book.actions(book.actions_named(name)).iter();
             ids.map(|id| id.index()).collect::<Vec<_>>()
         };
         assert_eq!(named("strike"), [0, 2]);
         assert_eq!(named("bolt"), [1]);
         assert_eq!(named("none"), [0; 0]);
-        assert_eq!(ActionBook::default().actions_named("strike"), []);
+        assert!(book.actions_named("none").is_empty());
+        assert!(!book.actions_named("bolt").is_empty());
+        let empty = ActionBook::default();
+        assert_eq!(empty.actions(empty.actions_named("strike")), []);
         // Each action is its package's, by its id.
         let packages: Vec<_> = book.iter().map(|action| action.package).collect();
         assert_eq!(packages, [0, 0, 1].map(PackageIndex::new));
@@ -349,8 +380,8 @@ mod tests {
         let mut grown = book.clone();
         let third = grown.push("bolt", action(PackageIndex::new(1)));
         assert_eq!(third.index(), 3);
-        assert_eq!(grown.actions_named("bolt").len(), 2);
-        assert_eq!(before.actions_named("bolt").len(), 1);
+        assert_eq!(grown.actions(grown.actions_named("bolt")).len(), 2);
+        assert_eq!(before.actions(before.actions_named("bolt")).len(), 1);
         assert!(before.same(&book) && !grown.same(&book));
     }
 }

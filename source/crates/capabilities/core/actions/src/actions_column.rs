@@ -180,7 +180,8 @@ impl ActionsColumn {
     /// names such an action.
     pub fn named<T>(view: &View, name: &str, read: impl FnOnce(&Action) -> T) -> Option<T> {
         let found = view.column(|column: &Self| {
-            let &id = column.book.actions_named(name).first()?;
+            let book = &column.book;
+            let &id = book.actions(book.actions_named(name)).first()?;
             let action = column.book.get(id);
             Some(read(action.expect("a named action is in the book")))
         });
