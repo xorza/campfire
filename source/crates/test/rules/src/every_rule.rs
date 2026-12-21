@@ -11,8 +11,8 @@ use campfire_threads::Parallel;
 use crate::workspace::Workspace;
 use crate::{
     bans, books, capabilities, citations, cycles, dev_dependencies, errors, layers, locals,
-    manifests, nextest_filters, platform, re_exports, source_files, suffixes, test_homes,
-    test_modules, test_support, trait_defaults, type_names, world,
+    manifests, nextest_filters, patches, platform, re_exports, replicon_importers, source_files,
+    suffixes, test_homes, test_modules, test_support, trait_defaults, type_names, world,
 };
 
 /// A rule: its name, which is the path of its check, and the check, which panics on what breaks
@@ -30,7 +30,7 @@ macro_rules! rules {
     };
 }
 
-const RULES: [Rule; 58] = rules![
+const RULES: [Rule; 60] = rules![
     bans::each_banned_call_goes_through_its_proxy_alone,
     bans::a_crates_clippy_toml_is_the_workspaces_with_its_own_entries,
     bans::no_tick_reads_removals_that_age_with_the_app,
@@ -71,10 +71,12 @@ const RULES: [Rule; 58] = rules![
     manifests::each_optional_dependency_is_named_by_dep_and_has_no_implicit_feature,
     manifests::an_optional_dependency_is_named_by_library_code,
     nextest_filters::each_nextest_filter_names_a_test,
+    patches::the_patch_table_holds_the_listed_patches_alone,
     platform::only_the_platform_module_names_an_os,
     re_exports::no_crate_re_exports_another_crate,
     re_exports::no_module_re_exports_its_own_crates_item,
     re_exports::no_module_names_a_sibling_by_the_roots_re_export,
+    replicon_importers::only_the_listed_crates_import_replicon,
     source_files::a_files_imports_go_std_then_other_crates_then_its_own,
     source_files::a_module_is_gated_by_a_bare_cfg_of_test_or_internals,
     suffixes::a_declared_name_keeps_its_suffix,

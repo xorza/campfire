@@ -303,10 +303,22 @@ impl CargoConfig {
     }
 }
 
-/// The workspace's own `Cargo.toml`: the members its commands build when they name none.
+/// The workspace's own `Cargo.toml`: the members its commands build when they name none, and the
+/// sources it patches.
 #[derive(Debug, Deserialize)]
 pub(crate) struct WorkspaceManifest {
     workspace: Workspace,
+    /// Each patched crate of each registry, by the registry's name, then the crate's.
+    #[serde(default)]
+    patch: BTreeMap<String, BTreeMap<String, PatchSource>>,
+}
+
+/// Where a patch takes a crate from: a commit of a repository.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PatchSource {
+    pub(crate) git: String,
+    pub(crate) rev: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -367,6 +379,13 @@ impl WorkspaceManifest {
     /// The paths of its default members, in its order.
     pub(crate) fn default_members(&self) -> &[String] {
         &self.workspace.default_members
+    }
+
+    /// Each patch, by its registry's name and its crate's, sorted.
+    pub(crate) fn patches(&self) -> impl Iterator<Item = (&str, &str, &PatchSource)> {
+        self.patch.iter().flat_map(|(registry, crates)| {
+            (crates.iter()).map(move |(name, source)| (registry.as_str(), name.as_str(), source))
+        })
     }
 
     /// The names of the external dependencies of its table, by no path, that take a default

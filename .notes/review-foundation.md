@@ -744,17 +744,6 @@ The first reading listed thirteen more as the owner's. The second took ten on th
 
 Each batch is one commit, leaves `cargo xtask gate` green, and names the decisions it rewords. A batch that changes the network crates, the server, the host or the client's start also runs `cargo xtask lan`.
 
-### Batch 9 — Replicon's importers are a list, the stack's clock, the patch's end
-
-Files: `crates/network/{net-replication,net-packets,net-port-map,net-endpoint}/`, `crates/base/threads/src/job.rs`, `crates/test/rules/`.
-
-- [ ] `net-replication/src/{client_bridge_plugin,server_bridge_plugin,confirmed_tick_map}/` — the bridges to Replicon sit among the crate's 117 files → under `net-replication/src/replicon/`, unchanged.
-- [ ] `rules/src/bans.rs` — eight crates import `bevy_replicon`, and no rule lists who may → `REPLICON_IMPORTERS`, each with what it takes, and a sample that fails on a ninth.
-- [ ] `net-packets/src/shared_core.rs:23`, `endpoint_runtime/mod.rs:115,165` — the OS's time read beside the clock the core is given → behind `HoldTiming`, which records nothing on a driven clock. `net-port-map/src/turn_wait.rs:94,99,108` → `map_io`'s clock. `P10-B3` holds `server_load.rs:50`.
-- [ ] `rules` — the patch's end is a comment (`Cargo.toml:263-267`) → a test that `[patch]` holds only the entries a list names, each with the release that ends it.
-- [ ] `threads/src/job.rs` — a local or hosted match runs two threads named `net-endpoint` → `Job::ServerEndpoint` and `Job::ClientEndpoint`, chosen by the endpoint's side.
-- [ ] `net-packets/src/endpoint_pieces.rs:76-97` — `PlainEstablishment`, `plain_client` and `plain_server` are public and reached from tests alone → into the file's `internals` mod.
-
 ### Batch 10 — Every feature's off-state is built, or the feature goes
 
 Files: `checks/xtask/src/lanes/mod.rs`, `crates/network/{net-core,net-payload}/Cargo.toml` and the twelve manifests that name `bevy_reflect`, `docs/design/02-engine-core.md`.
@@ -796,8 +785,12 @@ Documents alone; ends with `cargo rules`.
 - **Batch 8, the `Local` rule.** It reads the crates a tick runs, `math`, `sim` and the capabilities, the apps' frames restoring nothing; its allow-list is vectors, `Ordered`, `QueryState`, `SystemState`, the eleven scratch structs by name and a mode's queue of events `Q`, which `ModeHooks::answer` swaps back each run.
 - **Batch 8, the contracts.** Read against the reworded rule, four move to their owner's crate: `NeededLevel` and `SpawnLevel` to `actions`, `FliesOff` to `navigation`, whose state name becomes `navigation.flies_off` at data version 225, and `LevelRaised` to `stats`. The rest stay: each has a reader below or beside its owner (`Disguise`, `DriveSet`, `UnitSight`, the pools' and stats' ids), its owner is `units` itself (`Lifespan`, `TimedDeath`, `Stuck`, `Tethered`, `Orphaned`, `FaceGoals`), or another contract of `units` names it (`PoolCost`, `WalkPace`, `ArrivedShort`).
 
+- **Batch 9, the two lists' homes.** The Replicon importers are `rules/src/replicon_importers.rs` and the patches `rules/src/patches.rs`, rules of their own, as each reads the manifests and neither is a ban; an importer is a crate that depends on Replicon by any kind of dependency, as `net-stack` and `net-harness` take it for their tests alone. A patch is listed at its repository and commit, so a move to another commit is a change of the list.
+
 ## Declined
 
 - **Batch 2, `ServerIdentity { presented, reset }` and the `Zeroizing` temporary in `UdpLinks::identity`.** The identity does not keep the root secret for the endpoint's life: `UdpServer::endpoint(self, …)` consumes it as it builds the endpoint, and `ServerSecret` wraps `Secret<32>`, which zeroes itself as it drops; the server's `Signer` holds the same root for the process's life regardless.
 - **Batch 8, `ViewColumn::new(&World)`.** A test's `BookLoad` replaces a book after the walk that declares the columns and before the install (`declarations/src/book.rs`, `assert_open`), so a column that took its books as it was made would read the one replaced; `begin`'s comparison of one pointer per read is the cache kept from its one source. The suspicion that the load runs before the column is built was wrong.
 - **Batch 8, `AnyTable::clone_table` out of the trait.** A method a `dyn AnyTable` calls lives in its trait's table, so an extension trait in `internals` reaches it only as a supertrait, gated on the trait's line, the same mid-file gate; it stays, as a struct's gated field does (`rust.md`, Tests and benches).
+- **Batch 9, `net-replication/src/replicon/`.** The crate imports Replicon in 55 of its files, so a subtree of three would mark as Replicon's three modules of many, a grouping its imports contradict; the decision is in `11-net-stack/replication.md`, *Replicon stays, and its importers are a list*.
+- **Batch 9, `HoldTiming` over the OS's time.** A pass's time and a lock's wait are costs of the CPU, which only the OS's clock measures: a driven clock moves by steps, so it would read every pass as 0, and its tests read the lock's wait of real threads. The port map's `TurnWait` holds the OS's sockets on the OS's poller, so the OS's clock is its IO's.

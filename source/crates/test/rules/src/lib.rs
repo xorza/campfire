@@ -44,9 +44,13 @@ mod nextest_filters;
 #[cfg(test)]
 mod parsed_code;
 #[cfg(test)]
+mod patches;
+#[cfg(test)]
 mod platform;
 #[cfg(test)]
 mod re_exports;
+#[cfg(test)]
+mod replicon_importers;
 #[cfg(test)]
 mod source_file;
 #[cfg(test)]
