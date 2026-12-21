@@ -4,6 +4,7 @@ The issue log: every open problem of the project, under the step it waits for. T
 
 ## Decide
 
+- **Net stack.** `EndpointSetup.conditioner` and `UdpSetup.conditioner`, the link model an endpoint applies to each datagram it receives, are public, and no binary sets them: one test of `net-endpoint` does. So nobody plays over a real socket with an emulated network in front of it, which the conditioner's comment gives as its use. The question is whether the client and the server take the model as an option of theirs, or the option leaves the stack.
 
 ## Research
 
