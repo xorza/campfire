@@ -193,7 +193,7 @@ Each part's own decisions, with their sources, are in its section of Part 3. The
 
 The batches are those of Part 3, named `P<part>-B<n>`, in the order below. A batch keeps its part's files and items. Each batch ends as AGENTS.md's Workflow says: `cargo xtask check`, the tests of its packages, then `cargo xtask gate` before its commit. Waves go most impactful first. Within a wave, batches are independent unless an arrow says otherwise.
 
-2. **Wrong results in play:** P13-B1, P13-B2.
+2. **Wrong results in play:** P13-B2.
 3. **Threads that must not wait:** P08-B1, P08-B2; P10-B3 → P08-B3; P11-B3.
 4. **Checks that prove they ran:** P15-B1, P15-B2, P15-B3, P07-B2.
 5. **Deltas instead of rebuilds:** P02-B2 → P02-B2b, P05-B2, P05-B3, P07-B3, P07-B4, P04-B4, P10-B2, P14-B6, P14-B7, P09-B1, P08-B4, P08-B5, P08-B6.
@@ -245,7 +245,13 @@ The user took these, each folded into its part with its options refused; the fir
 
 - **P12-B1, `zero_hour/mod.rs`, the load check of an import of no map.** The check loads the mode alone when the game lists no map, and a failure names no map by `ZeroHourError::LoadMode`, a case of its own, in place of `Load`'s map made optional. The test shows such an install refused: a mode needs a map, so the package of none fails its load with `MapNeeded`, where the import wrote it before.
 
+- **P13-B1, `IniWeapon::of_blast` and `of_beam`, the waits of the derived weapons.** A neutron death or a cannon's firing and growth of no finite time makes no blast or beam object, as a cannon of no pulse makes none, so no derived weapon takes a wait in from a NaN or an infinity; a finite wait past an i32's milliseconds saturates in `ShotDelay::wait`, named, as a longer wait fires a weapon that fires once no more often, in place of a refusal.
+
 ## Declined
+
+- **P13-B1, `IniLine::real_of` refusing non-finite reals (F14).** Each field checks its range where its meaning is known, a value that is not finite among those it refuses: an object's scale, a placement's view angle and a game data factor refuse their file with their own errors, and a tower's radius, a chassis's stiffness and a pitch bound drop as losses of that value, which six tests pin; a refusal at the read repeats each check and turns those losses into a whole file's failure, against the importer's repair of broken data (AGENTS.md, Direction).
+
+- **P13-B1, the casts of `ini_beacon_pulse.rs:24` and `press_import/mod.rs:77-78` (F15).** The beacon's `u32` to `f32` is the game's own `(Real)` cast before its frames' `ceilf`, which f32 has no lossless `From` for, and a press's tolerance rounds only past 2²⁴ pixels or milliseconds, which no press reaches.
 
 - **P04-B1, `bot_api.rs:232,241`, a `ScriptText` per candidate action.** `ViewNames::name` gives a clone of the view's cached text, a count of its `Rc`, not an allocation, so the compare allocates nothing.
 
@@ -3964,15 +3970,14 @@ In this report, a path starting `zh/` means `crates/apps/import/src/zero_hour/`,
 
 The binary parsers are in good health. The BIG, CSF, RefPack, W3D, map-chunk, WAV and MP3 readers check every read through `ByteCursor`. Every size a file states is bounded before it sizes an allocation, as the design asks (09-zero-hour.md, A size a file states has a named bound). Their layouts match GeneralsX: `w3d_file.h` structs, `Win32BIGFileSystem`, `parseCSF`, `SidesList.cpp`.
 
-I found no CONFIRMED panic or bug. Four bugs are PLAUSIBLE: a script heal is missing, non-finite INI reals reach saturating casts, there are divergences in the BIG entries, and a river is dropped silently.
+I found no CONFIRMED panic or bug. Three bugs are PLAUSIBLE: a script heal is missing, there are divergences in the BIG entries, and a river is dropped silently.
 
-The debt is structural, with five root causes:
+The debt is structural, with four root causes:
 
 1. Names stay strings past the parse: script kinds, chunk names, and 22 hand-written name tables.
 2. The object INI reader keeps two sources of truth, a `ReadBlock` tag and an `Option` field, held together by about 140 `expect`s.
 3. Parsed data represents illegal states: a `ScriptParam` kind tag with every field, `"<none>"` and `""` sentinels for absence, and two encodings of identifiers.
-4. INI reals are not checked to be finite, and saturating `as` casts consume them.
-5. Several functions run from 200 to 860 lines.
+4. Several functions run from 200 to 860 lines.
 
 #### Findings
 
@@ -4050,18 +4055,6 @@ The debt is structural, with five root causes:
   - A name a script parameter refers to (a `String`) is compared against a waypoint name (`Vec<u8>`) through that conversion.
 - **F13 [Interfaces]** `Mp3Length::read` returns `Option<Self>` (`zh/format/mp3.rs:38`). Every other format reader returns its own error enum, so the caller in `zh/client/sound_import` cannot say why a file was refused.
 
-##### RC4 — Non-finite INI reals, and saturating casts
-
-- **F14 [Correctness, PLAUSIBLE]** `IniLine::real_of` (`zh/format/ini/ini_text/mod.rs:362`) is Rust's `f32::from_str`, which accepts `inf`, `infinity` and `NaN`.
-  - The resulting `f32`s flow into the INI model.
-  - `IniWeapon::of_blast` and `of_beam` (`zh/format/ini/weapon_ini/mod.rs:369,389`) compute `wait_ms.ceil() as i32`. A NaN becomes delay 0, and an infinite or larger-than-`i32` delay becomes `i32::MAX`, both silently.
-  - `wait_ms` comes from INI reals: `death.delay_ms` (`neutron_blast.rs:83`), and `firing_ms + grow_ms` (`uplink_beam.rs:69`).
-  - PLAUSIBLE because it needs a malformed or modded INI to trigger. Other consumers may refuse non-finite values later through `game_float::to_num`; these two casts do not.
-- **F15 [Code]** `as` is used where a checked or named conversion exists:
-  - `zh/format/ini/object_ini/ini_beacon_pulse.rs:24` casts a `u32` the code already checked.
-  - `zh/client/press_import/mod.rs:77-78`: `mouse.drag_tolerance as f32` and `drag_tolerance_ms as f32` are inexact above 2^24.
-  - The workspace allows `cast_possible_truncation`, `cast_precision_loss` and `cast_possible_wrap` (see Seen outside), so none of these is linted.
-
 ##### RC5 — Granularity
 
 - **F16 [Structure]** Several functions are too long to review as one piece:
@@ -4106,12 +4099,12 @@ The debt is structural, with five root causes:
 | --- | --- |
 | Structure | 6 (F2, F6, F7, F8, F16, F20 as routes) |
 | Interfaces | 6 (F1, F4, F10, F11, F12, F13) |
-| Code | 3 (F5, F15, F17) |
+| Code | 2 (F5, F17) |
 | Resources | 4 (F9, F18, F19, F21) |
-| Correctness | 4 (F3, F14, F22, F23), all PLAUSIBLE |
+| Correctness | 3 (F3, F22, F23), all PLAUSIBLE |
 | Tests | 3 (F24, F25, F26) |
 
-The total is 26.
+The total is 24.
 
 #### Shared ownership
 
@@ -4222,9 +4215,8 @@ impl OpenModule {
 }
 enum Handled { Taken, Opens, Ignored }
 
-// format/ini/ini_text — a finite real, and enums read by their derive.
+// format/ini/ini_text — enums read by their derive.
 impl IniLine<'_> {
-    pub(crate) fn real(&self) -> Result<f32, IniError>;          // refuses non-finite: IniError::NotFinite
     pub(crate) fn member<T: NamedEnum>(&self) -> Result<T, IniError>; // case-insensitive, by `T::NAMES`
 }
 
@@ -4271,21 +4263,12 @@ game_write ─> MapIni::read(bytes) once ─> { WeatherIni, WaterTransparency }
   - This is the builder-stack shape of SAX-style readers, such as `quick-xml`'s event readers with a caller-held stack: the value lives where it is open and is committed on its end event.
   - Refused: `Box<dyn ModuleReader>`, since the set is closed (CLAUDE.md: a closed set is a sum type). Refused: keeping the `Option` field and the tag in step by hand, which is F6.
 - **`ScriptParam` splits by what its type uses.** The int-real-text triple is the file's layout (`Scripts.cpp:2129-2133`) and stays inside `ScriptParam::read`. Refused: keeping all three and documenting which to read.
-- **`IniLine::real` refuses non-finite values.**
-  - The game's `INI::scanReal` uses `atof`, whose `inf`/`nan` input no retail INI holds.
-  - A refusal with a line number is the importer's contract for bad data (by analogy with 09-zero-hour.md, A size a file states has a named bound).
 - **Name tables come from the existing `NamedEnum` derive.** Refused: a new macro, because the workspace already has one.
 - **The synthesized objects are rules, not parse results.** `ZeroHourRules` holds them beside the parsed objects, so a reader can tell the two apart and the parser builds only what the game's files hold. Refused: `stages/`, which would make each stage that needs them take one more argument; inserting them into `ObjectFiles` (now). My own reasoning.
 
 #### Plan
 
 Each batch leaves `cargo xtask check`, `cargo xtask test --in campfire-import` and the gate green. No golden moves unless a batch says so.
-
-##### Batch 1 — finite reals and named casts (F14, F15)
-
-- [ ] `IniLine::real_of` refuses non-finite values with `IniError::NotFinite { line }`. Add a test with `inf`, `NaN` and `1e39` (which overflows `f32` to inf).
-- [ ] `IniWeapon::of_blast` and `of_beam` convert `wait_ms` through a checked conversion into `ShotDelay`, refusing past `i32`.
-- [ ] Replace the `as` casts at `ini_beacon_pulse.rs:24` and `press_import/mod.rs:77-78` with `From` or checked conversions.
 
 ##### Batch 2 — complete the script heal (F2, F3, F26)
 

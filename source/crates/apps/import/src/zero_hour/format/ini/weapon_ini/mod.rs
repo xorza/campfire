@@ -246,6 +246,17 @@ impl Default for IniWeapon {
     }
 }
 
+impl ShotDelay {
+    /// The delay of a weapon that waits `wait_ms`, a finite time, rounded up, of a derived object
+    /// whose death or firing ends it: past an i32's milliseconds, its most, which fires it once
+    /// all the same.
+    fn wait(wait_ms: f32) -> Self {
+        assert!(wait_ms.is_finite(), "a derived weapon waits a finite time");
+        // The cast saturates, which is the intent: a longer wait fires no more often.
+        Self::Fixed(wait_ms.ceil() as i32)
+    }
+}
+
 impl Default for ShotDelay {
     fn default() -> Self {
         Self::Fixed(0)
@@ -367,7 +378,7 @@ impl IniWeapon {
                 falls_off: true,
                 damage_type: DamageType::Explosion,
                 death_type: DeathType::Exploded,
-                delay: ShotDelay::Fixed(wait_ms.ceil() as i32),
+                delay: ShotDelay::wait(*wait_ms),
                 ..Self::default()
             },
             BlastShot::Midpoint { list } => Self {
@@ -387,7 +398,7 @@ impl IniWeapon {
             range: pulse.radius,
             damage_type: pulse.damage_type,
             death_type: pulse.death_type,
-            delay: ShotDelay::Fixed(pulse.wait_ms.ceil() as i32),
+            delay: ShotDelay::wait(pulse.wait_ms),
             ..Self::default()
         }
     }

@@ -50,11 +50,16 @@ impl UplinkBeam {
     }
 
     /// The beam of `object`, of its `cannon`, of `objects`; none for a cannon of no laser's object
-    /// of a laser's draw, or of no pulse or of more than a spread counts.
+    /// of a laser's draw, of no pulse or of more than a spread counts, or of a firing and a growth
+    /// of no finite time.
     fn of(object: &IniObject, cannon: &IniUplinkCannon, objects: &ObjectFiles) -> Option<Self> {
         let laser = objects.named(cannon.laser.as_deref()?)?;
         let draw = laser.draws().iter().find_map(|draw| draw.laser.as_ref())?;
         if cannon.pulses == 0 || u16::try_from(cannon.pulses).is_err() {
+            return None;
+        }
+        let wait_ms = cannon.firing_ms + cannon.grow_ms;
+        if !wait_ms.is_finite() {
             return None;
         }
         // Each pulse deals the firing's seconds, of its frames, of its damage a second over their
@@ -66,7 +71,7 @@ impl UplinkBeam {
             radius: draw.outer_width * 0.5 * cannon.radius_scalar,
             damage_type: cannon.damage_type,
             death_type: cannon.death_type,
-            wait_ms: cannon.firing_ms + cannon.grow_ms,
+            wait_ms,
         };
         let name = Self::name(&object.name);
         let weapon = format!("{name}Pulse");

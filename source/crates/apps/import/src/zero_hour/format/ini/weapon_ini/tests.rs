@@ -254,8 +254,8 @@ fn a_neutron_missiles_death_is_an_object_that_fires_its_blasts_and_runs_its_midp
     // become the weapons its blast object fires at its place, its first at 1,180 ms, the game's
     // ⌊1,180 × 0.03⌋ + 1 = 36 frames, which an initial delay of ⌈35.5⌉ frames gives; each waits
     // the whole death, 3,501 ms, so it fires once. Its one `MIDPOINT` list is a death weapon's of
-    // no damage. A missile of two slow deaths, of which the game draws one, makes none
-    // (09-zero-hour.md, A neutron missile's death is an object of its blasts).
+    // no damage. A missile of two slow deaths, of which the game draws one, and one of a death
+    // of no finite time make none (09-zero-hour.md, A neutron missile's death is an object of its blasts).
     const MISSILES: &str = "\
         Object Nuke\n KindOf = UNATTACKABLE\n\
          Body = ActiveBody M1\n  MaxHealth = 100\n End\n\
@@ -272,6 +272,10 @@ fn a_neutron_missiles_death_is_an_object_that_fires_its_blasts_and_runs_its_midp
          Behavior = NeutronMissileSlowDeathBehavior M1\n  Blast1Enabled = Yes\n\
           Blast1OuterRadius = 60\n  Blast1MaxDamage = 10\n End\n\
          Behavior = SlowDeathBehavior M2\n End\n\
+        End\n\
+        Object Forever\n\
+         Behavior = NeutronMissileSlowDeathBehavior M1\n  DestructionDelay = inf\n\
+          Blast1Enabled = Yes\n  Blast1OuterRadius = 60\n  Blast1MaxDamage = 10\n End\n\
         End\n";
     let mut files = ObjectFiles::default();
     files.read(MISSILES.as_bytes()).unwrap();
@@ -324,8 +328,10 @@ fn a_neutron_missiles_death_is_an_object_that_fires_its_blasts_and_runs_its_midp
             ..IniWeapon::default()
         })
     );
-    assert!(objects.named("TwiceNeutronBlast").is_none());
-    assert!(weapons.get("TwiceNeutronBlast1").is_none());
+    for missile in ["Twice", "Forever"] {
+        assert!(objects.named(&format!("{missile}NeutronBlast")).is_none());
+        assert!(weapons.get(&format!("{missile}NeutronBlast1")).is_none());
+    }
 }
 
 #[test]
@@ -336,7 +342,7 @@ fn a_cannons_beam_is_its_lasers_object_that_pulses_its_damage_at_its_place() {
     // it strikes. Its beam is its laser's object, which
     // fires the pulse from its travel on. A cannon of no pulse, and one
     // of no laser, make none (09-zero-hour.md, The Particle Cannon's beam is a unit its building
-    // drives).
+    // drives). One whose firing and growth together are no finite time makes none.
     const CANNONS: &str = "\
         Object Laser\n KindOf = IMMOBILE\n VisionRange = 100\n\
          Draw = W3DLaserDraw M1\n  OuterBeamWidth = 26.0\n End\n\
@@ -356,6 +362,15 @@ fn a_cannons_beam_is_its_lasers_object_that_pulses_its_damage_at_its_place() {
         End\n\
         Object Unlit\n\
          Behavior = ParticleUplinkCannonUpdate M1\n  TotalDamagePulses = 40\n End\n\
+        End\n\
+        Object Endless\n\
+         Behavior = ParticleUplinkCannonUpdate M1\n  TotalFiringTime = 3e38\n\
+          WidthGrowTime = 3e38\n  TotalDamagePulses = 40\n  ParticleBeamLaserName = Laser\n\
+         End\n\
+        End\n\
+        Object Long\n\
+         Behavior = ParticleUplinkCannonUpdate M1\n  TotalFiringTime = 3e9\n\
+          TotalDamagePulses = 40\n  ParticleBeamLaserName = Laser\n End\n\
         End\n";
     let mut files = ObjectFiles::default();
     files.read(CANNONS.as_bytes()).unwrap();
@@ -409,7 +424,10 @@ fn a_cannons_beam_is_its_lasers_object_that_pulses_its_damage_at_its_place() {
             ..IniWeapon::default()
         })
     );
-    for cannon in ["Pulseless", "Unlit"] {
+    // A firing past an i32's milliseconds waits its most, which fires it once all the same.
+    let long = weapons.get("LongBeamPulse").unwrap();
+    assert_eq!(long.delay, ShotDelay::Fixed(i32::MAX));
+    for cannon in ["Pulseless", "Unlit", "Endless"] {
         assert!(
             objects.named(&format!("{cannon}Beam")).is_none(),
             "{cannon}"

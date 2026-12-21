@@ -51,11 +51,12 @@ impl NeutronBlast {
         death.neutron.as_ref().map(|_| death)
     }
 
-    /// The blast of each object of `objects` of a neutron missile's death.
+    /// The blast of each object of `objects` of a neutron missile's death of a finite time.
     pub(crate) fn of_all(objects: &ObjectFiles) -> Vec<Self> {
         let deaths = objects
             .objects()
-            .filter_map(|missile| Some((missile, Self::death(missile)?)));
+            .filter_map(|missile| Some((missile, Self::death(missile)?)))
+            .filter(|(_, death)| death.delay_ms.is_finite());
         deaths
             .map(|(missile, death)| Self::of(missile, death))
             .collect()
