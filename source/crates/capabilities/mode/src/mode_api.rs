@@ -7,7 +7,7 @@ use campfire_navigation::{NavigationColumn, PathEnd, RoomAsk, RoomSearch, Spawni
 use campfire_players::{PlayerResources, PlayersCall, ResourceAmount};
 use campfire_script::{
     ApiBuilder, ApiError, ApiHolder, ApiVersion, ArgCtx, CapabilityRefusal, Checked, Ctx,
-    DataTable, Frame, HandleHolds, IdName, IdNames, ListPlace, Listing, MaybeName, MemberDecl,
+    DataTable, Frame, HandleHolds, IdName, IdNames, Listing, MaybeName, MemberDecl,
     PlannedCapability, PlayerHandle, RoleSet, ScriptCall, ScriptHandle, ScriptList, ScriptMap,
     ScriptNum, ScriptPosition, ScriptText, ScriptTicks, ScriptValue, StateField, StateType,
     StateValue, Status, TextArg, Unit, UnitAt,
@@ -800,7 +800,8 @@ impl ModeApi {
             "after",
             &[&["name", "ms"], &["name", "ms", "data"]],
             "calls `on_timer` with `name`, one the mode declares, and `data`, `()` if not given, \
-             `ms` from the call, rounded up to whole ticks, at least one",
+             `ms` from the call, rounded up to whole ticks, at least one; in place of the timer of \
+             `name` the call's script holds, if any",
         );
         let every = MemberDecl::mode_call(
             "every",
@@ -829,11 +830,15 @@ impl ModeApi {
             MemberDecl::mode_call(
                 "cancel_timer",
                 &[&["name"]],
-                "ends every timer of `name` the call's script set, those the call set before among them",
+                "ends the timer of `name` the call's script holds, one the call set before among them",
             ),
             |ctx: &mut Ctx, name: TimerId| {
-                let script = Self::listed(ctx);
-                ctx.queue(ModeEffect::CancelTimer { script, name })
+                let mut frame = ctx.write()?;
+                let call = ModeCall::of_mut(&mut frame);
+                let script = call.listed();
+                call.timers.cancel(name);
+                frame.queue(ModeEffect::CancelTimer { script, name });
+                Ok(())
             },
         )
         .call(
@@ -1214,14 +1219,6 @@ impl ModeApi {
         Ok(StableId::from_int(id).is_some_and(|unit| test(visits, Visit { region, unit })))
     }
 
-    /// The place in the mode's list of the script the running call is of, which a mode call
-    /// always is.
-    fn listed(ctx: &Ctx) -> ListPlace {
-        ModeCall::of(&ctx.frame())
-            .running()
-            .expect("a call of the mode's role runs in a script of its list")
-    }
-
     /// The field `name` of the mode's state, which only its own script holds: a rules script
     /// declares none (03-game-scripting.md, Rules scripts in order).
     fn state_field(ctx: &Ctx, name: &str) -> Checked<StateField> {
@@ -1590,8 +1587,10 @@ impl ModeApi {
         Ok(())
     }
 
-    /// Queues a timer `ms` milliseconds from the call, rounded up to whole ticks, at least one.
-    /// Sets the timer `name`, due `ms` after the call, and each `ms` after when `repeat` says so.
+    /// Sets the timer `name` of the call's script, due `ms` after the call, rounded up to whole
+    /// ticks, at least one, and each `ms` after when `repeat` says so, in place of the one of its
+    /// name the script holds; a timer of a new name with `Timers::MOST` held fails the call
+    /// (03-game-scripting.md, A timer's name is one timer of its script).
     fn timer(
         ctx: &Ctx,
         name: TimerId,
@@ -1601,13 +1600,21 @@ impl ModeApi {
     ) -> Checked<()> {
         let ticks = ms.get();
         let data = Self::timer_data(data).map_err(ApiError::fail)?;
-        ctx.queue(ModeEffect::Timer(TimerStart {
-            script: Self::listed(ctx),
+        let mut frame = ctx.write()?;
+        let call = ModeCall::of_mut(&mut frame);
+        if !call.timers.fits(name) {
+            return Err(ModeRefusal::TooManyTimers.fail().into());
+        }
+        call.timers.set(name);
+        let script = call.listed();
+        frame.queue(ModeEffect::Timer(TimerStart {
+            script,
             name,
             after: ticks,
             every: (repeat == Repeat::Every).then_some(ticks),
             data,
-        }))
+        }));
+        Ok(())
     }
 
     /// `volume` as a volume; one below 0 fails the call.

@@ -337,6 +337,8 @@ pub enum ModeRefusal {
     TimerData,
     /// More slots than a unit holds.
     TooManySlots,
+    /// A timer of a new name with `Timers::MOST` held.
+    TooManyTimers,
     /// A value the choice does not offer.
     UnknownChoiceValue,
     /// Who stands in, came into or left a marker that is not watched, or asked in a call of no
@@ -399,6 +401,7 @@ impl CapabilityRefusal for ModeRefusal {
             Self::TallyOfGains => "a tally of gains counts for as long as the match runs",
             Self::TimerData => "timer data is not a value state can hold",
             Self::TooManySlots => "a unit holds at most 256 slots",
+            Self::TooManyTimers => "a match holds at most 4096 timers",
             Self::UnknownChoiceValue => "value is not one the choice offers",
             Self::Unwatched => {
                 "only a script of the mode asks who stands, came or left, of a watched marker"
@@ -417,3 +420,7 @@ pub enum OptionDataError {
     #[error("an option's default is one of its values")]
     NoDefault,
 }
+
+/// A timer `Timers::set` refuses: of a new name, with `Timers::MOST` held.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TimersFull;

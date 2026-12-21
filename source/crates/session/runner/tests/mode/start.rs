@@ -841,9 +841,10 @@ fn take_input(ctx, player, name, value) {
 }
 
 #[test]
-fn a_cancel_ends_every_timer_of_its_name_and_no_other() {
-    // Two repeating `every` timers, of 1 tick and of 2, and `once`, due in 3. The input of tick 2
-    // sets one more `every`, then cancels its name, which ends all three.
+fn a_name_set_again_restarts_its_timer_and_a_cancel_ends_it_and_no_other() {
+    // `every` set to repeat each tick, then again each 2 ticks, which restarts it as the second,
+    // and `once`, due in 3. The input of tick 2 sets `every` again, then cancels it, which ends
+    // it.
     let script = r#"
 fn on_match_start(ctx) {
     ctx.every("every", 100);
@@ -864,18 +865,18 @@ fn on_input(ctx, player, name, value) {
     ctx.cancel_timer("every");
 }
 "#;
-    // The first fires at the ends of ticks 0 and 1, the second at the end of tick 1: 3.
+    // It fires at the end of tick 1 alone, as the first set fired at the end of tick 0 too: 1.
     let mut game = mode_match(script, ScriptLimits::ROOMY);
     Mode::tick_inputs(&mut game, &[]);
     Mode::tick_inputs(&mut game, &[]);
-    assert_eq!(Mode::field(&game, "count"), StateValue::Int(3));
+    assert_eq!(Mode::field(&game, "count"), StateValue::Int(1));
     // Then no `every` fires, and `once` does, at the end of tick 2, with its data.
     Mode::tick_inputs(&mut game, &[(0, input("probe", ""))]);
     for _ in 0..3 {
         Mode::tick_inputs(&mut game, &[]);
     }
     assert_eq!(Mode::failures(&mut game), []);
-    assert_eq!(Mode::field(&game, "count"), StateValue::Int(3));
+    assert_eq!(Mode::field(&game, "count"), StateValue::Int(1));
     assert_eq!(Mode::field(&game, "seen"), StateValue::Int(5));
     assert!(game.resource::<Timers>().due(Tick::new(u64::MAX)).is_none());
 }

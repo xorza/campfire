@@ -48,7 +48,7 @@ Each root cause shows across several parts, and the target removes each one stru
 
    **Target:** the low-level mutator becomes `pub(crate)`, and another capability writes through the owner's contract (AGENTS.md Direction, "a capability writes another's state only downward, through the owner's operations"). A checked constructor becomes the only way in ([Rust API Guidelines C-STRUCT-PRIVATE](https://rust-lang.github.io/api-guidelines/future-proofing.html)).
 2. **Data from a save, a package, a script or a peer is checked less deeply than the type it becomes, and a limit taken from data has no engine ceiling.** Examples:
-   - `ChainHistory` (08) and mode `Timers` (04) have no bound.
+   - `ChainHistory` (08) has no bound.
    - INI reals may be NaN or infinite (13).
    - `ServerSide::connection_id` redraws without bound (11).
 
@@ -143,7 +143,6 @@ Rated as described under [Scope and method](#scope-and-method). Each part's sect
 | 06 | `stats/src/grant_pass.rs:41`, `grants.rs:255`, `modifier_cues.rs:97-117`, `held_pass.rs:199`, `combat/src/mines.rs:154,281,376` | Archetype or `Entity` order reaches script and id order. The mines' plain-query walk is a confirmed breach of the `Ordered` rule; that it changes an outcome needs the shuffle test the part names. |
 | 06 | `combat/src/lib.rs:604-614` vs `mines.rs:395-407` | `Hits::land_held` is installed only for slow or direct-splash weapons. A match with only end-action mines grows its held hits without bound. |
 | 04 | `capabilities/src/order/order_effect.rs:103-125` | A group gets its first unit's resolved directive, so a second builder may get the first builder's place. |
-| 04 | `mode/src/timers.rs:65-101` | Timers have no bound, and `set` of a held name adds a second timer, so a hook that sets a repeating timer each tick adds one a tick. |
 | 11 | `net-socket/src/udp_io.rs:181` | A persistent poller error spins the IO thread at full CPU. |
 | 07 | `vision/src/stealths.rs:66` | `expect` on a `StealthRider` that a rider leaving after `Lead` leaves stale. |
 | 08 | `ChainHistory`; `RelayWriter`; the relays tests' `eventually` | 32 B per input without bound when no receipts come (a server with no data directory gives none: `receipts.rs:46-58`, `lobby/mod.rs:248`); k × 5 s of delay with k dead relays; a flaky 1 s wait. |
@@ -198,7 +197,7 @@ Each part's own decisions, with their sources, are in its section of Part 3. The
 
   Sources: AGENTS.md Direction, "What can be forgotten is a type"; Rust API Guidelines, [future-proofing](https://rust-lang.github.io/api-guidelines/future-proofing.html).
 - **A restored part is checked by what its use relies on.** `SimComponent::check` calls the same predicate the systems that read the part assume, such as a region the map has, a book the mode has, or an amount of zero or more. Refused: guarding the reads with `Option`, because a restore errors and never panics, and a live match never needs the guard (07-determinism-core.md). The first batches carried it out in parts 03 and 05; a check that passes before its book is set, as `MatchNames`' team predicates, is in the issue log.
-- **Every bound is stated and its end is a handled case.** The first batches carried it out for the ready lists, `ScriptLimits`' ceilings and the slot grants; the chain history, the timers and the connection id's redraw remain. A peer's excess is refused or dropped and counted, as renet's `ReceiveChannelUnreliable` and yojimbo's `messageReceiveQueueSize` do. A package's excess is refused at the load. Parts 04, 08 and 11 carry out what remains.
+- **Every bound is stated and its end is a handled case.** The first batches carried it out for the ready lists, `ScriptLimits`' ceilings and the slot grants; the chain history and the connection id's redraw remain. A peer's excess is refused or dropped and counted, as renet's `ReceiveChannelUnreliable` and yojimbo's `messageReceiveQueueSize` do. A package's excess is refused at the load. Parts 08 and 11 carry out what remains.
 - **One close protocol for the buffer writers.** `threads::ClosingWorker` waits `EXIT_WAIT`, then leaves the worker; `LatestWriter`, `AppendWriter` and `StreamWriter` move onto it (part 01). Refused: a bounded drop written by hand in each writer, a protocol each new writer must remember. `Exchange` keeps its own bounded wait, `wait_within`, and its holder's `leave` (02-engine-core.md, An exit waits two seconds for a disk).
 - **No thread that hands out work waits on a disk or terminal.** Report publishing, a replay's report and the snapshot read at a load move onto the checkpoint and report workers. The console tap becomes a `store` worker stream that drops an event line when its buffer is full and keeps up to `LINES_MAX` replies on a lane of its own (part 08, which gives `store`'s `StreamWriter` its `standard_output`, `put_with` and `put_kept`).
 - **Script order is stable-id order.** A consumer that runs scripts in the order of a queue sorts the queue by stable id before it runs it, so every producer, present or future, is covered at one point (`ModifierCues::run`, `GrantPass`); a producer that feeds several consumers walks `Ordered` (the mines), as 02-engine-core.md, Structural rules, asks of a system that takes ids or runs scripts; and the archetype shuffle runs over every scripted match. Refused: `Ordered` in each of the eight grant pushers, eight places a new pusher must remember. Parts 06 and 15 carry it out; the source is Bevy's own statement that query order is unspecified ([Query](https://docs.rs/bevy/latest/bevy/ecs/system/struct.Query.html)).
@@ -207,7 +206,6 @@ Each part's own decisions, with their sources, are in its section of Part 3. The
 
 The batches are those of Part 3, named `P<part>-B<n>`, in the order below. A batch keeps its part's files and items. Each batch ends as AGENTS.md's Workflow says: `cargo xtask check`, the tests of its packages, then `cargo xtask gate` before its commit. Waves go most impactful first. Within a wave, batches are independent unless an arrow says otherwise.
 
-1. **What a peer, a package or a save can trigger:** P04-B2.
 2. **Wrong results in play:** P07-B1, P06-B1, P06-B2, P04-B1, P14-B1, P14-B2, P12-B1, P13-B1, P13-B2.
 3. **Threads that must not wait:** P08-B1, P08-B2; P10-B3 → P08-B3; P11-B3.
 4. **Checks that prove they ran:** P15-B1, P15-B2, P15-B3, P07-B2.
@@ -230,9 +228,8 @@ Each item was seen by one reviewer in another part's scope, and the owning part'
 
 ### Decisions taken at review
 
-The user took these, each folded into its part with its options refused; the first two were carried out with P03-B2, and the design holds them (02-engine-core.md, Operation budgets; 03-game-scripting.md, An event waits in the scripts that did not answer it):
+The user took these, each folded into its part with its options refused; the first two were carried out with P03-B2, and the third with P04-B2, and the design holds them (02-engine-core.md, Operation budgets; 03-game-scripting.md, An event waits in the scripts that did not answer it; 03-game-scripting.md, A timer's name is one timer of its script):
 
-3. **A timer's name is one timer of its script, and `Timers::MOST` is 4,096** (P04-B2).
 4. **The chain history is a window of its newest 60 s of inputs** (P08-B6).
 5. **An MCP handle lives until `game_stop`**, and the design's text changes (P09-B6).
 
@@ -241,6 +238,8 @@ The user took these, each folded into its part with its options refused; the fir
 - **Change-scan measurements (P02-B8).** Measuring the passes `change-scans.md` lacks takes a profiling run, which runs only when the user asks for benches (AGENTS.md, Code). Until then the gap is an issue-log entry.
 
 ## Changed
+
+- **P04-B2, `call_timers.rs`, the count of a call's timers.** A call counts the match's timers as it began, which hold what the batch's earlier calls applied, with its own sets and cancels kept in `CallTimers` on the mode's frame part, in place of the held timers plus the batch's queued names: a call's effects apply before the next call begins, so the queue of earlier calls is empty by then, and a cancel the call queued frees its name. The restore check is split into a world-free `Timers::sound`, which the bound's test reaches at `MOST + 1`, as no test mode declares 4,097 names.
 
 - **P05-B1, `unit_order.rs:562-574`, `UnitOrder::holds_in`.** It also checks a held wander against the mode's `[wander]`, as `wandering.rs` panics on a wander a mode keeps none of, and a slot's target and an attack's aim against the bound of a place, which the action they start holds; the hunt, guard and wander checks share one function each with their parts' checks.
 
@@ -1089,7 +1088,7 @@ Both crates are in good shape where it counts most. The release's module walk is
 
 - **Knowledge of individual modules or kinds is hand-written in the glue instead of declared once.** Examples: `LoadNames::has`'s list of kinds, and the bot module's capability being stated twice in disagreeing forms. Some fixtures sit in the umbrella crate although they need no crate above their own.
 - **Computations are copied rather than shared.** Activity/stuck classification exists three times, the cost-target lookup twice, the decision to load test modifiers twice, and several test helpers are duplicated.
-- **Script-driven state and work have no bound or pay per item.** Mode timers are unbounded; `can_start` allocates per candidate; the income pass polls every income unit each tick.
+- **Script-driven work pays per item.** `can_start` allocates per candidate; the income pass polls every income unit each tick.
 - **One group-key bug is plausible.** A mode's order applies the first unit's resolved directive to every unit of its group.
 - **Names and docs have drifted.** There is a bare `slot`, a world location called a place, misplaced or merged doc comments, and genre words.
 - **Tests:** they use inexact asserts in places, and per-file payload helpers sit beside `Match::step_orders`.
@@ -1134,13 +1133,6 @@ Both crates are in good shape where it counts most. The release's module walk is
 
 ##### C. Script-driven state and work without a bound or with a cost per item
 
-- `crates/capabilities/mode/src/timers.rs:65-101` — Correctness/Resources — `Timers` has no upper bound.
-  - Each `ctx.timer` queues an `insert`, which is O(n) through `Vec::insert` after a `partition_point`.
-  - `set` neither replaces nor refuses a held timer of the same `(script, name)`. A mode script that sets a repeating timer in a hook that runs every tick therefore adds one timer per tick for the whole match.
-  - That grows the state, snapshot and hash, and every `insert` and `cancel` (`retain`) costs O(n).
-  - `SimResource::check` (`:118-133`) bounds `next_seq`, not the length, so a restore accepts any count.
-  - Breaks "Everything has a bound" and the structural rule "Each tick's work has a fixed limit or a cost in proportion to the units that take part".
-  - PLAUSIBLE. Confirm with a mode script whose `on_input` calls `ctx.timer("t", 1000, true)` each tick, then read `Timers.timers.len()`.
 - `crates/capabilities/capabilities/src/bot/bot_api.rs:232` and `:241` — Resources — `ScriptText::from(names.name(held)) == *action` builds a Rhai string for every candidate action. That is one heap allocation (the `Rc` behind `ImmutableString`) per action in the unit's slots, per `can_start`/`can_start_unpaid` call. A bot that checks each of its units' actions every think pays (units × actions) allocations per think, all avoidable with a `&str` comparison.
 - `crates/capabilities/mode/src/income_clock.rs:118-170` — Resources/Direction — `IncomeClock::pay` walks every unit of an income each tick. It reads its owner to detect a capture and its clock to find a due period. Direction says "a pass visits what changed".
   - The engine already has both mechanisms: `TimedProcess` with `DueIndex` (used by `combat::Respawn`, `Decay`, `Deployment`, `PulseTimes`, `areas::Area`), and the side-change path, `UnitsWorld::change_side`, which runs `LeaveCallbacks` with `LeaveCause::Owner` (`core/units/src/units_world/mod.rs:141-148`).
@@ -1158,7 +1150,6 @@ Both crates are in good shape where it counts most. The release's module walk is
 - `crates/capabilities/capabilities/src/order/queued_place.rs:8` — Names — `QueuedPlace` names a world location. 02-engine-core.md *A place is a position in an ordered whole* refuses "`place` for a world location". The trait slot it fills, `OrderRefs::Place`, is the units crate's (outside).
 - `crates/capabilities/capabilities/src/match_probe/mod.rs:207` — Code (doc) — the doc of `selects` ("Whether it prints the unit `id`…") sits on top of `write_work`'s, and `selects` has none. CONFIRMED.
 - `crates/capabilities/capabilities/src/match_probe/mod.rs:332` — Code (doc) — `aimed`'s doc ("The target of an action under way…") sits on `attack_aim`, and `aimed` has none. CONFIRMED.
-- `crates/capabilities/mode/src/mode_api.rs:1592-1593` — Code (doc) — two docs of `timer` are run together ("Queues a timer…" then "Sets the timer…"). CONFIRMED.
 - `crates/capabilities/capabilities/src/fixtures/stats.rs:21-22` — Code (doc) — the doc lists the free stats without `mana_share`, which `rules` declares (`:61`). CONFIRMED.
 - `crates/capabilities/capabilities/src/release/match.rs:117` — Direction — `TEST_RATE`'s doc says "The MOBA's 30 ticks a second", which ties the generic test rate to one genre.
 - `crates/capabilities/capabilities/src/bot/bot_api.rs:143` — Direction — the generated API reference text of `can_start_unpaid` says "as a computer side finds a factory for a team", a game's own term. The crate's AGENTS.md says "no genre words in production code".
@@ -1175,7 +1166,7 @@ Both crates are in good shape where it counts most. The release's module walk is
 - `tests/production/repairing.rs:71`, `:212`, `:248`, `:278` and `tests/production/following.rs:89` — Tests/Determinism — "within N ticks" bounds, where the deterministic tick count is exact and a change that arrives sooner passes silently.
 - Speed: not measured. The brief forbids running cargo, and `target/nextest/default/junit.xml` holds no run of these crates. The 1 s bound is unverified for 560 tests in `tests/` and the mode's unit tests.
 
-Findings by lens: Structure 4 (A ×3, cycle 1) · Interfaces 4 (A2, F ×3) · Code/Reuse 4 (B ×4) · Code/doc and Names 8 (E) · Resources 3 (C1 shared with Correctness, C2, C3) · Correctness 2 (C1, D) · Tests 3 (B4, G1, G2).
+Findings by lens: Structure 4 (A ×3, cycle 1) · Interfaces 4 (A2, F ×3) · Code/Reuse 4 (B ×4) · Code/doc and Names 7 (E) · Resources 2 (C2, C3) · Correctness 1 (D) · Tests 3 (B4, G1, G2).
 
 Dropped after weighing:
 - `Match`'s `Deref<Target = World>`: the design makes the match its world on purpose.
@@ -1203,7 +1194,7 @@ Dropped after weighing:
 
 1. Per-kind or per-module knowledge kept in glue.
 2. One computation in several copies.
-3. Unbounded script state and per-tick polling.
+3. Per-tick polling.
 4. A group key that ignores the resolved directive.
 5. Drift in names and docs.
 
@@ -1270,27 +1261,6 @@ impl UnitDoing {
 - This is the one classification. `MatchProbe::write`, `ProbeState::holds` and `MatchVitals::units` call it, and `MatchProbe::walks_stuck` goes. Invariant: `walks_stuck` implies `activity == Walking`, enforced by `of`, which alone builds it (private fields, `pub(crate)` reads).
 
 ```rust
-// crates/capabilities/mode/src/timers.rs
-pub struct Timers { timers: Vec<Timer>, next_seq: u64 }
-impl Timers {
-    /// The most timers a match holds at once.
-    pub const MOST: usize = 4_096;
-    /// Sets the timer `start` gives, `after` ticks from `now`, in place of the one of its
-    /// `(script, name)` if one is held, which ends as `cancel` ends it; `TimersFull` when none is
-    /// held and `MOST` are.
-    pub fn set(&mut self, now: Tick, start: TimerStart) -> Result<(), TimersFull>;
-    /// Whether `script` holds a timer of `name`.
-    pub fn holds(&self, script: ListPlace, name: &TimerId) -> bool;
-}
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct TimersFull;                       // mode/src/error.rs
-// ModeRefusal gains `TooManyTimers`; `ctx.timer` counts the held timers plus the new names its
-// batch queued, a name held or already queued adding none, and refuses past MOST, so the
-// effect's `set` never fails in a sound run (`expect` there); `SimResource::check` adds
-// `self.timers.len() <= Self::MOST` and that no two timers share a `(script, name)`.
-```
-
-```rust
 // crates/capabilities/mode/src/income_clock.rs
 impl TimedProcess for IncomeClock {
     const RUNS: TimedRuns = TimedRuns::Server;
@@ -1347,7 +1317,6 @@ Moves with no change of shape:
 ```
 World (a match)                                      ownership
 ├─ owns MatchMode ──shared Arc<ModeSpec>── (kept; also held by ModeCall in Ctx's frame)
-├─ owns Timers (Vec<Timer>, len ≤ Timers::MOST)
 ├─ owns DueIndex<IncomeClock>                         (new; installed by `d.timed::<IncomeClock>()`)
 ├─ owns LeaveCallbacks ── callback IncomeClock::on_side_change   (new registration)
 └─ non-send Ctx
@@ -1374,10 +1343,6 @@ ModeSystems::Income: IncomeClock::pay(SimTick, ById<UnitType,TypeIncome>, DueInd
    [per tick: only due units; no alloc past warmup]
 UnitsWorld::change_side → LeaveCallbacks::run(…, LeaveCause::Owner) → IncomeClock::on_side_change(&mut World, &[Entity], LeaveCause)
 
-ctx.timer → ModeApi::timer(&Ctx, TimerId, ScriptTicks, Repeat, &ScriptValue) -> Checked<()>
-   ├─ name new (not Timers::holds, not queued) and held + new queued ≥ Timers::MOST → Err(ModeRefusal::TooManyTimers)
-   └─ ctx.queue(ModeEffect::Timer) → Timers::set(now, TimerStart) -> Result<(), TimersFull> (expect; replaces a held name)
-
 OrderEffect::apply(self, &mut World, &mut Frame)
    └─ group by (player_slot, action_slot, directive) → ScriptedCommands::push per group
 
@@ -1400,8 +1365,7 @@ capabilities/src/
   fixtures/{abilities, actions, areas, production, units}.rs   (stats, vision, navigation, walker_spawn moved out)
   release/…                      internals no longer import fixtures
 mode/src/
-  timers.rs (MOST, set → Result), error.rs (TimersFull, ModeRefusal::TooManyTimers),
-  income_clock.rs (TimedProcess, on_side_change), state_access.rs (StateAccess), mode_api.rs
+  error.rs, income_clock.rs (TimedProcess, on_side_change), state_access.rs (StateAccess), mode_api.rs
 ```
 
 Module graph of `capabilities` after the change:
@@ -1418,11 +1382,6 @@ It has no cycle: the gated `release → fixtures` edge is gone.
 - **Name checks are declared by the kind's module.** A module declares how the load checks a name of its tableless kind. The load reads that declaration and keeps no list of kinds. Refused:
   - the per-kind `match` in `LoadNames::has`, which the design already refuses (02-engine-core.md, A module declares the names of its ids);
   - a trait method on `Named` with a default, under which a new kind forgets in silence (02-engine-core.md, A consumer names the declarations it ignores).
-- **Timers are bounded and refused at the call.** `ctx.timer` past `Timers::MOST` fails the call, like every other refusal a script meets. The restore check bounds the length too. Refused:
-  - an unbounded list (CLAUDE.md: Everything has a bound, and the structural rule on each tick's fixed limit);
-  - a silent drop, which hides the script's fault.
-- **A timer's name is one timer of its script; setting it again restarts it** (decision 3, the user's, taken at review). `set` of a held `(script, name)` ends the held timer and sets the new one, so a hook that sets a repeating timer every tick holds one. Warcraft III's `TimerStart` on a running timer and Godot's `Timer.start` restart the one timer; a browser's `clearTimeout` then `setTimeout` is the same idiom by hand. A call that sets the name of the timer it runs for replaces it, and its firing number then names the ended timer, which `fire` passes over (03-game-scripting.md, A timer fires by its own number). Refused: independent timers of one name, as Unity's `Invoke` and `CancelInvoke`, under which the every-tick pattern fills the bound and then fails the script's calls; a script that wants per-unit timers names them apart, as by the unit's id.
-- **`Timers::MOST` is 4,096** (decision 3, the user's). Far past the handful a shipped mode holds, and the size of `ModeAnswer::MOST_WAITING`; a full list is about 160 KB and a `set` shifts at most that, about 10 µs, the worst case of a call. Refused: 1,024, which a mode of per-unit timers in a crowded match may reach; 65,536, 2.6 MB in each snapshot and about 150 µs a set, past what a sorted `Vec` should hold.
 - **The income clock is a timed process plus a side-change callback.** This uses the engine's own two mechanisms for "due at a tick" and "owner changed". Refused: a per-tick poll of every income unit (Direction, *A pass visits what changed*).
 - **A mode's order groups by its resolved directive.** One command per owner and per directive. Refused: grouping by action slot alone, which assumes every unit resolves the same place.
 - **The bot call caches its converted params by the driver's key.** The driver owns the params; the call holds a key. Refused: `Arc` identity as a cache key, which shares ownership only to compare pointers.
@@ -1439,16 +1398,6 @@ Files: `capabilities/src/order/order_effect.rs`, `order/mode_refs.rs`, `order/qu
 - [ ] `order_effect.rs:31`, `mode_refs.rs:61` — bare `slot` — rename to `action_slot`.
 - [ ] `queued_place.rs:8` — a world location named a place — rename to `QueuedGround`.
 - [ ] `bot_api.rs:232,241` — a `ScriptText` allocated per candidate — compare `names.name(held) == action.as_str()`.
-
-##### Batch 2 — Timers bound
-
-Files: `mode/src/timers.rs`, `mode/src/error.rs`, `mode/src/mode_api.rs`, `mode/src/mode_effect.rs`, the mode's timer tests, `docs/design/03-game-scripting.md`, the test packages' scripts that set one name twice.
-
-- [ ] `timers.rs:65` — `set` has no bound and stacks a held name — `Timers::MOST = 4_096`, `set` replacing a held `(script, name)` and returning `Result<(), TimersFull>`, and `Timers::holds`. Tests: a name set at tick 0 due at 10 and set again at tick 5 due at 20 leaves one timer, due at 20; two names of one script and one name of two scripts stay apart (three timers); a call that sets the name of the timer it runs for leaves the new one and `fire` ends nothing.
-- [ ] `mode_api.rs:1594-1610` — `ctx.timer` counts held timers plus the new names its batch queued and refuses with `ModeRefusal::TooManyTimers`. Test: with `MOST` held, setting a held name passes and a new name fails the call.
-- [ ] `timers.rs:118-133` — the restore check adds `len <= MOST` and no repeated `(script, name)`. Add a test at `MOST` and at `MOST + 1`, and one of a repeated name, each refused by its case.
-- [ ] `docs/design/03-game-scripting.md` — a decision *A timer's name is one timer of its script*, as the decision above; `ModeApi::timer`'s doc comment, which the generated API reference takes, says a held name restarts. Search the test packages' and Zero Hour's scripts for a name set while held (`grep` of `ctx.timer(` per hook); a script whose match moves names its timers apart, so no golden moves.
-- [ ] `mode_api.rs:1592-1593` — merged docs — keep one.
 
 ##### Batch 3 — Name checks declared once
 

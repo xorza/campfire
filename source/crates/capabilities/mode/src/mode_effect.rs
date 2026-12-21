@@ -169,7 +169,8 @@ impl Effect for ModeEffect {
     fn apply(self, world: &mut World, frame: &mut Frame) {
         let now = frame.now();
         match self {
-            Self::Timer(start) => world.resource_mut::<Timers>().set(now, start),
+            Self::Timer(start) => (world.resource_mut::<Timers>().set(now, start))
+                .expect("a call counts its timers against their bound"),
             Self::CancelTimer { script, name } => {
                 world.resource_mut::<Timers>().cancel(script, name);
             }

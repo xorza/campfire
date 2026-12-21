@@ -7,12 +7,15 @@ use campfire_sim::SimResource;
 use campfire_values::NameId;
 use serde::{Deserialize, Serialize};
 
+use crate::error::TimersFull;
 use crate::match_mode::MatchMode;
 use crate::timer_id::TimerId;
 
-/// The mode's timers, earliest first, each of the script that set it (03-game-scripting.md, Rules
-/// scripts in order). Times count ticks from the match start, as `SimTick::start` and
-/// `SimTick::end` give them: the Mode stage is at its tick's end, so a timer never fires early.
+/// The mode's timers, earliest first, each of the script that set it, a name of a script one
+/// timer, at most `MOST` of them
+/// (03-game-scripting.md, Rules scripts in order; 03-game-scripting.md, A timer's name is one timer of its script).
+/// Times count ticks from the match start, as `SimTick::start` and `SimTick::end` give them: the
+/// Mode stage is at its tick's end, so a timer never fires early.
 #[derive(Resource, Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Timers {
     /// Sorted by due time, then by when each was set, the latest first: the earliest fires from
@@ -58,11 +61,33 @@ impl Timer {
     pub const fn firing(&self) -> Firing {
         Firing(self.seq)
     }
+
+    /// Whether it is the timer `name` of `script`.
+    fn is(&self, script: ListPlace, name: TimerId) -> bool {
+        self.script == script && self.name == name
+    }
 }
 
 impl Timers {
-    /// Sets the timer `start` gives, `after` ticks from `now`.
-    pub fn set(&mut self, now: Tick, start: TimerStart) {
+    /// The most timers a match holds at once: far past the handful a mode sets, and a `set` at it
+    /// shifts about 160 KB.
+    pub const MOST: usize = 4_096;
+
+    /// Sets the timer `start` gives, `after` ticks from `now`, in place of the one of its script
+    /// and name if one is held, which ends as `cancel` ends it; `TimersFull` when none is held and
+    /// `MOST` are, which a call that counts its timers never meets.
+    pub fn set(&mut self, now: Tick, start: TimerStart) -> Result<(), TimersFull> {
+        let held = self
+            .timers
+            .iter()
+            .position(|timer| timer.is(start.script, start.name));
+        match held {
+            Some(at) => {
+                self.timers.remove(at);
+            }
+            None if self.timers.len() == Self::MOST => return Err(TimersFull),
+            None => {}
+        }
         let TimerStart {
             script,
             name,
@@ -80,6 +105,19 @@ impl Timers {
         };
         self.next_seq += 1;
         self.insert(timer);
+        Ok(())
+    }
+
+    /// How many timers the match holds.
+    pub const fn count(&self) -> usize {
+        self.timers.len()
+    }
+
+    /// The names of the timers `script`, a place in the mode's list, holds.
+    pub fn names_of(&self, script: ListPlace) -> impl Iterator<Item = TimerId> {
+        (self.timers.iter())
+            .filter(move |timer| timer.script == script)
+            .map(|timer| timer.name)
     }
 
     /// Puts `timer`, the last set, among the others: after those due later, before those due
@@ -94,15 +132,15 @@ impl Timers {
         self.timers.last().filter(|timer| timer.due <= now)
     }
 
-    /// Ends every timer of `name` that `script`, a place in the mode's list, set, the ones a call
-    /// set before it among them.
+    /// Ends the timer of `name` that `script`, a place in the mode's list, set, if it holds one.
     pub fn cancel(&mut self, script: ListPlace, name: TimerId) {
-        self.timers
-            .retain(|timer| (timer.script, timer.name) != (script, name));
+        if let Some(at) = self.timers.iter().position(|timer| timer.is(script, name)) {
+            self.timers.remove(at);
+        }
     }
 
     /// Ends the timer `firing` names once its call ran, and sets it again when it repeats;
-    /// nothing for a timer its own call cancelled. A timer its call left set is still the
+    /// nothing for a timer its own call cancelled or set again. A timer its call left set is still the
     /// earliest: a call sets timers due now or later, which go before those due with them.
     pub fn fire(&mut self, firing: Firing) {
         let Some(mut timer) = self.timers.pop_if(|timer| timer.seq == firing.0) else {
@@ -124,26 +162,42 @@ impl Timers {
 impl SimResource for Timers {
     const NAME: &'static str = "mode.timers";
 
-    // The earliest timer fires first only while they keep their order, and a new one is set last
-    // among those due with it only while its number is the highest. A repeating timer of no
-    // ticks would be due again as it fires, in the same tick, without end. A name the mode does
-    // not declare has no text for `on_timer`, and a script past the mode's list no `on_timer`.
-    // Data of an enum's member has no declaration to read it by, as a script's data is never one.
+    // A name the mode does not declare has no text for `on_timer`, and a script past the mode's
+    // list no `on_timer`.
     fn check(&self, world: &World) -> bool {
         let names = world.resource::<MatchNames>().count::<TimerId>();
         let mode = world.get_resource::<MatchMode>();
         let scripts = mode.map_or(0, |mode| mode.schema.scripts.len());
-        let ordered = self
-            .timers
-            .windows(2)
-            .all(|two| (two[0].due, two[0].seq) > (two[1].due, two[1].seq));
+        let named = (self.timers.iter())
+            .all(|timer| timer.name.index() < names && timer.script.index() < scripts);
+        named && self.sound()
+    }
+}
+
+impl Timers {
+    /// Whether the timers hold what `set` and `fire` keep, as a restore must. The earliest timer
+    /// fires first only while they keep their order, and a new one is set last among those due
+    /// with it only while its number is the highest. A repeating timer of no ticks would be due
+    /// again as it fires, in the same tick, without end. Data of an enum's member has no
+    /// declaration to read it by, as a script's data is never one. A name of a script is one
+    /// timer, and a call counts its timers against `MOST`.
+    fn sound(&self) -> bool {
+        if self.timers.len() > Self::MOST {
+            return false;
+        }
+        let ordered =
+            (self.timers.windows(2)).all(|two| (two[0].due, two[0].seq) > (two[1].due, two[1].seq));
         let each = self.timers.iter().all(|timer| {
             let repeats = timer.every.is_none_or(|every| every >= Ticks::ONE);
-            let named = timer.name.index() < names && timer.script.index() < scripts;
             let data = (timer.data.as_ref()).is_none_or(|data| data.kind() != StateType::Enum);
-            timer.seq < self.next_seq && repeats && named && data
+            timer.seq < self.next_seq && repeats && data
         });
-        ordered && each && self.next_seq <= Tick::LIMIT.get()
+        let mut keys: Vec<_> = (self.timers.iter())
+            .map(|timer| (timer.script.index(), timer.name.index()))
+            .collect();
+        keys.sort_unstable();
+        let once = keys.windows(2).all(|two| two[0] != two[1]);
+        ordered && each && once && self.next_seq <= Tick::LIMIT.get()
     }
 }
 
@@ -165,66 +219,4 @@ pub(crate) mod internals {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The timer `name` a call of tick `now` sets, due `after` ticks on.
-    fn set(timers: &mut Timers, now: u64, name: TimerId, after: u64, every: Option<u64>) {
-        let start = TimerStart {
-            script: ListPlace::FIRST,
-            name,
-            after: Ticks::new(after),
-            every: every.map(Ticks::new),
-            data: None,
-        };
-        timers.set(Tick::new(now), start);
-    }
-
-    /// The name and the due tick of each timer, the earliest first.
-    fn held(timers: &Timers) -> Vec<(TimerId, u64)> {
-        (timers.timers.iter().rev())
-            .map(|timer| (timer.name, timer.due.get()))
-            .collect()
-    }
-
-    #[test]
-    fn a_timer_fires_by_its_own_number_whatever_its_call_did() {
-        // A repeats every 3 ticks from tick 3, and B is due once at tick 30.
-        let [a, b] = [0, 1].map(TimerId::at);
-        let mut timers = Timers::default();
-        set(&mut timers, 0, a, 3, Some(3));
-        set(&mut timers, 0, b, 30, None);
-        assert!(timers.due(Tick::new(2)).is_none());
-        let firing = timers.due(Tick::new(3)).unwrap().firing();
-        assert_eq!(timers.due(Tick::new(3)).unwrap().name, a);
-
-        // With no cancel, its fire sets it again a period on.
-        let mut fired = timers.clone();
-        fired.fire(firing);
-        assert_eq!(held(&fired), [(a, 6), (b, 30)]);
-
-        // Its own call cancelled it: its fire ends no other timer.
-        let mut cancelled = timers.clone();
-        cancelled.cancel(ListPlace::FIRST, a);
-        cancelled.fire(firing);
-        assert_eq!(held(&cancelled), [(b, 30)]);
-        assert!(cancelled.due(Tick::new(3)).is_none());
-        assert_eq!(cancelled.due(Tick::new(30)).unwrap().name, b);
-
-        // Its call cancelled it and set it again: the new timer is another, which stays.
-        let mut set_again = timers.clone();
-        set_again.cancel(ListPlace::FIRST, a);
-        set(&mut set_again, 3, a, 3, Some(3));
-        set_again.fire(firing);
-        assert_eq!(held(&set_again), [(a, 6), (b, 30)]);
-
-        // The only timer, cancelled by its call, leaves none, where a pop of the last had none
-        // to take.
-        let mut alone = Timers::default();
-        set(&mut alone, 0, a, 3, Some(3));
-        let firing = alone.due(Tick::new(3)).unwrap().firing();
-        alone.cancel(ListPlace::FIRST, a);
-        alone.fire(firing);
-        assert_eq!(held(&alone), []);
-    }
-}
+mod tests;

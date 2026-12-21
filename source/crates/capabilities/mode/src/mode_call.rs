@@ -11,6 +11,7 @@ use campfire_sim::StableId;
 use campfire_units::{AudienceAll, AudienceNone};
 use campfire_values::Scalar;
 
+use crate::call_timers::CallTimers;
 use crate::choices::Choices;
 use crate::game_map::GameMap;
 use crate::match_end::{MatchEnd, MatchResult};
@@ -20,6 +21,7 @@ use crate::mode_spec::ModeSpec;
 use crate::mode_world::{ModeWorld, ModeWorldCrate};
 use crate::player_states::PlayerStates;
 use crate::region_visits::RegionVisits;
+use crate::timers::Timers;
 
 /// What the mode adds to the call frame: the mode's params, which a mode's or an AI's call reads;
 /// the players' state, which every call reads and writes back; as a call of the mode's scripts
@@ -29,7 +31,8 @@ use crate::region_visits::RegionVisits;
 /// commits with the choices it makes before its effects apply; the bodies the batch's calls
 /// spawned, which a body spawned next needs room from, as the batch's view holds none of them;
 /// the slots the batch's calls granted each unit that stood, which a grant after them counts, as
-/// the batch's view holds its slots as the batch began; and the order its searches for room
+/// the batch's view holds its slots as the batch began; the timers a call of the mode's scripts
+/// holds, which a timer it sets counts against their bound; and the order its searches for room
 /// visit a grid's points in, made as the mode installs, so no call orders them
 /// (04-capabilities/navigation.md, A search's order has an owner).
 #[derive(Debug)]
@@ -54,6 +57,8 @@ pub(crate) struct ModeCall {
     committed: usize,
     /// How many slots the batch's calls granted each unit that stood, a unit once.
     granted: Vec<(StableId, usize)>,
+    /// The timers a call of the mode's scripts counts against their bound.
+    pub(crate) timers: CallTimers,
     pub(crate) search_order: GridOrder,
 }
 
@@ -81,9 +86,10 @@ impl CallExtension for ModeCall {
         if start.role == ScriptRole::Bot {
             self.choices.clone_from(world.resource::<Choices>());
         }
-        if self.running.is_none() {
+        let Some(script) = self.running else {
             return Ok(());
-        }
+        };
+        self.timers.begin(world.resource::<Timers>(), script);
         if self.holds_mode() {
             let (none, all) = (
                 world.mode_fields::<AudienceNone>(),
@@ -148,15 +154,18 @@ impl ModeCall {
             bodies: Vec::new(),
             committed: 0,
             granted: Vec::new(),
+            timers: CallTimers::default(),
             players: PlayerStates::default(),
             visits: RegionVisits::default(),
             search_order: GridOrder::build(),
         }
     }
 
-    /// The place in the mode's list of the script the running call is of, when it is a mode's.
-    pub(crate) const fn running(&self) -> Option<ListPlace> {
+    /// The place in the mode's list of the script the running call is of, which a call of the
+    /// mode's role always is.
+    pub(crate) const fn listed(&self) -> ListPlace {
         self.running
+            .expect("a call of the mode's role runs in a script of its list")
     }
 
     /// Who came into and left each region the mode watches, as a call of its scripts sees them;
