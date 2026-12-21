@@ -62,84 +62,103 @@ fn lead(local: &InProcessMatch) -> u64 {
     local.next_tick(AppId::Client(0)) - local.next_tick(AppId::Server)
 }
 
-#[test]
-fn server_and_replay_agree_on_every_tick() {
-    // `Check` rolls the client back only on a misprediction; `Always` on every confirmed update,
-    // so the client runs the sim again from the server's state many times. A server of 3 frames a
-    // tick receives an input in the step's first frame, and runs the tick in one of the three, as
-    // the frames it ran alone before shift it: in two of the three, the input arrives in a frame
-    // that runs no tick, and must be logged all the same. On the server, each unit spawns whole,
-    // the parts its replication takes among them, which its kind's marker requires.
-    // Each case plays the lane mode as its package tree holds it, read and loaded once.
+/// A match of a client that rolls back by `rollback`, against a server of `server_frames` frames a
+/// tick that ran `shift` frames alone before it: the server and the replay of its log agree on
+/// every tick. `Check` rolls the client back only on a misprediction; `Always` on every confirmed
+/// update, so the client runs the sim again from the server's state many times. A server of 3
+/// frames a tick receives an input in the step's first frame, and runs the tick in one of the
+/// three, as the frames it ran alone before shift it: in two of the three, the input arrives in a
+/// frame that runs no tick, and must be logged all the same. On the server, each unit spawns
+/// whole, the parts its replication takes among them, which its kind's marker requires. Each case
+/// is a test of its own, as the five ran past the bound of one (02-engine-core.md, A match test
+/// past 1 s splits by its cases or joins its mode's scripted match).
+fn server_and_replay_agree_on_every_tick(rollback: RollbackMode, server_frames: u32, shift: u32) {
     let packages = InProcessMatch::lane_packages(&InProcessSetup::SOLO);
-    for (rollback, server_frames, shift) in [
-        (RollbackMode::Check, 1, 0),
-        (RollbackMode::Always, 1, 0),
-        (RollbackMode::Check, 3, 0),
-        (RollbackMode::Check, 3, 1),
-        (RollbackMode::Check, 3, 2),
-    ] {
-        let case = format!("{rollback:?}, {server_frames} frames, shift {shift}");
-        let setup = InProcessSetup::solo(rollback, server_frames, InProcessMatch::SEED_CHAIN);
-        let mut local = InProcessMatch::of_mode(setup, Arc::clone(&packages));
-        for _ in 0..shift {
-            local.server_frame();
-        }
-        let mut watch = ArchetypeWatch::of(local.server_mut().world_mut());
-        local.start_match();
-        // The ticks the server ran while the client learned the match started.
-        let started = local.server().world().resource::<SimTick>().start().get();
-        for frame in 0..MATCH_FRAMES {
-            match frame {
-                10 => local.order(0, move_to(0, 5)),
-                50 => local.order(0, move_to(-2, 5)),
-                _ => {}
-            }
-            local.step();
-            watch.tick(local.server().world(), u64::try_from(frame).unwrap());
-        }
-        watch.assert_kept();
-
-        let arrived = HeroWalk {
-            position: Vec3::from((-2, 0, 5)),
-            destination: Destination::default(),
-        };
-        assert_eq!(hero(&local, AppId::Server), arrived, "{case}");
-        assert_eq!(hero(&local, AppId::Client(0)), arrived, "{case}");
-        let client_hero = local.unit(AppId::Client(0), local.avatar(0));
-        assert!(
-            client_hero.contains::<Predicted>() && !client_hero.contains::<Unpredicted>(),
-            "{case}"
-        );
-        let rollbacks = local.rollbacks(0);
-        // The client stamps each order with the tick it predicts it in, and runs ahead of the
-        // server, so the server applies it in that tick: nothing is mispredicted, and a client
-        // that checks rolls back never. One that always rolls back does so for each server
-        // update it takes: one a frame of the match, and the one of its start.
-        let expected = match rollback {
-            RollbackMode::Check => 0,
-            _ => u64::try_from(MATCH_FRAMES + 1).unwrap(),
-        };
-        assert_eq!(rollbacks, expected, "{case}");
-
-        let link = local.link(0);
-        let server_world = local.server().world();
-        assert_eq!(
-            server_world.link_player_slot(link),
-            Some(PlayerSlot::new(0)),
-            "{case}"
-        );
-        let record = local.server_record();
-        let ticks = started + u64::try_from(MATCH_FRAMES).unwrap();
-        assert_eq!(
-            u64::try_from(record.live.totals().len()).unwrap(),
-            ticks,
-            "{case}"
-        );
-        assert_eq!(record.log().next_tick(), Tick::new(ticks), "{case}");
-        let replayed = record.replayed(local.packages());
-        assert_eq!(record.live.difference(&replayed), None, "{case}");
+    let case = format!("{rollback:?}, {server_frames} frames, shift {shift}");
+    let setup = InProcessSetup::solo(rollback, server_frames, InProcessMatch::SEED_CHAIN);
+    let mut local = InProcessMatch::of_mode(setup, Arc::clone(&packages));
+    for _ in 0..shift {
+        local.server_frame();
     }
+    let mut watch = ArchetypeWatch::of(local.server_mut().world_mut());
+    local.start_match();
+    // The ticks the server ran while the client learned the match started.
+    let started = local.server().world().resource::<SimTick>().start().get();
+    for frame in 0..MATCH_FRAMES {
+        match frame {
+            10 => local.order(0, move_to(0, 5)),
+            50 => local.order(0, move_to(-2, 5)),
+            _ => {}
+        }
+        local.step();
+        watch.tick(local.server().world(), u64::try_from(frame).unwrap());
+    }
+    watch.assert_kept();
+
+    let arrived = HeroWalk {
+        position: Vec3::from((-2, 0, 5)),
+        destination: Destination::default(),
+    };
+    assert_eq!(hero(&local, AppId::Server), arrived, "{case}");
+    assert_eq!(hero(&local, AppId::Client(0)), arrived, "{case}");
+    let client_hero = local.unit(AppId::Client(0), local.avatar(0));
+    assert!(
+        client_hero.contains::<Predicted>() && !client_hero.contains::<Unpredicted>(),
+        "{case}"
+    );
+    let rollbacks = local.rollbacks(0);
+    // The client stamps each order with the tick it predicts it in, and runs ahead of the
+    // server, so the server applies it in that tick: nothing is mispredicted, and a client
+    // that checks rolls back never. One that always rolls back does so for each server
+    // update it takes: one a frame of the match, and the one of its start.
+    let expected = match rollback {
+        RollbackMode::Check => 0,
+        _ => u64::try_from(MATCH_FRAMES + 1).unwrap(),
+    };
+    assert_eq!(rollbacks, expected, "{case}");
+
+    let link = local.link(0);
+    let server_world = local.server().world();
+    assert_eq!(
+        server_world.link_player_slot(link),
+        Some(PlayerSlot::new(0)),
+        "{case}"
+    );
+    let record = local.server_record();
+    let ticks = started + u64::try_from(MATCH_FRAMES).unwrap();
+    assert_eq!(
+        u64::try_from(record.live.totals().len()).unwrap(),
+        ticks,
+        "{case}"
+    );
+    assert_eq!(record.log().next_tick(), Tick::new(ticks), "{case}");
+    let replayed = record.replayed(local.packages());
+    assert_eq!(record.live.difference(&replayed), None, "{case}");
+}
+
+#[test]
+fn a_client_that_checks_and_its_server_and_replay_agree_on_every_tick() {
+    server_and_replay_agree_on_every_tick(RollbackMode::Check, 1, 0);
+}
+
+#[test]
+fn a_client_that_always_rolls_back_and_its_server_and_replay_agree_on_every_tick() {
+    server_and_replay_agree_on_every_tick(RollbackMode::Always, 1, 0);
+}
+
+#[test]
+fn a_server_of_three_frames_a_tick_and_its_replay_agree_on_every_tick() {
+    server_and_replay_agree_on_every_tick(RollbackMode::Check, 3, 0);
+}
+
+#[test]
+fn a_server_of_three_frames_a_tick_shifted_a_frame_and_its_replay_agree_on_every_tick() {
+    server_and_replay_agree_on_every_tick(RollbackMode::Check, 3, 1);
+}
+
+#[test]
+fn a_server_of_three_frames_a_tick_shifted_two_frames_and_its_replay_agree_on_every_tick() {
+    server_and_replay_agree_on_every_tick(RollbackMode::Check, 3, 2);
 }
 
 #[test]

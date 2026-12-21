@@ -538,58 +538,66 @@ fn a_server_stall_runs_at_most_its_bound_and_its_held_orders_apply() {
     assert_eq!(applied, [(0, 60, 60), (1, 60, 60)]);
 }
 
-#[test]
-fn a_stall_past_its_bound_drops_the_rest_and_the_clients_step_back_to_the_server() {
-    // The lane mode at 30 ticks a second, its players ordering their heroes by hand once the
-    // clients' lead on the server settles, by tick 60.
-    let mut local = InProcessMatch::new(InProcessSetup::duo(
-        LinkModel::perfect(),
-        InProcessMatch::SEED_CHAIN,
-    ));
-    local.start_match();
-    let heroes = [local.avatar(0), local.avatar(1)];
-    let teams = [0, 1].map(|client| local.team(client).index());
-    while local.next_tick(AppId::Server) < 60 {
-        local.step();
+/// The lane mode at 30 ticks a second, its players ordering their heroes by hand once the
+/// clients' lead on the server settles, by tick 60: the match, and each client's hero and team.
+struct StallMatch {
+    local: InProcessMatch,
+    heroes: [StableId; 2],
+    teams: [usize; 2],
+}
+
+impl StallMatch {
+    fn new() -> Self {
+        let mut local = InProcessMatch::new(InProcessSetup::duo(
+            LinkModel::perfect(),
+            InProcessMatch::SEED_CHAIN,
+        ));
+        local.start_match();
+        let heroes = [local.avatar(0), local.avatar(1)];
+        let teams = [0, 1].map(|client| local.team(client).index());
+        while local.next_tick(AppId::Server) < 60 {
+            local.step();
+        }
+        Self {
+            local,
+            heroes,
+            teams,
+        }
     }
-    let ran = |local: &mut InProcessMatch, ticks: u32| {
-        let before = local.next_tick(AppId::Server);
-        local.stall_server(ticks);
-        local.next_tick(AppId::Server) - before
-    };
-    // A stall of 2 s, 60 ticks, runs 9, and drops the rest: the clients run 51 ticks ahead of
-    // the server, past the max input lead, until the network stack steps their timelines back. Each
-    // player orders its hero on: the order waits until it is within the lead of the server, its
-    // stamp never goes back past the last the log holds, and the server acknowledges the tick it
-    // applies in, so the client corrects while its timeline steps back, and then no more. Each
-    // target is its team's, on its own side of the lane, out of the enemy tower's reach.
-    let order = |local: &mut InProcessMatch, targets: [Vec3; 2]| {
-        for (client, &team) in teams.iter().enumerate() {
+
+    /// Each team's target away from the one it ends at, and that one: on its own side of the
+    /// lane, out of the enemy tower's reach.
+    fn targets() -> [[Vec3; 2]; 2] {
+        [
+            [Vec3::from((-3, 0, -1)), Vec3::from((3, 0, 1))],
+            [Vec3::from((-3, 0, 2)), Vec3::from((3, 0, 0))],
+        ]
+    }
+
+    /// The ticks the server runs of a stall of `ticks`.
+    fn ran(&mut self, ticks: u32) -> u64 {
+        let before = self.local.next_tick(AppId::Server);
+        self.local.stall_server(ticks);
+        self.local.next_tick(AppId::Server) - before
+    }
+
+    /// Each player orders its hero to its team's of `targets`.
+    fn order(&mut self, targets: [Vec3; 2]) {
+        for (client, &team) in self.teams.iter().enumerate() {
             let Vec3 { x, z, .. } = targets[team];
-            local.order(
+            self.local.order(
                 client,
                 OrdersDirective::Move {
                     to: GroundPoint { x, z },
                 },
             );
         }
-    };
-    // An order every 5 frames from before the stall on, so some go out as a timeline steps back.
-    let (away, targets) = (
-        [Vec3::from((-3, 0, -1)), Vec3::from((3, 0, 1))],
-        [Vec3::from((-3, 0, 2)), Vec3::from((3, 0, 0))],
-    );
-    for frame in 0..60 {
-        if frame % 5 == 0 {
-            order(&mut local, away);
-        }
-        if frame == 10 {
-            assert_eq!(ran(&mut local, 60), 9);
-        }
-        local.step();
     }
-    order(&mut local, targets);
-    let ends = |local: &mut InProcessMatch, targets: [Vec3; 2]| {
+
+    /// After 100 frames, the clients roll back no more, and each hero stands at its team's of
+    /// `targets`, alive, on the server and on its client.
+    fn ends(&mut self, targets: [Vec3; 2]) {
+        let local = &mut self.local;
         for _ in 0..100 {
             local.step();
         }
@@ -598,7 +606,7 @@ fn a_stall_past_its_bound_drops_the_rest_and_the_clients_step_back_to_the_server
             local.step();
         }
         assert_eq!([local.rollbacks(0), local.rollbacks(1)], settled);
-        for (index, (&id, &team)) in heroes.iter().zip(&teams).enumerate() {
+        for (index, (&id, &team)) in self.heroes.iter().zip(&self.teams).enumerate() {
             let end = Hero {
                 position: targets[team],
                 dead: false,
@@ -610,15 +618,41 @@ fn a_stall_past_its_bound_drops_the_rest_and_the_clients_step_back_to_the_server
                 "hero {index} on its client"
             );
         }
-    };
-    ends(&mut local, targets);
+    }
+}
+
+#[test]
+fn a_stall_past_its_bound_drops_the_rest_and_the_clients_step_back_to_the_server() {
+    let mut stall = StallMatch::new();
+    let [away, targets] = StallMatch::targets();
+    // A stall of 2 s, 60 ticks, runs 9, and drops the rest: the clients run 51 ticks ahead of
+    // the server, past the max input lead, until the network stack steps their timelines back. Each
+    // player orders its hero on: the order waits until it is within the lead of the server, its
+    // stamp never goes back past the last the log holds, and the server acknowledges the tick it
+    // applies in, so the client corrects while its timeline steps back, and then no more. An
+    // order goes every 5 frames from before the stall on, so some go out as a timeline steps back.
+    for frame in 0..60 {
+        if frame % 5 == 0 {
+            stall.order(away);
+        }
+        if frame == 10 {
+            assert_eq!(stall.ran(60), 9);
+        }
+        stall.local.step();
+    }
+    stall.order(targets);
+    stall.ends(targets);
     // Another stall, and one order as the clients run ahead of it, and none after: it waits
     // until it is within the lead of the server, where an order sent at once would be logged as
     // early and never apply; and the client, more than its rollback window ahead of the server
     // meanwhile, keeps no stale confirmed state past what the server confirmed.
-    assert_eq!(ran(&mut local, 60), 9);
-    order(&mut local, away);
-    ends(&mut local, away);
+    assert_eq!(stall.ran(60), 9);
+    stall.order(away);
+    stall.ends(away);
+}
+
+#[test]
+fn a_stall_of_the_whole_host_steps_each_clients_timeline_to_its_objective() {
     // A stall of the whole host for 17 ticks, as the CI run's macOS runner stalled the server and
     // both bots for 0.55 s: the server runs the 17 it missed, and each client's virtual clock
     // gives it 250 ms of them, its `max_delta`, 7.5 ticks, 9.5 fewer than the server ran. Its
@@ -628,22 +662,22 @@ fn a_stall_past_its_bound_drops_the_rest_and_the_clients_step_back_to_the_server
     // (11-net-stack/time.md, A client behind steps, a client ahead slews; 11-net-stack/time.md,
     // An input is stamped for the frame's last tick). A timeline that slews its deficit sends each
     // of them late, by 5 ticks to 2.
-    let stalled = local.next_tick(AppId::Server);
-    local.stall_host(17);
+    let mut stall = StallMatch::new();
+    let [_, targets] = StallMatch::targets();
+    let stalled = stall.local.next_tick(AppId::Server);
+    stall.local.stall_host(17);
     for frame in 0..60 {
         if frame % 5 == 0 {
-            order(&mut local, targets);
+            stall.order(targets);
         }
-        local.step();
+        stall.local.step();
     }
-    let late: Vec<u64> = local
-        .applied_inputs()
-        .into_iter()
+    let late: Vec<u64> = (stall.local.applied_inputs().into_iter())
         .filter(|input| input.stamp.get() >= stalled)
         .map(|input| input.tick.get() - input.stamp.get())
         .collect();
     assert_eq!(late, [0; 2 * 12]);
-    ends(&mut local, targets);
+    stall.ends(targets);
 }
 
 #[test]

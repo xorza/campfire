@@ -138,23 +138,26 @@ fn a_snapshot_restores_and_a_flawed_one_never_panics() {
     );
 }
 
-/// Drawn values of each state type in turn, each a value its decode accepts with every number at
-/// an edge such as the limit, put in place of one holder's in a snapshot of the proving match, or
-/// on a drawn entity when none holds one: each restores or is refused, and what restores plays on
-/// with no panic, its first tick with every unit's every slot ordered, so its actions and their
-/// effects compute on the drawn value. A byte flip seldom makes a value that decodes, so this
-/// reaches the checks the flips do not. Each draw takes a seed of its own, so a case repeats
-/// whichever thread runs it.
-#[test]
-fn a_snapshot_of_drawn_values_restores_or_is_refused_and_never_panics() {
+/// Drawn values of each state type of the half `half`, 0 or 1, of them in turn, each a value its
+/// decode accepts with every number at an edge such as the limit, put in place of one holder's in
+/// a snapshot of the proving match, or on a drawn entity when none holds one: each restores or is
+/// refused, and what restores plays on with no panic, its first tick with every unit's every slot
+/// ordered, so its actions and their effects compute on the drawn value. A byte flip seldom makes
+/// a value that decodes, so this reaches the checks the flips do not. Each draw takes a seed of
+/// its own, by its place among every type's, so a case repeats whichever thread and half runs it;
+/// the types go in halves, each a test, as one ran past the bound of a test.
+fn drawn_values_restore_or_are_refused(half: usize) {
     let base = Base::new();
     let names = base.target().state_names();
+    let span = names.len().div_ceil(2);
+    let types = (half * span)..((half + 1) * span).min(names.len());
     // Each draw of each state type is a job of its own, so every core takes a share however few
     // the types are.
     let cases = Parallel::map_init(
-        names.len() * DRAWS,
+        types.len() * DRAWS,
         || (base.target(), Vec::new()),
         |(target, flawed), job| {
+            let job = types.start * DRAWS + job;
             let mut draws = draws(7, job);
             target.restore_in_place(&base.snapshot).unwrap();
             if !target.scramble_state(names[job / DRAWS], &mut draws) {
@@ -179,12 +182,22 @@ fn a_snapshot_of_drawn_values_restores_or_is_refused_and_never_panics() {
         },
     );
     // Every state type is drawn, those the match holds nowhere among them.
-    let undrawn: Vec<&str> = (names.iter().zip(cases.chunks(DRAWS)))
+    let undrawn: Vec<&str> = (names[types].iter().zip(cases.chunks(DRAWS)))
         .filter(|(_, cases)| cases.iter().all(|&case| case == Case::Skipped))
         .map(|(&name, _)| name)
         .collect();
     assert_eq!(undrawn, Vec::<&str>::new());
     Cases::of(cases).assert_both();
+}
+
+#[test]
+fn a_snapshot_of_drawn_values_of_the_first_types_restores_or_is_refused_and_never_panics() {
+    drawn_values_restore_or_are_refused(0);
+}
+
+#[test]
+fn a_snapshot_of_drawn_values_of_the_last_types_restores_or_is_refused_and_never_panics() {
+    drawn_values_restore_or_are_refused(1);
 }
 
 /// For each player, an order of each slot of each living unit it controls, at a living unit of

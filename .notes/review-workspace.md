@@ -17,9 +17,6 @@ A review of `source/` by the review-modules method, made 2026-12-20 at `33b2dd42
   | Test | Time alone |
   | --- | --- |
   | `campfire-vision fog::tests::a_counted_fog_sees_what_a_fog_built_afresh_each_tick_sees` | 1.14 s |
-  | `campfire-harness proving_match::sweep::a_snapshot_of_drawn_values_restores_or_is_refused_and_never_panics` | 1.07 s |
-  | `campfire-net-harness prototype::server_and_replay_agree_on_every_tick` | 1.03 s |
-  | `campfire-net-harness scenario::a_stall_past_its_bound_drops_the_rest_and_the_clients_step_back_to_the_server` | 1.02 s |
 
   Two more, `leak::each_client_holds_exactly…` and `spectators::a_join_burst…`, sit at 0.99 s. The scripted matches are exempt from the bound.
 - **Verdicts.** A bug is **CONFIRMED** when the path was read end to end, and **PLAUSIBLE** when one test or probe, named in its part, is still needed. A bug marked *lead-checked* below was read again during the merge.
@@ -181,7 +178,7 @@ Each part's own decisions, with their sources, are in its section of Part 3. The
 
 The batches are those of Part 3, named `P<part>-B<n>`, in the order below. A batch keeps its part's files and items. Each batch ends as AGENTS.md's Workflow says: `cargo xtask check`, the tests of its packages, then `cargo xtask gate` before its commit. Waves go most impactful first. Within a wave, batches are independent unless an arrow says otherwise.
 
-4. **Checks that prove they ran:** P15-B3, P07-B2.
+4. **Checks that prove they ran:** P07-B2.
 5. **Deltas instead of rebuilds:** P02-B2 → P02-B2b, P05-B2, P05-B3, P07-B3, P07-B4, P04-B4, P10-B2, P14-B6, P14-B7, P09-B1, P08-B4, P08-B5, P08-B6.
 6. **Types and one route:** P11-B2, P03-B3, P03-B4, P02-B3, P02-B4, P02-B5, P04-B3, P08-B7, P09-B2 → P09-B3, P09-B4, P12-B2, P12-B3, P12-B4, P12-B5, P13-B3, P13-B4, P13-B5, P13-B6, P14-B3, P14-B5, P06-B3, P14-B9.
 7. **Granularity and layout:** P06-B4, P14-B4, P12-B6 → P12-B7, P12-B8, P12-B9, P12-B10, P13-B7, P13-B8, P13-B9, P13-B10, P15-B4 → P15-B5, P02-B6, P07-B6, P05-B4.
@@ -241,6 +238,7 @@ The user took these, each folded into its part with its options refused; the fir
 
 - **P11-B3, the conditioner's drain.** A pass takes from the conditioner no more than a hold routes, `HOLD_BATCH - DUE_SHARE` less what the backlog holds, and the rest waits in the conditioner, a hold's `due` work, so the IO's next hold takes it with no wait between, and `HoldRest.datagrams` stays the datagrams taken and not routed, none in the test, where the plan's test counted the rest there. A failed wait has no test: `polling` offers no poller that fails on demand.
 
+- **P15-B3, the stall test.** Its phases took 148 ms to tick 60, then 308, 226 and 273 ms, so the warm-up was no cause; the host's stall, which needs none of the two stalls before it, became a test of its own on one `StallMatch`, at 0.46 s, and the two stalls 0.69 s. The sweep's halves took 0.43 and 0.79 s, the prototype's cases 0.21 to 0.26 s each.
 - **P15-B2, a rule's count.** `Examined` stands in a file of its own, `examined.rs`, as each rule's module names it and `every_rule` names each rule's module, a cycle the cycle rule refuses; a rule that reads every source counts them all, one that reads a part of them the part.
 - **P15-B1, the checks profile's LTO.** The code keeps `lto = false` and the design names it, cargo's thin LTO of each crate alone, as the October measurement behind the decision ran it: `"off"` measured slower in both its reasons, its plays 234 s, not 182 s, and its build after a change of the sim 12.5 s, not 9.8 s (`docs/research/debug-loop.md`, The check's LTO).
 - **P15-B1, the filter rule's tests.** A test's binary is its target's, by the module tree each root reaches through its `mod name;`s and their `path`s, as two binaries' own modules and the platform crate's `os` hold tests the files' places alone misname; and a match owns its text, as each alternative of a pattern's group joins the text around it, which the proposal's borrowed `PathMatch<'a>` cannot hold.
@@ -4353,7 +4351,6 @@ The fixtures are sound and mostly shared: one `FixedSession`/`FixedMatch` driver
 2. **The build tasks and profiles drift from their design and from the template.** `cargo benches` turns each crate's `internals` on since the first batches. Several differences from the template carry no reason.
 3. **A Zero Hour play is not one unit.** Each play is spelled in about eight places: the `Play` variant, its `PlayOutcome` variant, the dispatch arm, the judge arm, a `Golden` field, a `Measured` field, a `CheckFailure` variant, and a result type in a 2,675-line `pins.rs`.
 4. **The play API forces workarounds.** `Fn` predicates force `Cell`s, an `Rc<Cell>` carries each play's work out, and the session setup is copied across plays.
-5. **Three tests run past the 1 s bound when run alone.**
 
 #### 2. Findings
 
@@ -4386,15 +4383,6 @@ The fixtures are sound and mostly shared: one `FixedSession`/`FixedMatch` driver
   - `[profile.release-dev] lto = "thin"`, where the template says `false` ("as release's thin LTO across crates would redo its link on every rebuild").
   - `[profile.bench] strip = "none"` adds nothing.
 - `.config/nextest.toml:100–125`. Lens: Simplicity. Two `[[profile.default.overrides]]` (capabilities' `every_pair_of_capabilities`, test-packages' `every_flaw_of_`) sit after `[profile.ci]`. A reader of the default profile, which nextest matches in order, misses them.
-
-##### E. Tests past the 1 s bound, run alone (root cause 5)
-
-Times are the lead's, with `--test-threads 1` and the debug test profile:
-
-- `crates/test/harness/tests/runner/proving_match/sweep.rs:149` `a_snapshot_of_drawn_values_restores_or_is_refused_and_never_panics`: 1.07 s on every core. Each of `names.len() × 16` jobs restores the whole base snapshot (`:159`), then plays 5 ticks.
-- `crates/test/net-harness/tests/prototype.rs:66` `server_and_replay_agree_on_every_tick`: 1.03 s. It runs five independent cases (`:75–81`) in one test, each a full `InProcessMatch`. 02-engine-core.md, *A match test past 1 s splits by its cases*.
-- `crates/test/net-harness/tests/scenario.rs:542` `a_stall_past_its_bound_drops_the_rest_and_the_clients_step_back_to_the_server`: 1.02 s, one case. Likely cause (PLAUSIBLE): the stepped frames up to server tick 60 (`:552`), before the stall starts; confirm with a split timing.
-- Close to the bound: `leak::each_client_holds_exactly_what_each_kinds_audience_admits_at_both_extremes` (0.996 s) and `spectators::a_join_burst…` (0.993 s).
 
 ##### F. Small
 
@@ -4607,14 +4595,6 @@ ImportCheck::plays(&mut self)                         [main thread, in Play orde
   - The choice: `&'w mut Option<PlayWork>` in `PlayTools<'w>`. The runner owns it and outlives the play; `catch_unwind` takes it under `AssertUnwindSafe` as it takes `failures` today.
   - Refused: `Rc<Cell>`, since there is a single owner.
 #### 5. Plan
-
-##### Batch 3 — tests within 1 s
-
-Files: `crates/test/harness/tests/runner/proving_match/sweep.rs`, `crates/test/net-harness/tests/{prototype.rs,scenario.rs}`, `.config/nextest.toml`.
-
-- [ ] `sweep.rs:149` takes 1.07 s. Split it into two tests over halves of `state_names()`, both keeping `DRAWS`. Extend the nextest filter (`^runner::proving_match::sweep::`), which already covers both.
-- [ ] `prototype.rs:66` takes 1.03 s for five cases in one test. Make one test per case, each loading `lane_packages` itself (nextest runs each test in its own process, so no load is shared), as 02-engine-core.md, A match test past 1 s splits by its cases, says.
-- [ ] `scenario.rs:542` takes 1.02 s. Time its phases. If the warm-up to tick 60 dominates, order once the clients' lead settles, as `SCENARIO_SCRIPTS` does at tick 60, from a setup of fewer warm-up frames; otherwise split the after-stall assertions.
 
 ##### Batch 4 — the play API
 
