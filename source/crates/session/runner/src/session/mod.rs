@@ -173,7 +173,7 @@ impl Session {
             Ok(&checked),
             "a session's source holds its log's terms checked"
         );
-        let CheckedTerms { visibility, picks } = &checked;
+        let (visibility, picks) = (checked.visibility(), checked.picks());
         if seeds.last() < log.segment() {
             return Err(StartError::Seed(SeedError::NotRevealed));
         }
@@ -192,7 +192,7 @@ impl Session {
         }
         let players = log.player_slot_count();
         let rate = MatchRate::new(header.terms.tick_hz);
-        let spec = MatchBuild::spec(packages, seed, rate, players).visibility(*visibility);
+        let spec = MatchBuild::spec(packages, seed, rate, players).visibility(visibility);
         MatchBuild::build(world, spec, packages, players, picks);
         let saves = packages.data().saves;
         let autosave = saves.autosave_ms.map(|ms| {
@@ -275,7 +275,7 @@ impl Session {
     /// builds one.
     pub fn restore_target(&self, packages: &ModePackages) -> Match {
         let rate = MatchRate::new(self.log.header().terms.tick_hz);
-        let picks = &self.checked.picks;
+        let picks = self.checked.picks();
         MatchBuild::restore_target(packages, rate, self.log.player_slot_count(), picks)
     }
 

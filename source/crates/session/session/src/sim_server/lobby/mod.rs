@@ -19,7 +19,7 @@ use campfire_protocol::{
     Delegation, InputRules, PlayerSlotPlan, PlayerSlotStart, SeedChain, SegmentCount, ServerSeeds,
     SessionHeader, SessionLog, SessionPrivate, SessionTerms,
 };
-use campfire_runner::{CheckedTerms, HostChoices, OfferedTerms, SessionRules, TermsError};
+use campfire_runner::{CheckedTerms, HostChoices, SessionRules, TermsError};
 use campfire_values::TeamSet;
 use campfire_visibility::HostVisibility;
 use tracing::info;
@@ -225,7 +225,7 @@ impl Lobby {
                 teams,
             }
         };
-        let OfferedTerms { terms, checked } = session_rules
+        let (terms, checked) = session_rules
             .terms(HostChoices {
                 server_key: server.signer.public_key(),
                 seed_commitment: seed_chain.commitment(),
@@ -235,7 +235,8 @@ impl Lobby {
                 visibility: &visibility,
                 picks: &picks,
             })
-            .map_err(LobbyError::Terms)?;
+            .map_err(LobbyError::Terms)?
+            .into_parts();
         Ok(Self {
             offering: Offering::new(terms, &server),
             seed_chain,
@@ -351,7 +352,7 @@ impl Lobby {
         teams: TeamSet,
         watching: usize,
     ) -> Result<(), JoinError> {
-        let watching = Spectators::place(&self.checked.visibility, watching, teams)?;
+        let watching = Spectators::place(&self.checked.visibility(), watching, teams)?;
         Seat::Lobby(LobbySeat::Spectator(watching)).apply(world.entity_mut(link));
         info!(link = link.to_bits(), "a spectator joined");
         Ok(())

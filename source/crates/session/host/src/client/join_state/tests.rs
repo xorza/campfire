@@ -46,7 +46,7 @@ fn signer() -> Signer {
 fn offer(change: impl FnOnce(&mut SessionTerms)) -> SessionOffer {
     let packages = lane();
     let rules = SessionRules::of(&packages);
-    let mut terms = rules
+    let (mut terms, _) = rules
         .terms(HostChoices {
             server_key: x_only(8),
             seed_commitment: SeedChain::new([7; 32], SegmentCount::MIN).commitment(),
@@ -57,7 +57,7 @@ fn offer(change: impl FnOnce(&mut SessionTerms)) -> SessionOffer {
             picks: &HostPicks::defaults(packages.data(), 2),
         })
         .unwrap()
-        .terms;
+        .into_parts();
     change(&mut terms);
     SessionOffer {
         terms,

@@ -73,7 +73,7 @@ impl Opening {
                 bots: setup.bots,
             })
             .map_err(OpeningError::Terms)?;
-            let visibility = restore.checked().visibility;
+            let visibility = restore.checked().visibility();
             let rules = SessionRules::of(&restore.packages);
             let terms = restore.session.terms();
             Self::picks(rules, &terms.options, &setup.options)?;
@@ -87,7 +87,7 @@ impl Opening {
             (SessionOpening::Restored(Box::new(restore)), visibility)
         } else {
             let lobby = Self::open(setup)?;
-            let visibility = lobby.checked().visibility;
+            let visibility = lobby.checked().visibility();
             (SessionOpening::New(Box::new(lobby)), visibility)
         };
         let terms = session.terms();

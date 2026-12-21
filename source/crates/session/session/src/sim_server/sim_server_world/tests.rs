@@ -26,7 +26,7 @@ fn a_failed_journal_ends_the_server_with_its_exit_code() {
     let packages = TestMode::Lane.packages();
     let key = TestKey::of(8);
     let rules = SessionRules::of(&packages);
-    let terms = rules
+    let (terms, _) = rules
         .terms(HostChoices {
             server_key: TestKey::public(&key),
             seed_commitment: SeedChain::new([9; 32], SegmentCount::MIN).commitment(),
@@ -37,7 +37,7 @@ fn a_failed_journal_ends_the_server_with_its_exit_code() {
             picks: &HostPicks::defaults(packages.data(), 1),
         })
         .unwrap()
-        .terms;
+        .into_parts();
     let header = SessionHeader {
         terms,
         player_slots: vec![PlayerSlotStart::Open],

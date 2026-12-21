@@ -158,7 +158,7 @@ Each part's own decisions, with their sources, are in its section of Part 3. The
 
 The batches are those of Part 3, named `P<part>-B<n>`, in the order below. A batch keeps its part's files and items. Each batch ends as AGENTS.md's Workflow says: `cargo xtask check`, the tests of its packages, then `cargo xtask gate` before its commit. Waves go most impactful first. Within a wave, batches are independent unless an arrow says otherwise.
 
-6. **Types and one route:** P08-B7, P09-B2 → P09-B3, P09-B4, P12-B2, P12-B3, P12-B4, P12-B5, P13-B3, P13-B4, P13-B5, P13-B6, P14-B3, P14-B5, P06-B3, P14-B9.
+6. **Types and one route:** P09-B2 → P09-B3, P09-B4, P12-B2, P12-B3, P12-B4, P12-B5, P13-B3, P13-B4, P13-B5, P13-B6, P14-B3, P14-B5, P06-B3, P14-B9.
 7. **Granularity and layout:** P06-B4, P14-B4, P12-B6 → P12-B7, P12-B8, P12-B9, P12-B10, P13-B7, P13-B8, P13-B9, P13-B10, P15-B4 → P15-B5, P02-B6, P07-B6, P05-B4.
 8. **Small items:** P01-B1, P01-B2, P01-B3, P02-B7, P02-B8, P03-B5, P04-B5, P04-B6, P04-B7, P06-B5, P07-B5, P09-B5, P09-B6, P09-B7, P10-B4, P11-B4, P14-B8, P15-B6, P12-B11.
 
@@ -1302,26 +1302,10 @@ Scope: `crates/session/{protocol,runner,host,relays,console,bots}`, about 44,000
   - Decoding is canonical, and a debug build checks it by re-encoding.
   - Player packets are checked cheapest first.
   - No defect in the log's format or in verification.
-- **Smaller groups:**
-  - Two types can be put into an invalid state.
 - **Module graph:** no cycles that matter. The only one is protocol `seed_chain` ↔ `server_seeds`, through `server_seeds/bench.rs` behind `internals`.
 - **Crate layering:** no breach. `console` depends only on `codec`; `relays` on `codec`, `common`, `protocol` and `threads`; `protocol` on `codec`, `common`, `random` and `measure`, since the foundation's review moved `TlsKey` to `common` and the OS's random bytes to `random`; `host` is glue over proxies.
 
 #### 2 Findings, by root cause
-
-##### RC4: Types that admit invalid states or reinterpret values
-
-**F14. `CheckedTerms` and `OfferedTerms` have public fields.**
-- Lens: Interfaces (Types).
-- Where: `crates/session/runner/src/session_rules/mod.rs:36-41` and `:51-55`.
-- `#[non_exhaustive]` stops construction outside the crate, but any holder of `&mut` can rewrite `visibility` or `picks` after the check. `OfferedTerms { terms, checked }` can also be built anywhere, from a clone of another offer's `CheckedTerms`, so `checked` need not be the check of `terms`.
-- The doc comment, "only a check makes one, so a holder holds terms a check admitted", is not enforced.
-
-**F15. `Pace` stores the speed as `speed as u8` and reads it as `PaceSpeed::ALL[index]`.**
-- Lens: Code.
-- Where: `crates/session/host/src/pace/mod.rs:78` and `:82`.
-- This relies on implicit discriminants equalling indices in `ALL`, with an `as` reinterpretation the rules want named.
-- It holds today. An explicit discriminant or a reordered `ALL` would break it silently.
 
 ##### Tests
 
@@ -1362,22 +1346,6 @@ Nothing in these crates matches `Rc`, `RefCell`, `RwLock`, `OnceLock`, `LazyLock
 
 #### 4 Proposal
 
-##### 4.1 Data structures
-
-```rust
-// runner
-pub struct CheckedTerms { visibility: Visibility, picks: HostPicks }   // private fields
-impl CheckedTerms { pub fn visibility(&self) -> &Visibility; pub fn picks(&self) -> &HostPicks; }
-pub struct OfferedTerms { terms: SessionTerms, checked: CheckedTerms } // built only by SessionRules::offer
-
-// host
-pub struct Pace { paused: AtomicBool, speed: AtomicU8 /* PaceSpeed::index() */ }
-impl PaceSpeed {
-    const fn index(self) -> u8;              // a match over the variants
-    fn of_index(index: u8) -> Self;          // asserts
-}
-```
-
 ##### 4.2 Ownership graph (server side, after)
 
 ```
@@ -1394,11 +1362,6 @@ App (server)
 #### 5 Plan
 
 Batches go in order. Each ends with `cargo xtask gate`.
-
-**B7: Types (F14, F15).**
-- [ ] `CheckedTerms` and `OfferedTerms` get private fields and getters; `OfferedTerms` is built only by `SessionRules::offer`.
-- [ ] `PaceSpeed::index` and `of_index`, with no `as`.
-- [ ] Extend `pace` tests: every `PaceSpeed` round-trips through `Pace`.
 
 #### 6 Seen outside the part
 

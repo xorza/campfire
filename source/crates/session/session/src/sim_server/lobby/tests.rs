@@ -122,7 +122,7 @@ fn the_lobby_takes_the_hosts_visibility_where_the_mode_leaves_it() {
         };
         Lobby::new(setup).map(|lobby| {
             let terms = Visibility::decode(&lobby.terms().visibility).unwrap();
-            assert_eq!(terms, lobby.checked().visibility);
+            assert_eq!(terms, lobby.checked().visibility());
             terms
         })
     };
@@ -236,7 +236,7 @@ fn a_lobby_on_a_map_of_players_plans_and_picks_as_the_map_fixes() {
     let fixed = lobby(&[], &[], &[]).unwrap();
     assert_eq!(fixed.terms().player_slots, [player, bot, bot]);
     assert_eq!(fixed.terms().teams, [0, 0, 1]);
-    assert_eq!(fixed.checked().picks.teams.places(), [0, 0, 1]);
+    assert_eq!(fixed.checked().picks().teams.places(), [0, 0, 1]);
     // The host gives Charlie a bot to play.
     let hosted = lobby(&[2], &[], &[]).unwrap();
     assert_eq!(hosted.terms().player_slots, [player, bot, bot]);

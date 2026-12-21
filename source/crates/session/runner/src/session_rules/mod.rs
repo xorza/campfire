@@ -31,12 +31,11 @@ pub struct HostChoices<'a> {
 }
 
 /// What a check of terms gives: their visibility and their picks, each of what the mode admits.
-/// Only a check makes one, so a holder holds terms a check admitted.
+/// Only a check makes one, and no holder changes one, so a holder holds terms a check admitted.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub struct CheckedTerms {
-    pub visibility: Visibility,
-    pub picks: HostPicks,
+    visibility: Visibility,
+    picks: HostPicks,
 }
 
 /// How a session on a map of players opens its player slots, and what it picks for each, as the
@@ -47,11 +46,31 @@ pub struct MapPlayerSlots {
     pub picks: HostPicks,
 }
 
-/// Terms a host offers, and what their check gives.
+/// Terms a host offers, and what their check gives: only `SessionRules::terms` makes one, so its
+/// check is of its terms.
 #[derive(Debug, Clone)]
 pub struct OfferedTerms {
-    pub terms: SessionTerms,
-    pub checked: CheckedTerms,
+    terms: SessionTerms,
+    checked: CheckedTerms,
+}
+
+impl CheckedTerms {
+    /// The terms' visibility.
+    pub const fn visibility(&self) -> Visibility {
+        self.visibility
+    }
+
+    /// The terms' picks.
+    pub const fn picks(&self) -> &HostPicks {
+        &self.picks
+    }
+}
+
+impl OfferedTerms {
+    /// The terms, and what their check gives, as their holder keeps them.
+    pub fn into_parts(self) -> (SessionTerms, CheckedTerms) {
+        (self.terms, self.checked)
+    }
 }
 
 /// What a mode's packages fix of every session that plays them on this engine release: the mode

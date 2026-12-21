@@ -88,7 +88,7 @@ impl HostedServer {
         let player_slots =
             u32::try_from(terms.player_slots.len()).expect("a session's player slots fit u32");
         let seats = player_slots
-            .checked_add(lobby.checked().visibility.max_spectators())
+            .checked_add(lobby.checked().visibility().max_spectators())
             .and_then(NonZeroU32::new)
             .expect("a session's seats fit u32, one at least");
         let fields = ListingFields {

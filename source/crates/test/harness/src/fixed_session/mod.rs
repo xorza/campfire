@@ -73,7 +73,7 @@ impl FixedSession {
         let tick_hz = packages.manifest().tick_hz.default();
         let session_rules = SessionRules::of(&packages);
         let visibility = session_rules.visibility().settings();
-        let terms = session_rules
+        let (terms, _) = session_rules
             .terms(HostChoices {
                 server_key: server_key(),
                 seed_commitment: SEED_CHAIN.commitment(),
@@ -84,7 +84,7 @@ impl FixedSession {
                 picks,
             })
             .unwrap()
-            .terms;
+            .into_parts();
         Self {
             packages,
             terms,

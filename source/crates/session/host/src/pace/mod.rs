@@ -14,7 +14,7 @@ pub(crate) mod shared_pace;
 #[derive(Debug)]
 pub struct Pace {
     paused: AtomicBool,
-    /// The speed's place in `PaceSpeed::ALL`.
+    /// The speed, by `PaceSpeed::index`.
     speed: AtomicU8,
 }
 
@@ -62,7 +62,7 @@ impl Default for Pace {
     fn default() -> Self {
         Self {
             paused: AtomicBool::new(false),
-            speed: AtomicU8::new(PaceSpeed::Normal as u8),
+            speed: AtomicU8::new(PaceSpeed::Normal.index()),
         }
     }
 }
@@ -77,11 +77,11 @@ impl Pace {
     }
 
     pub fn speed(&self) -> PaceSpeed {
-        PaceSpeed::ALL[usize::from(self.speed.load(Ordering::Relaxed))]
+        PaceSpeed::of_index(self.speed.load(Ordering::Relaxed))
     }
 
     pub fn set_speed(&self, speed: PaceSpeed) {
-        self.speed.store(speed as u8, Ordering::Relaxed);
+        self.speed.store(speed.index(), Ordering::Relaxed);
     }
 
     /// Starts a console's run: plays on at the fastest speed, and gives the speed before, which
@@ -101,6 +101,29 @@ impl Pace {
 }
 
 impl PaceSpeed {
+    /// Its number, as a pace holds it.
+    const fn index(self) -> u8 {
+        match self {
+            Self::Half => 0,
+            Self::Normal => 1,
+            Self::Double => 2,
+            Self::Quadruple => 3,
+            Self::Fastest => 4,
+        }
+    }
+
+    /// The speed of the number `index` gives.
+    fn of_index(index: u8) -> Self {
+        match index {
+            0 => Self::Half,
+            1 => Self::Normal,
+            2 => Self::Double,
+            3 => Self::Quadruple,
+            4 => Self::Fastest,
+            _ => panic!("a pace holds a speed's index, not {index}"),
+        }
+    }
+
     /// The rate at this speed of a session whose rate is `rate`, exact: half of 21 Hz is 21 ticks
     /// every 2 s.
     pub const fn rate(self, rate: TickRate) -> TickRate {

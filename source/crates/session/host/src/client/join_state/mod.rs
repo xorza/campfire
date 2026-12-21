@@ -794,8 +794,12 @@ pub(crate) mod internals {
                 visibility: rules.visibility().settings(),
                 picks: &HostPicks::defaults(packages.data(), 2),
             };
+            let (terms, _) = rules
+                .terms(choices)
+                .expect("terms of the mode's own")
+                .into_parts();
             let offer = SessionOffer {
-                terms: rules.terms(choices).expect("terms of the mode's own").terms,
+                terms,
                 times: SessionTimes::DEFAULT,
                 challenge: ConnectChallenge::new([9; 32]),
             };
