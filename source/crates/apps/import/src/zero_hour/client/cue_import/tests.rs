@@ -5,7 +5,6 @@ use crate::zero_hour::format::csf::string_table::samples::csf;
 use crate::zero_hour::format::ini::audio_ini::AudioIni;
 use crate::zero_hour::format::mp3::samples::mp3;
 use crate::zero_hour::format::wav::samples::wav;
-use crate::zero_hour::loss::import_loss::ImportLoss;
 use crate::zero_hour::samples::declared;
 use crate::zero_hour::stages::production_import::script_button::{ButtonGives, NamedOrder};
 use crate::zero_hour::stages::production_import::script_press::{PressTakes, PressedOrder};
@@ -181,9 +180,10 @@ fn the_maps_cues_are_made_once_a_speech_with_its_subtitle_and_the_rest_are_lost(
         ])
     );
     let losses = losses.finish();
-    assert!(losses.contains(&ImportLoss::MapScript(Dropped::of(
-        "a: MAP:None",
-        MapScriptDropCause::NoText
-    ))));
+    // The map's name is the loss's own, not a part of its text.
+    assert!(losses.contains(&ImportLoss::MapScript {
+        map: map("a"),
+        dropped: Dropped::of("MAP:None", MapScriptDropCause::NoText),
+    }));
     assert_eq!(losses.len(), 3, "{losses:?}");
 }

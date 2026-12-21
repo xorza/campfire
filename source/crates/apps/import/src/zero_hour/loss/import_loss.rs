@@ -157,7 +157,10 @@ pub enum ImportLoss {
     Skirmish(Dropped<SkirmishDropCause>),
     /// A part of a map's scripts the mode does not run, by the map's name and the part's
     /// (09-zero-hour.md, A map's scripts run as its mode's).
-    MapScript(Dropped<MapScriptDropCause>),
+    MapScript {
+        map: MapName,
+        dropped: Dropped<MapScriptDropCause>,
+    },
     /// A property the units of a map are placed with that the import makes nothing of, by the
     /// map's name (campaign.md, A placed unit's state is its params).
     Placed {
@@ -345,7 +348,9 @@ impl Display for ImportLoss {
             Self::Power(button) => write!(f, "a special power is not a cast: {button}"),
             Self::Sound(event) => write!(f, "a sound is not played whole: {event}"),
             Self::Skirmish(name) => write!(f, "a skirmish AI's name is not converted: {name}"),
-            Self::MapScript(part) => write!(f, "a map's script part is not run: {part}"),
+            Self::MapScript { map, dropped } => {
+                write!(f, "a map's script part is not run: {map}, {dropped}")
+            }
             Self::Contain(contain) => {
                 write!(
                     f,
@@ -409,7 +414,6 @@ dropped_losses!(
     Power(PowerDropCause),
     Sound(SoundDropCause),
     Skirmish(SkirmishDropCause),
-    MapScript(MapScriptDropCause),
     Contain(ContainDropCause),
     Heal(HealDropCause),
     Crate(CrateDropCause),

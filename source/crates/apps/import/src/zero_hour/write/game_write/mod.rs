@@ -63,7 +63,6 @@ use crate::zero_hour::loss::effect_drop_cause::EffectDropCause;
 use crate::zero_hour::loss::image_miss::ImageMiss;
 use crate::zero_hour::loss::import_loss::ImportLoss;
 use crate::zero_hour::loss::loss_log::LossLog;
-use crate::zero_hour::loss::map_script_drop_cause::MapScriptDropCause;
 use crate::zero_hour::loss::panel_drop_cause::PanelDropCause;
 use crate::zero_hour::map::bridge_models::BridgeModels;
 use crate::zero_hour::map::flag_modifier::FlagModifier;
@@ -624,6 +623,7 @@ impl<'r> GameWrite<'r> {
                 object_looks: objects,
                 bridge_models: &bridge_models,
                 bridge_look: &bridge_look,
+                map: &name,
                 lights: game.game_data.global_lights(),
                 game: game.game_data.terrain,
                 textures: &textures,
@@ -633,7 +633,7 @@ impl<'r> GameWrite<'r> {
                 water_texture,
                 ai: &ai,
             };
-            let imported = MapImport::new(&file, sources).map_err(in_map)?;
+            let imported = MapImport::new(&file, sources, losses).map_err(in_map)?;
             self.writer
                 .write(MapFile::path(&name), imported.map.as_bytes())?;
             self.writer
@@ -652,24 +652,11 @@ impl<'r> GameWrite<'r> {
             }
             self.writer
                 .write(ClientObjects::path(&name), &imported.objects)?;
-            let scripts = imported.scripts;
-            if let Some(file) = scripts.file {
+            if let Some(file) = imported.scripts {
                 if file.shows_sky() {
                     self.write_sky(&name, &water.sky, losses)?;
                 }
                 written.scripts.insert(name.clone(), file);
-            }
-            let parts = [
-                (&scripts.not_run, MapScriptDropCause::NotRun),
-                (&scripts.no_unit, MapScriptDropCause::NoUnit),
-                (&scripts.no_type, MapScriptDropCause::NoType),
-                (&scripts.unnamed, MapScriptDropCause::Unnamed),
-                (&scripts.delivers, MapScriptDropCause::Delivers),
-            ];
-            for (parts, cause) in parts {
-                for part in parts {
-                    losses.drop(Dropped::of(&format!("{name}: {part}"), cause));
-                }
             }
             if let Some(starts) = imported.starts {
                 let id = format!("map-{name}");
@@ -686,50 +673,8 @@ impl<'r> GameWrite<'r> {
                     .write(MapPreview::path(&name), &preview.encode())?;
                 written.textures.extend(picture);
             }
-            if imported.untextured > 0 {
-                losses.drop(ImportLoss::UntexturedCells {
-                    map: name.clone(),
-                    cells: imported.untextured,
-                });
-            }
-            for waypoint in imported.dropped_waypoints {
-                losses.drop(ImportLoss::Waypoint {
-                    map: name.clone(),
-                    waypoint,
-                });
-            }
-            for area in imported.dropped_areas {
-                losses.drop(ImportLoss::Area {
-                    map: name.clone(),
-                    area,
-                });
-            }
             written.granted.extend(imported.granted);
-            for property in imported.lost_properties {
-                losses.drop(ImportLoss::Placed {
-                    map: name.clone(),
-                    property,
-                });
-            }
-            for label in imported.dropped_labels {
-                losses.drop(ImportLoss::Label {
-                    map: name.clone(),
-                    label,
-                });
-            }
-            for dropped in imported.dropped_roads {
-                losses.drop(ImportLoss::Road {
-                    map: name.clone(),
-                    dropped,
-                });
-            }
             let bridges = imported.bridges;
-            for dropped in bridges.dropped {
-                losses.drop(ImportLoss::Bridge {
-                    map: name.clone(),
-                    dropped,
-                });
-            }
             if let Some(mesh) = bridges.laid {
                 let path = game_path::package_path(format!("client/maps/{name}/bridges.glb"))?;
                 let laid = LaidModel::of(bridge_look.as_str(), path.clone(), &mesh, self.art)
@@ -742,10 +687,6 @@ impl<'r> GameWrite<'r> {
                 for texture in laid.missing_textures {
                     losses.drop(ImportLoss::Texture(texture));
                 }
-                losses.drop(ImportLoss::UnitlessBridges {
-                    map: name.clone(),
-                    bridges: bridges.drawn,
-                });
                 let look = ObjectLook::new(vec![ClientModel {
                     model: path,
                     scale: ModelScale::ONE,

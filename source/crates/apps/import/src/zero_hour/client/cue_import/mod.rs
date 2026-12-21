@@ -8,6 +8,7 @@ use crate::zero_hour::client::sound_import::SoundImport;
 use crate::zero_hour::error::{NameSpace, ZeroHourError};
 use crate::zero_hour::format::csf::string_table::StringTable;
 use crate::zero_hour::loss::dropped::Dropped;
+use crate::zero_hour::loss::import_loss::ImportLoss;
 use crate::zero_hour::loss::loss_log::LossLog;
 use crate::zero_hour::loss::map_script_drop_cause::MapScriptDropCause;
 use crate::zero_hour::map::map_scripts::script_cues::{
@@ -89,8 +90,9 @@ impl CueImport {
             for label in captions {
                 let caption = import.caption(label, strings)?;
                 if caption.is_none() {
-                    let part = format!("{map}: {label}");
-                    losses.drop(Dropped::of(&part, MapScriptDropCause::NoText));
+                    let dropped = Dropped::of(label, MapScriptDropCause::NoText);
+                    let map = map.clone();
+                    losses.drop(ImportLoss::MapScript { map, dropped });
                 }
                 import.captions.insert(label.clone(), caption);
             }

@@ -89,8 +89,11 @@ use crate::zero_hour::loss::animation_drop_cause::AnimationDropCause;
 use crate::zero_hour::loss::bone_drop_cause::BoneDropCause;
 use crate::zero_hour::loss::button_drop_cause::ButtonDropCause;
 use crate::zero_hour::loss::dropped::Dropped;
+use crate::zero_hour::loss::dropped_roads::DroppedRoads;
 use crate::zero_hour::loss::dropped_states::DroppedStates;
 use crate::zero_hour::loss::effect_drop_cause::EffectDropCause;
+use crate::zero_hour::loss::loss_log::LossLog;
+use crate::zero_hour::loss::road_drop_cause::RoadDropCause;
 use crate::zero_hour::loss::skipped_model::SkipReason;
 use crate::zero_hour::loss::skipped_model::SkippedModel;
 use crate::zero_hour::loss::state_drop_cause::StateDropCause;
@@ -1340,11 +1343,34 @@ fn an_imported_map_and_units_file_are_their_stages_own() {
         road_textures: &[],
         bridge_models: &BridgeModels::default(),
         bridge_look: &DeclaredName::new("bridges_0").unwrap(),
+        map: &fixture_map(),
         water: &WaterTransparency::default(),
         water_texture: None,
         ai: &AiValues::of(&rules.ai.skirmish, &rules.ai.human).unwrap(),
     };
-    let expected = MapImport::new(&file, sources).unwrap();
+    let mut losses = LossLog::default();
+    let expected = MapImport::new(&file, sources, &mut losses).unwrap();
+    // Its losses are the map's own, by its name, in the order it meets them: the six cells of the
+    // classes this map's install gives no texture, then the gravel road, of a type the roads'
+    // INI here lacks.
+    let map = fixture_map();
+    assert_eq!(
+        losses.losses(),
+        [
+            ImportLoss::UntexturedCells {
+                map: map.clone(),
+                cells: 6,
+            },
+            ImportLoss::Road {
+                map,
+                dropped: DroppedRoads {
+                    road: "GravelRoad".to_owned(),
+                    cause: RoadDropCause::NoType,
+                    count: 1,
+                },
+            },
+        ]
+    );
     assert_eq!(
         test_dir.read_text("one/game/map/fixture_map/map.toml"),
         expected.map

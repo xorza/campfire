@@ -158,7 +158,7 @@ Each part's own decisions, with their sources, are in its section of Part 3. The
 
 The batches are those of Part 3, named `P<part>-B<n>`, in the order below. A batch keeps its part's files and items. Each batch ends as AGENTS.md's Workflow says: `cargo xtask check`, the tests of its packages, then `cargo xtask gate` before its commit. Waves go most impactful first. Within a wave, batches are independent unless an arrow says otherwise.
 
-6. **Types and one route:** P12-B2, P12-B3, P12-B4, P12-B5, P13-B3, P13-B4, P13-B5, P13-B6, P14-B3, P14-B5, P06-B3, P14-B9.
+6. **Types and one route:** P12-B3, P12-B4, P12-B5, P13-B3, P13-B4, P13-B5, P13-B6, P14-B3, P14-B5, P06-B3, P14-B9.
 7. **Granularity and layout:** P06-B4, P14-B4, P12-B6 → P12-B7, P12-B8, P12-B9, P12-B10, P13-B7, P13-B8, P13-B9, P13-B10, P15-B4 → P15-B5, P02-B6, P07-B6, P05-B4.
 8. **Small items:** P01-B1, P01-B2, P01-B3, P02-B7, P02-B8, P03-B5, P04-B5, P04-B6, P04-B7, P06-B5, P07-B5, P09-B5, P09-B6, P09-B7, P10-B4, P11-B4, P14-B8, P15-B6, P12-B11.
 
@@ -168,7 +168,6 @@ Each item was seen by one reviewer in another part's scope, and the owning part'
 
 - [ ] **Script, `Ctx` is cloned per damage and per cast only to get around a borrow** (seen by 06, in `combat` and `script`). Lend it instead.
 - [ ] **Docs, `docs/design/11-net-stack/time.md:189-190` holds a paragraph in the wrong place, and the `LocalTimelineShift` contract's wording is wrong** (10).
-- [ ] **Import, `client/cue_import/mod.rs:92` folds the map's name into a loss's text** (12). The map becomes a field of the loss.
 - [ ] **Import, `stages/skirmish_ai_file/mod.rs:175-178` carries the sentinel team-script strings into `stages`** (13). It takes the `Option` that P13-B4 introduces.
 - [ ] **Production, check whether the unit limits count by scanning, as the beacon rule did** (05). If they do, one per-player count serves both: P05-B3's `BeaconCounts`.
 - [ ] **Package-disk, `PackageWriter::keeps` holds every map's files in memory for the whole write** (12, PLAUSIBLE). Measure the peak on a full import before changing it.
@@ -186,6 +185,7 @@ The user took these, each folded into its part with its options refused; the fir
 
 ## Changed
 
+- **P12-B2, losses through the lent log.** The map import writes each of its own drops to the lent log by the map's name as it meets it; the scripts' conversion keeps its sets of dropped parts, which its tests read, and the map import drains them at once by a destructure of every field, so a set it adds and no loss names fails to build; and the cue import's caption loss takes the map as its field too, the item no single part owned.
 - **P09-B3, units in the client files' keys.** A sink's and a collapse's delay and a sink's rate carry their unit in their types since P09-B2, `SpanS` and `Speed`, so only the step, the wreck's gravity and rest and the press's three numbers gained a suffix; the test packages hold no client file, so only the tests' texts were rewritten.
 - **P09-B2, one route to a checked client file.** The route kept is the hand `Deserialize` that calls the type's `new`, the crate's 44 impls, and the three `#[serde(try_from)]` types join it, as `try_from` adds a `TryFrom` beside `new`, a second way in; wrecks, rides and treads keep their zero, a value of no effect, as their `Default`, left out of the file, and only tracks and shakes, whose zero their rules refuse, became an `Option`; a sink's rate is a `Speed`, and a spiral's spin change an `Option<SpinChange>`, of the game's delay of 0; and refusals are asserted by variant through each type's `new`, which the colors and effects files already did, a decode beside it checking the message reaches the read.
 - **P04-B3, name checks declared once.** The checks are declared through the fact the modules already extend, `NameSets` renamed `NameChecks` with three cases, not a new `Declarations` method each consumer would name; a package-scoped kind needs no declaration; `CostTarget::named` itself takes the tables, so one lookup serves the load, the rules and the fixture; and the release test also pins the kinds the load leaves to the package check.
@@ -2201,12 +2201,6 @@ The module graph after the change:
 
 Each batch leaves `cargo xtask check` and `cargo xtask test --in campfire-import` green. A batch that moves the fixture fingerprint re-blesses it, with `OUTPUT_VERSION` raised where the output changes.
 
-##### Batch 2: losses through the lent log
-Files: `import/zero_hour/write/game_write/mod.rs`, `import/zero_hour/map/map_import/mod.rs` (other part), `import/zero_hour/map/map_scripts/mod.rs` (other part), `import/zero_hour/loss/import_loss.rs`, `import/zero_hour/loss/map_script_drop_cause.rs`
-- [ ] `game_write/mod.rs:661-731` — the writer translates `MapImport`'s drop fields. `MapImport::new(&file, sources, losses)` writes each loss with its `MapName`; the fields `untextured`, `dropped_*`, `lost_properties`, `bridges.dropped` and `scripts.{not_run,…}` go.
-- [ ] `game_write/mod.rs:668-671` — the map's name is folded into `Dropped`'s text. Add `ImportLoss::MapScript { map: MapName, dropped: Dropped<MapScriptDropCause> }`.
-- [ ] Add a test of a map's drops in the order met, on the fixture map: extend `zero_hour/tests.rs:177`.
-
 ##### Batch 3: typed effect lists and moved tables
 Files: `crates/capabilities/core/actions/src/{effect_list.rs, action_keys.rs, lib.rs}` (other part), the 23 importer files that spell a list key, `import/zero_hour/write/rules_package/mod.rs`, `import/zero_hour/stages/upgrade_import/mod.rs`
 - [ ] 39 literal list keys. Each becomes `ActionKeys::table_with(section, [(EffectList::…, value)])`.
@@ -2257,7 +2251,6 @@ Files: `import/zero_hour/stages/science_import/{mod.rs, tests.rs}`, `import/zero
 #### 6. Seen outside the part
 
 - `import/zero_hour/client/cue_import/mod.rs:92` — a caption's loss folds the map's name into `Dropped`'s text (`format!("{map}: {label}")`), as `game_write/mod.rs:670` does.
-- `import/zero_hour/map/map_import/mod.rs:86-134` — `MapImport` carries 11 drop fields that only the writer turns into losses (Batch 2 changes it).
 - `crates/session/package-disk/src/package_writer/mod.rs:105-107` — `PackageWriter::keeps` holds the bytes of every file under `map/` for the whole write, every map's heights included, for a load check that reads one map at a time.
 - `crates/capabilities/core/actions/src/action_keys.rs:107` — `ActionKeys::LISTS` is a string list with no type its readers or writers can name (Batch 3 adds `EffectList`).
 

@@ -122,13 +122,13 @@ impl MapFixture {
     }
 
     /// The import of `file`, its objects named in `names`, drawn in `lights` lights, each road
-    /// type's texture of 512 texels a side.
-    fn import<'r>(
+    /// type's texture of 512 texels a side, and its losses, in the order it met them.
+    fn import_losing<'r>(
         &'r self,
         file: &ZeroHourMap,
         names: &mut ImportNames<'r>,
         lights: usize,
-    ) -> Result<MapImport, MapError> {
+    ) -> Result<(MapImport, Vec<ImportLoss>), MapError> {
         let roads = MapRoads::of(&file.objects, &self.rules.roads);
         let road_textures: Vec<Option<PackageTexture>> = roads
             .types()
@@ -154,11 +154,30 @@ impl MapFixture {
             road_textures: &road_textures,
             bridge_models: &BridgeModels::default(),
             bridge_look: &DeclaredName::new("bridges_0").unwrap(),
+            map: &Self::map(),
             water: &WaterTransparency::default(),
             water_texture: None,
             ai: &self.ai,
         };
-        MapImport::new(file, sources)
+        let mut losses = LossLog::default();
+        let imported = MapImport::new(file, sources, &mut losses)?;
+        Ok((imported, losses.finish()))
+    }
+
+    /// The name the fixture imports its map by.
+    fn map() -> MapName {
+        MapName::parse("fixture").unwrap()
+    }
+
+    /// The import of `file`, as `import_losing` gives it, its losses left.
+    fn import<'r>(
+        &'r self,
+        file: &ZeroHourMap,
+        names: &mut ImportNames<'r>,
+        lights: usize,
+    ) -> Result<MapImport, MapError> {
+        let imported = self.import_losing(file, names, lights)?;
+        Ok(imported.0)
     }
 }
 
@@ -289,18 +308,19 @@ fn a_placed_unit_holds_its_flags_its_life_and_its_levels_as_params_and_one_of_no
                 placed.state = state.clone();
             }
         }
-        let imported = fixture
-            .import(&file, &mut ImportNames::default(), 3)
+        let (imported, losses) = fixture
+            .import_losing(&file, &mut ImportNames::default(), 3)
             .unwrap();
+        let lost: BTreeSet<ObjectProperty> = (losses.iter())
+            .filter_map(|loss| match loss {
+                ImportLoss::Placed { property, .. } => Some(*property),
+                _ => None,
+            })
+            .collect();
         let units = read_map(&imported.map).units.into_iter();
         let mut unit = units.filter(|unit| unit.unit_type.as_str() == object.to_lowercase());
         let unit = unit.next().unwrap();
-        (
-            unit.params,
-            imported.lost_properties,
-            unit.dead,
-            imported.granted,
-        )
+        (unit.params, lost, unit.dead, imported.granted)
     };
     let named = |name: &str| DeclaredName::new(name).unwrap();
     let holds = |names: &[&str]| {
@@ -540,7 +560,7 @@ fn a_map_imports_to_its_heights_units_and_markers_computed_by_hand() {
     let fixture = MapFixture::new();
     let mut file = ZeroHourMap::read(&map(8)).unwrap();
     let mut names = ImportNames::default();
-    let imported = fixture.import(&file, &mut names, 3).unwrap();
+    let (imported, losses) = fixture.import_losing(&file, &mut names, 3).unwrap();
 
     // 4 × 3 samples, a border of 1: x from −10 to 20, and z from −(3 − 1 − 1) · 10 = −10 to
     // 10, the file's last row first.
@@ -588,7 +608,11 @@ fn a_map_imports_to_its_heights_units_and_markers_computed_by_hand() {
     assert_eq!(terrain.texture().wraps.len(), 3);
     assert_eq!(terrain.texture().size, UVec2::new(4096, 1024));
     assert_eq!(terrain.surface(), SURFACE);
-    assert_eq!(imported.untextured, 6);
+    let untextured = ImportLoss::UntexturedCells {
+        map: MapFixture::map(),
+        cells: 6,
+    };
+    assert!(losses.contains(&untextured), "{losses:?}");
     // The gravel road from the game's (−10, 5) to (20, 5), 15.75 to each side, covers the
     // grid's 3 × 2 cells and runs 0.75 past its south and north edges and 10.75 past them: its
     // parts cover its 30 · 31.5 = 945 square units once. Each sample is a corner of the parts
@@ -602,7 +626,10 @@ fn a_map_imports_to_its_heights_units_and_markers_computed_by_hand() {
             ..RoadPieces::default()
         }
     );
-    assert!(imported.dropped_roads.is_empty());
+    let roads = losses
+        .iter()
+        .filter(|loss| matches!(loss, ImportLoss::Road { .. }));
+    assert_eq!(roads.count(), 0);
     let decals = terrain.decals();
     let area: f32 = decals
         .triangles
@@ -892,11 +919,19 @@ fn a_map_imports_to_its_heights_units_and_markers_computed_by_hand() {
 
     // A waypoint takes no place in the bounds. Moved to the bounds' x of 35 it stays; past
     // it, at 35.5, it is dropped by its name, and the bounds stay as they are.
-    assert!(imported.dropped_waypoints.is_empty());
+    let dropped_waypoints = |losses: &[ImportLoss]| -> Vec<String> {
+        (losses.iter())
+            .filter_map(|loss| match loss {
+                ImportLoss::Waypoint { waypoint, .. } => Some(waypoint.clone()),
+                _ => None,
+            })
+            .collect()
+    };
+    assert_eq!(dropped_waypoints(&losses), [""; 0]);
     let waypoint = 2;
     for (x, kept) in [(35.0, true), (35.5, false)] {
         file.objects[waypoint].position[0] = x;
-        let moved = fixture.import(&file, &mut names, 3).unwrap();
+        let (moved, moved_losses) = fixture.import_losing(&file, &mut names, 3).unwrap();
         let map = read_map(&moved.map);
         assert_eq!(map.bounds(), bounds);
         let waypoints = map
@@ -905,7 +940,7 @@ fn a_map_imports_to_its_heights_units_and_markers_computed_by_hand() {
             .filter(|marker| marker.position.is_some());
         assert_eq!(waypoints.count(), usize::from(kept));
         let dropped: &[&str] = if kept { &[] } else { &["Fixture_Center"] };
-        assert_eq!(moved.dropped_waypoints, dropped);
+        assert_eq!(dropped_waypoints(&moved_losses), dropped);
     }
 
     // A map of starts from `Player_1_Start` on in a row, two or more, is a skirmish's: each
@@ -1026,12 +1061,41 @@ fn a_maps_waypoints_keep_their_labels_and_links_and_its_areas_their_polygons() {
         name: b"Crossed".to_vec(),
         points: vec![[0, 0], [10, 10], [10, 0], [0, 10]],
     });
-    let imported = fixture
-        .import(&file, &mut ImportNames::default(), 3)
+    let (imported, losses) = fixture
+        .import_losing(&file, &mut ImportNames::default(), 3)
         .unwrap();
-    assert_eq!(imported.dropped_waypoints, ["P12"]);
-    assert_eq!(imported.dropped_areas, ["Far", "Crossed"]);
-    assert_eq!(imported.dropped_labels, BTreeSet::from(["1".to_owned()]));
+    // Each drop is a loss of the map's, in the order the import meets it: the label as it reads
+    // the waypoints, then the waypoint past the bounds, then the areas.
+    let map = MapFixture::map;
+    let dropped: Vec<&ImportLoss> = (losses.iter())
+        .filter(|loss| {
+            matches!(
+                loss,
+                ImportLoss::Label { .. } | ImportLoss::Waypoint { .. } | ImportLoss::Area { .. }
+            )
+        })
+        .collect();
+    assert_eq!(
+        dropped,
+        [
+            &ImportLoss::Label {
+                map: map(),
+                label: "1".to_owned(),
+            },
+            &ImportLoss::Waypoint {
+                map: map(),
+                waypoint: "P12".to_owned(),
+            },
+            &ImportLoss::Area {
+                map: map(),
+                area: "Far".to_owned(),
+            },
+            &ImportLoss::Area {
+                map: map(),
+                area: "Crossed".to_owned(),
+            },
+        ]
+    );
     let map = read_map(&imported.map);
     let param = |marker: &str, param: &str| {
         let marker = map.markers.iter().find(|held| held.name.as_str() == marker);
@@ -1161,8 +1225,8 @@ fn a_maps_scripts_name_the_teams_they_use_its_waypoints_and_the_types_they_make(
             ..team("Wild", "")
         },
     ];
-    let imported = fixture
-        .import(&file, &mut ImportNames::default(), 3)
+    let (imported, losses) = fixture
+        .import_losing(&file, &mut ImportNames::default(), 3)
         .unwrap();
     let map = read_map(&imported.map);
     let units: Vec<&str> = (map.units.iter())
@@ -1192,9 +1256,12 @@ fn a_maps_scripts_name_the_teams_they_use_its_waypoints_and_the_types_they_make(
     // Its one player, of no faction and no color of its own, wears the neutral player's white.
     let colors = imported.colors.as_deref().map(String::from_utf8_lossy);
     assert_eq!(colors.as_deref(), Some("players = [[255, 255, 255]]\n"));
-    let scripts = imported.scripts;
-    assert_eq!(scripts.no_type, BTreeSet::from(["Nowhere".to_owned()]));
-    let file = scripts.file.unwrap();
+    let no_type = ImportLoss::MapScript {
+        map: MapFixture::map(),
+        dropped: Dropped::of("Nowhere", MapScriptDropCause::NoType),
+    };
+    assert!(losses.contains(&no_type), "{losses:?}");
+    let file = imported.scripts.unwrap();
     let entry = |name: &str, team: &str, player, units| TeamEntry {
         name: name.to_owned(),
         team: declared(team),

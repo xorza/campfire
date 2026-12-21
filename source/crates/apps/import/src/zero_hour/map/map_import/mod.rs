@@ -7,7 +7,7 @@ use campfire_client_files::{
     ObjectLook, TerrainFile, TerrainFileFields, TerrainSurface,
 };
 use campfire_codec::{Binary, Toml};
-use campfire_common::DeclaredName;
+use campfire_common::{DeclaredName, MapName};
 use campfire_declarations::SectionWriter;
 use campfire_geometry::{Bounds, Polygon};
 use campfire_math::{Num, Rounding, SinCos};
@@ -42,9 +42,10 @@ use crate::zero_hour::looks::axes;
 use crate::zero_hour::looks::axes::cell_frame::CellFrame;
 use crate::zero_hour::looks::model_import::laid_model::LaidMesh;
 use crate::zero_hour::looks::own_look::OwnLook;
-use crate::zero_hour::loss::bridge_drop_cause::BridgeDropCause;
 use crate::zero_hour::loss::dropped::Dropped;
-use crate::zero_hour::loss::dropped_roads::DroppedRoads;
+use crate::zero_hour::loss::import_loss::ImportLoss;
+use crate::zero_hour::loss::loss_log::LossLog;
+use crate::zero_hour::loss::map_script_drop_cause::MapScriptDropCause;
 use crate::zero_hour::map::bridge_models::BridgeModels;
 use crate::zero_hour::map::bridge_towers::{BridgeTowers, PlacedBridge, TowerSources};
 use crate::zero_hour::map::flag_modifier::FlagModifier;
@@ -54,7 +55,8 @@ use crate::zero_hour::map::map_import::map_builds::{BuildSources, MapBuilds};
 use crate::zero_hour::map::map_players::MapPlayers;
 use crate::zero_hour::map::map_roads::MapRoads;
 use crate::zero_hour::map::map_scripts::scene_stage::{SceneStage, StageWaypoint};
-use crate::zero_hour::map::map_scripts::{MapScripts, ScriptNames, TeamEntry};
+use crate::zero_hour::map::map_scripts::script_cues::ScriptCues;
+use crate::zero_hour::map::map_scripts::{MapScripts, MapScriptsFile, ScriptNames, TeamEntry};
 use crate::zero_hour::map::map_trains::{MapRailcar, MapTrains, RailWaypoint, SidedUnits};
 use crate::zero_hour::map::road_buffer::RoadBuffer;
 use crate::zero_hour::map::road_mesh::RoadGround;
@@ -77,29 +79,20 @@ use crate::zero_hour::types::imported_type::ImportedType;
 
 /// One map's files in the package: `map/<name>/map.toml`, `map/<name>/heights.bin`,
 /// `client/maps/<name>/terrain.bin`, `client/maps/<name>/lights.toml` and
-/// `client/maps/<name>/objects.toml` and `client/maps/<name>/conditions.toml`; how many cells its
-/// terrain draws a tile of with no texture; the road pieces it draws, and those it does not draw
-/// as the game does; and the names of the waypoints it dropped, past its bounds, of the areas it
-/// dropped, past its bounds or of crossed edges, the path labels it dropped, which read as
-/// numbers, and the properties of its units it makes nothing of, each once.
+/// `client/maps/<name>/objects.toml` and `client/maps/<name>/conditions.toml`; and the road pieces
+/// it draws. What it drops goes to the import's losses as it meets it.
 #[derive(Debug)]
 pub(crate) struct MapImport {
     pub(crate) map: String,
     pub(crate) heights: Vec<u8>,
     pub(crate) terrain: Vec<u8>,
-    pub(crate) untextured: usize,
     pub(crate) road_pieces: RoadPieces,
-    pub(crate) dropped_roads: Vec<DroppedRoads>,
     pub(crate) lights: Vec<u8>,
     /// The colors of its players, none for a map of none (campaign.md, A map's player wears its
     /// side's color).
     pub(crate) colors: Option<Vec<u8>>,
     pub(crate) objects: Vec<u8>,
     pub(crate) conditions: Vec<u8>,
-    pub(crate) dropped_waypoints: Vec<String>,
-    pub(crate) dropped_areas: Vec<String>,
-    pub(crate) dropped_labels: BTreeSet<String>,
-    pub(crate) lost_properties: BTreeSet<ObjectProperty>,
     /// The modifiers of the upgrades its objects are given, which the mode declares.
     pub(crate) granted: BTreeSet<DeclaredName>,
     pub(crate) bridges: ImportedBridges,
@@ -108,7 +101,7 @@ pub(crate) struct MapImport {
     pub(crate) starts: Option<MapStarts>,
     /// The scripts a match of it runs: a skirmish's, or every side's of a map of players; none of a
     /// map of neither.
-    pub(crate) scripts: MapScripts,
+    pub(crate) scripts: Option<MapScriptsFile<ScriptCues>>,
 }
 
 /// A skirmish map's play area, its width and its depth in its heights' cells, and each of its
@@ -122,16 +115,13 @@ pub(crate) struct MapStarts {
 }
 
 /// What a map import made of its bridges: the drawn bridges' sections, laid as one mesh, none for
-/// a map of none; how many bridges they draw, and how many decks they lay; the drawn bridges that
-/// lay no deck; and how many towers its landmark bridges stand on (09-zero-hour.md, A drawn bridge
-/// is a map's deck and a map's model; 09-zero-hour.md, A landmark bridge holds a deck and stands on
-/// its towers).
+/// a map of none; how many decks they lay; and how many towers its landmark bridges stand on
+/// (09-zero-hour.md, A drawn bridge is a map's deck and a map's model; 09-zero-hour.md, A
+/// landmark bridge holds a deck and stands on its towers).
 #[derive(Debug)]
 pub(crate) struct ImportedBridges {
     pub(crate) laid: Option<LaidMesh>,
-    pub(crate) drawn: usize,
     pub(crate) decks: usize,
-    pub(crate) dropped: Vec<Dropped<BridgeDropCause>>,
     pub(crate) towers: usize,
 }
 
@@ -217,6 +207,8 @@ pub(crate) struct MapSources<'a, 'r> {
     /// The models of the drawn bridges, and the look the map's drawn bridges take.
     pub(crate) bridge_models: &'a BridgeModels,
     pub(crate) bridge_look: &'a DeclaredName,
+    /// The map's name, which each of its losses names.
+    pub(crate) map: &'a MapName,
     /// The map's water settings, its `map.ini`'s over `Water.ini`'s, and the package's texture
     /// of their standing water's, none of one no archive holds.
     pub(crate) water: &'a WaterTransparency,
@@ -278,8 +270,13 @@ impl MapImport {
     /// `lights` terrain lights as the terrain's, each set's ambient color its first light's, as
     /// the game takes it; its roads as the terrain's decals, after its overlays; its water as
     /// the terrain's surfaces, lit by its terrain lights; and, of a map no skirmish plays, its
-    /// named sides as its players, each unit of a side's team its player's.
-    pub(crate) fn new(file: &ZeroHourMap, sources: MapSources<'_, '_>) -> Result<Self, MapError> {
+    /// named sides as its players, each unit of a side's team its player's. What it drops it
+    /// writes to `losses`, each by the map's name.
+    pub(crate) fn new(
+        file: &ZeroHourMap,
+        sources: MapSources<'_, '_>,
+        losses: &mut LossLog,
+    ) -> Result<Self, MapError> {
         let MapSources {
             rules,
             names,
@@ -291,6 +288,7 @@ impl MapImport {
             road_textures,
             bridge_models,
             bridge_look,
+            map,
             water,
             water_texture,
             ai: values,
@@ -325,12 +323,22 @@ impl MapImport {
         let atlas = TerrainAtlas::new(terrain.fields(), textures, road_textures);
         let cells = TerrainCells::new(terrain.fields(), &file.heights, &atlas, game);
         let untextured = cells.untextured();
+        if untextured > 0 {
+            losses.drop(ImportLoss::UntexturedCells {
+                map: map.clone(),
+                cells: untextured,
+            });
+        }
         let quads = cells.quads();
         let road_ground = RoadGround {
             heights: &file.heights,
             quads: &quads,
         };
         let drawn = RoadBuffer::of(roads).draw(&rules.roads, road_ground, atlas.roads());
+        for dropped in drawn.dropped {
+            let map = map.clone();
+            losses.drop(ImportLoss::Road { map, dropped });
+        }
         let water_look = WaterLook::new(
             water,
             rules.water.diffuse[file.time.index()],
@@ -380,6 +388,10 @@ impl MapImport {
             laid,
             dropped: dropped_bridges,
         } = MapBridges::of(bridge_sources)?;
+        for dropped in dropped_bridges {
+            let map = map.clone();
+            losses.drop(ImportLoss::Bridge { map, dropped });
+        }
         for deck in &decks {
             for end in [&deck.from, &deck.to] {
                 if let MapPoint::Ground(point) = end {
@@ -387,7 +399,12 @@ impl MapImport {
                 }
             }
         }
-        let drawn_bridges = laid.as_ref().map_or(0, |laid| laid.bridges);
+        if let Some(laid) = &laid {
+            losses.drop(ImportLoss::UnitlessBridges {
+                map: map.clone(),
+                bridges: laid.bridges,
+            });
+        }
         let laid = laid.map(|LaidBridges { position, mesh, .. }| {
             client.objects.push(ClientObject {
                 look: bridge_look.clone(),
@@ -399,7 +416,6 @@ impl MapImport {
             mesh
         });
         let mut towers = 0;
-        let mut dropped_labels = BTreeSet::new();
         let mut lost_properties = BTreeSet::new();
         let mut granted = BTreeSet::new();
         for object in &file.objects {
@@ -431,8 +447,9 @@ impl MapImport {
                         Ok(text) => labels.push(text.to_ascii_lowercase()),
                         // A label of a number, which a marker's text may not be, no skirmish
                         // path, and so no script the import reads, names: it is dropped.
-                        Err(MapError::NumberText(text)) => {
-                            dropped_labels.insert(text);
+                        Err(MapError::NumberText(label)) => {
+                            let map = map.clone();
+                            losses.drop(ImportLoss::Label { map, label });
                         }
                         Err(error) => return Err(error),
                     }
@@ -704,7 +721,6 @@ impl MapImport {
         let mut starts = vec![None; usize::from(places)];
         let mut markers = Vec::new();
         let mut waypoint_names = Vec::new();
-        let mut dropped_waypoints = Vec::new();
         let rule_names = &rules.names;
         let kept_ids: BTreeSet<u32> = (waypoints.iter())
             .filter(|waypoint| bounds.clamp_ground(waypoint.position) == waypoint.position)
@@ -731,7 +747,11 @@ impl MapImport {
                 ..
             } = waypoint;
             if bounds.clamp_ground(position) != position {
-                dropped_waypoints.push(name);
+                let map = map.clone();
+                losses.drop(ImportLoss::Waypoint {
+                    map,
+                    waypoint: name,
+                });
                 continue;
             }
             waypoint_names.push(name.clone());
@@ -773,7 +793,6 @@ impl MapImport {
                 params,
             });
         }
-        let mut dropped_areas = Vec::new();
         let first_area = markers.len();
         let mut areas = Vec::new();
         for (at, area) in file.areas.iter().enumerate() {
@@ -786,7 +805,8 @@ impl MapImport {
             // An area of a point past the bounds, or one whose edges cross, the engine's region
             // does not hold: it is dropped, and reported.
             let Some(points) = points.filter(|points| Polygon::new(points.clone()).is_ok()) else {
-                dropped_areas.push(name);
+                let map = map.clone();
+                losses.drop(ImportLoss::Area { map, area: name });
                 continue;
             };
             areas.push(name.clone());
@@ -852,8 +872,37 @@ impl MapImport {
         } else {
             MapScripts::default()
         };
-        for &area in &scripts.watched {
+        // Every set of the scripts' drops, so one a conversion adds and no loss names fails to
+        // build.
+        let MapScripts {
+            file: scripts,
+            not_run,
+            no_unit,
+            no_type,
+            unnamed,
+            delivers,
+            watched,
+        } = scripts;
+        for area in watched {
             markers[first_area + area].watched = true;
+        }
+        let script_drops = [
+            (not_run, MapScriptDropCause::NotRun),
+            (no_unit, MapScriptDropCause::NoUnit),
+            (no_type, MapScriptDropCause::NoType),
+            (unnamed, MapScriptDropCause::Unnamed),
+            (delivers, MapScriptDropCause::Delivers),
+        ];
+        for (parts, cause) in script_drops {
+            for part in parts {
+                let dropped = Dropped::of(&part, cause);
+                let map = map.clone();
+                losses.drop(ImportLoss::MapScript { map, dropped });
+            }
+        }
+        for property in lost_properties {
+            let map = map.clone();
+            losses.drop(ImportLoss::Placed { map, property });
         }
         let mut map = SectionWriter::default();
         map.section(&BoundsData(bounds))
@@ -889,9 +938,7 @@ impl MapImport {
             map: Toml::write(&map.into_table()),
             heights: Binary::encode(&heights),
             terrain: terrain.encode(),
-            untextured,
             road_pieces: drawn.pieces,
-            dropped_roads: drawn.dropped,
             lights: map_lights.encode(),
             colors: (!colors.is_empty()).then(|| MapColors { players: colors }.encode()),
             objects: client.encode(),
@@ -899,16 +946,10 @@ impl MapImport {
                 conditions: file.conditions.names(),
             }
             .encode(),
-            dropped_waypoints,
-            dropped_areas,
-            dropped_labels,
-            lost_properties,
             granted,
             bridges: ImportedBridges {
                 laid,
-                drawn: drawn_bridges,
                 decks: deck_count,
-                dropped: dropped_bridges,
                 towers,
             },
             starts,

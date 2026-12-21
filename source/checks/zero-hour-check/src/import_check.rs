@@ -859,7 +859,7 @@ impl ImportCheck<'_> {
             conditions: 0,
             actions: 0,
             dropped: self.dropped(MapScriptDropCause::ALL, |loss| match loss {
-                ImportLoss::MapScript(part) => Some(part.cause),
+                ImportLoss::MapScript { dropped, .. } => Some(dropped.cause),
                 _ => None,
             }),
         };
