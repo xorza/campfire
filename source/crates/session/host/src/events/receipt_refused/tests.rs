@@ -10,6 +10,7 @@ fn the_event_reads_back_what_it_logs() {
         ReceiptRefusal::Other,
         ReceiptRefusal::OtherHead,
         ReceiptRefusal::Older,
+        ReceiptRefusal::Forgotten,
     ] {
         round_trip(&ReceiptRefused { refusal });
     }

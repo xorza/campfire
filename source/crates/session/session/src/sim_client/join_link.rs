@@ -146,6 +146,7 @@ impl JoinLink {
                         }
                     }
                     StartEffect::Rewritten => close(CloseCode::ChainRewritten),
+                    StartEffect::Forgotten => close(CloseCode::ChainForgotten),
                     StartEffect::Unfit => close(CloseCode::StartUnfit),
                 }
             }

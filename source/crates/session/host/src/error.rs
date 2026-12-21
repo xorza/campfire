@@ -30,6 +30,21 @@ pub enum JoinError {
     NoSpectatorPlace,
 }
 
+/// Why a chain's history gives no head at a seq.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub(crate) enum HeadAt {
+    /// The seq is before where the server's word put the chain, at the history's start or a
+    /// receipt: a copy of the server's there lost inputs it held.
+    #[error("the seq is before the server's word")]
+    Confirmed,
+    /// The seq is before the history's window, which let its head go.
+    #[error("the seq is before the window")]
+    Forgotten,
+    /// The seq is past the chain's newest input.
+    #[error("the seq is past the chain")]
+    Ahead,
+}
+
 /// Why a client refused a receipt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error, Serialize, Deserialize)]
 pub enum ReceiptRefusal {
@@ -42,9 +57,12 @@ pub enum ReceiptRefusal {
     /// It names another session, player slot or delegation than the player's.
     #[error("it names another session, player slot or delegation")]
     Other,
-    /// It names a seq the client's history does not hold, or a head that is not the player's.
+    /// It names a head that is not the player's at its seq, or a seq past the client's chain.
     #[error("it names a head that is not the player's at its seq")]
     OtherHead,
+    /// It names a seq before the window of the client's history, which let its head go.
+    #[error("it names a seq before the client's window")]
+    Forgotten,
     /// It names an earlier seq than the one the client keeps.
     #[error("it names an earlier seq than the kept receipt")]
     Older,

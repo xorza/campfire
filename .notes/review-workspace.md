@@ -39,7 +39,6 @@ Each root cause shows across several parts, and the target removes each one stru
 
    **Target:** the low-level mutator becomes `pub(crate)`, and another capability writes through the owner's contract (AGENTS.md Direction, "a capability writes another's state only downward, through the owner's operations"). A checked constructor becomes the only way in ([Rust API Guidelines C-STRUCT-PRIVATE](https://rust-lang.github.io/api-guidelines/future-proofing.html)).
 2. **Data from a save, a package, a script or a peer is checked less deeply than the type it becomes, and a limit taken from data has no engine ceiling.** Examples:
-   - `ChainHistory` (08) has no bound.
    - `ServerSide::connection_id` redraws without bound (11).
 
    **Target:** a restored part is checked by the same predicate its live counterpart relies on. Every queue, list and package-set limit states its bound, and reaching that bound is a handled case.
@@ -102,7 +101,6 @@ Rated as described under [Scope and method](#scope-and-method). Each part's sect
 | --- | --- | --- |
 | 11 | `net-socket/src/udp_io.rs:181` | A persistent poller error spins the IO thread at full CPU. |
 | 07 | `vision/src/stealths.rs:66` | `expect` on a `StealthRider` that a rider leaving after `Lead` leaves stale. |
-| 08 | `ChainHistory`; `RelayWriter`; the relays tests' `eventually` | 32 B per input without bound when no receipts come (a server with no data directory gives none: `receipts.rs:46-58`, `lobby/mod.rs:248`); k × 5 s of delay with k dead relays; a flaky 1 s wait. |
 | 09 | `package/src/mode_packages/mod.rs:109-117` | It `expect`s that books built at the fastest rate also build at every slower rate. |
 | 12 | `stages/science_import/mod.rs:89`; `texture/tga_file.rs:62-65` | A perk page takes a button's first science; an RLE TGA stops the import. |
 | 13 | `format/big/big_archive.rs`; `map/water_mesh/mod.rs:163-168` | BIG keeps empty and wildcard names and trusts the header length. A river is dropped with no loss written. |
@@ -152,7 +150,7 @@ Each part's own decisions, with their sources, are in its section of Part 3. The
 
   Sources: AGENTS.md Direction, "What can be forgotten is a type"; Rust API Guidelines, [future-proofing](https://rust-lang.github.io/api-guidelines/future-proofing.html).
 - **A restored part is checked by what its use relies on.** `SimComponent::check` calls the same predicate the systems that read the part assume, such as a region the map has, a book the mode has, or an amount of zero or more. Refused: guarding the reads with `Option`, because a restore errors and never panics, and a live match never needs the guard (07-determinism-core.md). The first batches carried it out in parts 03 and 05; a check that passes before its book is set, as `MatchNames`' team predicates, is in the issue log.
-- **Every bound is stated and its end is a handled case.** The first batches carried it out for the ready lists, `ScriptLimits`' ceilings and the slot grants; the chain history and the connection id's redraw remain. A peer's excess is refused or dropped and counted, as renet's `ReceiveChannelUnreliable` and yojimbo's `messageReceiveQueueSize` do. A package's excess is refused at the load. Parts 08 and 11 carry out what remains.
+- **Every bound is stated and its end is a handled case.** The first batches carried it out for the ready lists, `ScriptLimits`' ceilings and the slot grants; the connection id's redraw remains. A peer's excess is refused or dropped and counted, as renet's `ReceiveChannelUnreliable` and yojimbo's `messageReceiveQueueSize` do. A package's excess is refused at the load. Part 11 carries out what remains.
 - **One close protocol for the buffer writers.** `threads::ClosingWorker` waits `EXIT_WAIT`, then leaves the worker; `LatestWriter`, `AppendWriter` and `StreamWriter` move onto it (part 01). Refused: a bounded drop written by hand in each writer, a protocol each new writer must remember. `Exchange` keeps its own bounded wait, `wait_within`, and its holder's `leave` (02-engine-core.md, An exit waits two seconds for a disk).
 - **Script order is stable-id order.** A consumer that runs scripts in the order of a queue sorts the queue by stable id before it runs it, so every producer, present or future, is covered at one point; a producer that feeds several consumers walks `Ordered`, as 02-engine-core.md, Structural rules, asks of a system that takes ids or runs scripts. Refused: `Ordered` in each of the eight grant pushers, eight places a new pusher must remember. Part 06 carried it out for the modifiers' cues and the mines (02-engine-core.md, The archetype shuffle; 04-capabilities/stats.md, A run of the starts or the expiries casts by instance); part 15 carries it out for its own; the source is Bevy's own statement that query order is unspecified ([Query](https://docs.rs/bevy/latest/bevy/ecs/system/struct.Query.html)).
 
@@ -160,7 +158,6 @@ Each part's own decisions, with their sources, are in its section of Part 3. The
 
 The batches are those of Part 3, named `P<part>-B<n>`, in the order below. A batch keeps its part's files and items. Each batch ends as AGENTS.md's Workflow says: `cargo xtask check`, the tests of its packages, then `cargo xtask gate` before its commit. Waves go most impactful first. Within a wave, batches are independent unless an arrow says otherwise.
 
-5. **Deltas instead of rebuilds:** P08-B6.
 6. **Types and one route:** P11-B2, P03-B3, P03-B4, P02-B3, P02-B4, P02-B5, P04-B3, P08-B7, P09-B2 → P09-B3, P09-B4, P12-B2, P12-B3, P12-B4, P12-B5, P13-B3, P13-B4, P13-B5, P13-B6, P14-B3, P14-B5, P06-B3, P14-B9.
 7. **Granularity and layout:** P06-B4, P14-B4, P12-B6 → P12-B7, P12-B8, P12-B9, P12-B10, P13-B7, P13-B8, P13-B9, P13-B10, P15-B4 → P15-B5, P02-B6, P07-B6, P05-B4.
 8. **Small items:** P01-B1, P01-B2, P01-B3, P02-B7, P02-B8, P03-B5, P04-B5, P04-B6, P04-B7, P06-B5, P07-B5, P09-B5, P09-B6, P09-B7, P10-B4, P11-B4, P14-B8, P15-B6, P12-B11.
@@ -180,7 +177,7 @@ Each item was seen by one reviewer in another part's scope, and the owning part'
 
 The user took these, each folded into its part with its options refused; the first two were carried out with P03-B2, and the third with P04-B2, and the design holds them (02-engine-core.md, Operation budgets; 03-game-scripting.md, An event waits in the scripts that did not answer it; 03-game-scripting.md, A timer's name is one timer of its script):
 
-4. **The chain history is a window of its newest 60 s of inputs** (P08-B6).
+4. **The chain history is a window of its newest 60 s of inputs** (P08-B6, carried out; 08-sessions.md, A client keeps a window of its chain).
 5. **An MCP handle lives until `game_stop`**, and the design's text changes (P09-B6).
 
 ### Waits for a request
@@ -189,6 +186,7 @@ The user took these, each folded into its part with its options refused; the fir
 
 ## Changed
 
+- **P08-B6, the chain history's window.** `ChainHistory::of` takes its `most`, which `ChainHistory::window` gives of the joined terms and the server pin's rate, as the host knows the rate by its pin and not by a `MatchRate`; nothing is reserved at `of`, as a server's terms bound `most` by nothing; a server copy before the history's start or its last receipt stays rewritten, by `HeadAt::Confirmed`, as the server's word put the chain past it, and only one between that and the window is forgotten; and a forgotten start closes its link with a new `CloseCode::ChainForgotten`.
 - **P08-B5, untrusted Nostr input and relay I/O.** Each relay's worker keeps a `PublishCause`, its URL beside it, as a close's `unwritten` is a function pointer that holds no URL, and the writer's failure is the list of its relays'; `LatestWriter::close_all` closes them all in one wait, as their drops one after another would wait 2 s each; `MOST_RELAYS` is the `relays` crate's, and the server's command line refuses a listing on more relays, as the writer asserts the cap; a delegation checks its keys are points after its signature, as a point's decompression costs more than the id's hash.
 - **P08-B4, a think's buffers and its names.** The map's markers are found by name on the mode's map, as `MapMarkers::named`, since no book holds them; and no allocation audit holds a think, as a think runs Rhai and each order its script gives carries its own names, which allocate apart from the kept buffers.
 - **P14-B6, the minimap's layers.** The overlay is written as its units, their places or the radar's marks change, with no tick counter, as a counter would also hold back a tick's change; the view is the four sides of the camera's outline clipped to the grid, in texel centers with a mask of the sides shown, as the shader steps Bresenham's line between them, the drawing the old outline gave; and the layers are `Rgba8Unorm`, the shader decoding sRGB, as a UI material writes linear color.
@@ -1710,21 +1708,11 @@ Scope: `crates/session/{protocol,runner,host,relays,console,bots}`, about 44,000
   - Player packets are checked cheapest first.
   - No defect in the log's format or in verification.
 - **Smaller groups:**
-  - The client's chain history lacks a bound.
   - Two types can be put into an invalid state.
 - **Module graph:** no cycles that matter. The only one is protocol `seed_chain` ↔ `server_seeds`, through `server_seeds/bench.rs` behind `internals`.
 - **Crate layering:** no breach. `console` depends only on `codec`; `relays` on `codec`, `common`, `protocol` and `threads`; `protocol` on `codec`, `common`, `random` and `measure`, since the foundation's review moved `TlsKey` to `common` and the OS's random bytes to `random`; `host` is glue over proxies.
 
 #### 2 Findings, by root cause
-
-##### RC3: A missing bound on peer-driven work
-
-**F9. The client's chain history has no bound.**
-- Lens: Resources, Correctness.
-- Rating: **PLAUSIBLE**.
-- Where: `crates/session/host/src/client/chain_history/mod.rs:13` (`heads: VecDeque<InputHash>`) and `:33` (`push`, from `join_state/mod.rs:674` per input).
-- It is trimmed only by a receipt (`join_state/mod.rs:619`).
-- The server gives receipts only once its journal synced (`crates/session/session/src/sim_server/receipts.rs:46-58`). A server whose disk stops syncing, or one that sends none, therefore grows the client by 32 B per input for the rest of the session, with no stated bound and no handled case. This breaches "Everything has a bound".
 
 ##### RC4: Types that admit invalid states or reinterpret values
 
@@ -1795,33 +1783,6 @@ impl PaceSpeed {
 }
 ```
 
-```rust
-// host/src/client/chain_history/mod.rs   (changed)
-/// The heads of the player's chain over its newest `most` inputs, the review's D4: where the chain
-/// stood before them, and the head after each.
-pub(crate) struct ChainHistory {
-    first_seq: InputSeq,
-    base: InputHash,
-    heads: VecDeque<InputHash>,   // len ≤ most; capacity reserved once, at `of`
-    most: NonZeroUsize,
-}
-impl ChainHistory {
-    /// The window: `inputs.max_per_tick × hz × WINDOW_S`, from the joined session's rules.
-    const WINDOW_S: u64 = 60;
-    pub(crate) fn of(chain: &InputChain, inputs: &InputRules, rate: MatchRate) -> Self;
-    /// Notes the next head; at `most`, the oldest becomes the base and `first_seq` moves on.
-    pub(crate) fn push(&mut self, head: InputHash);
-    /// The head after the chain's first `next_seq` inputs: `Forgotten` before the window,
-    /// `Ahead` past what it holds.
-    pub(crate) fn head_at(&self, next_seq: InputSeq) -> Result<InputHash, HeadAt>;
-}
-pub(crate) enum HeadAt { Forgotten, Ahead }            // host/src/error.rs
-// Loss gains `Forgotten`: a rejoin whose server head is older than the window, which the client
-// cannot check, ends the match for the player rather than take the head unchecked.
-// ReceiptRefusal gains `Forgotten`: a receipt older than the window is refused and counted; the
-// window has already let those heads go.
-```
-
 ##### 4.2 Ownership graph (server side, after)
 
 ```
@@ -1835,19 +1796,9 @@ App (server)
 
 ##### 4.5 Decisions
 
-- **D4: The chain history is a window of its newest heads** (the user's, taken at review). The client keeps the heads of its newest `inputs.max_per_tick × hz × 60 s` inputs (4 × 30 × 60 = 7,200, 230 KB at the 3v3's terms), a ring from the terms it already holds; a receipt still forgets what it confirms. A rejoin whose server head falls before the window ends as `Loss::Forgotten`, as the client cannot check it: a live server's head on rejoin trails the client's by its inputs in flight, inside the window, so only a server restarted from a journal a minute behind meets it. TCP's send window bounds what a sender keeps unacknowledged the same way ([RFC 9293, 3.8.6](https://www.rfc-editor.org/rfc/rfc9293#section-3.8.6)). Refused:
-  - (c) the review's pick, a join-answer field saying whether the server gives receipts, no history for one that gives none and a cap for one that does: a protocol bump, and a no-receipt server's rejoins lose their check entirely;
-  - (b) dropping the whole history at a cap, which silently loses the check in a long match;
-  - (a) counting the server lost at a cap, under which every long match on a server with no data directory ends in a disconnect.
 #### 5 Plan
 
 Batches go in order. Each ends with `cargo xtask gate`.
-
-**B6: The chain history's bound (F9).**
-Files: `host/src/client/chain_history/{mod.rs, tests.rs}`, `host/src/client/join_state/{mod.rs, tests.rs}`, `host/src/error.rs`, `docs/design/08-sessions.md` (the window, beside A receipt names only what a crash cannot lose).
-- [ ] `chain_history/mod.rs:13,33` — no bound — `most` from the terms and the rate, `push` dropping the oldest into `base` at `most`, `head_at -> Result<InputHash, HeadAt>`.
-- [ ] `join_state/mod.rs:456-458` — a head before the window → `Loss::Forgotten`; a mismatch stays `Loss::Rewritten`. `join_state/mod.rs:616` — `ReceiptRefusal::Forgotten` for a receipt before the window, `OtherHead` for a mismatch.
-- [ ] Tests, at `most = 4`: pushes of heads h1..h6 leave `first_seq` 2, `base` h2 and `head_at` of seq 2..=6 giving h2..h6; `head_at(1)` is `Forgotten`, `head_at(7)` `Ahead`; a rejoin with the server at seq 1 ends `Forgotten`, one at seq 5 with h5 resumes and cuts one input; a receipt of seq 0 is refused `Forgotten`.
 
 **B7: Types (F14, F15).**
 - [ ] `CheckedTerms` and `OfferedTerms` get private fields and getters; `OfferedTerms` is built only by `SessionRules::offer`.

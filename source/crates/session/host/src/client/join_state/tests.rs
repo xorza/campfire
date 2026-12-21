@@ -818,3 +818,54 @@ fn a_spectator_tells_the_teams_it_chose_once_and_each_join_carries_them() {
 fn a_player_chooses_no_teams() {
     waiting(TICK_HZ).choose_teams(TeamSet::ALL);
 }
+
+#[test]
+fn a_client_keeps_its_newest_heads_and_stops_on_a_copy_of_its_chain_before_them() {
+    // The LAN terms at 30 Hz keep 4 × 30 × 60 = 7,200 heads: of 7,202 inputs, the window starts
+    // after the first 2, at seq 2, whose head is its base.
+    let mut verifier = Verifier::new();
+    let (mut state, mut signer, heads, delegation) = played(&vec![b"a".as_slice(); 7202]);
+    let receipt = |seq: u64| {
+        signed(Receipt {
+            session_id: offer(|_| {}).terms.session_id(),
+            player_slot: PlayerSlot::new(1),
+            delegation: *delegation.id(),
+            tick: Tick::new(5),
+            seq: InputSeq::new(seq),
+            head: heads[usize::try_from(seq).unwrap() + 1],
+        })
+    };
+    // A receipt of seq 0 names a head the window let go.
+    assert_eq!(
+        state.take_receipt(&receipt(0), &mut verifier),
+        Err(ReceiptRefusal::Forgotten)
+    );
+    // A server whose copy holds 7,201 of the inputs, the last in the window but one: the client
+    // goes on from it, and the last input never applies.
+    let lost = Duration::from_secs(10);
+    let rejoin = |state: &mut JoinState, signer: &mut Signer, next_seq: u64| {
+        assert_eq!(state.lose(lost, [0; 32]), LinkLoss::Rejoining);
+        state
+            .answer(&offer(|_| {}), &BINDING, signer, TestKey::NOW)
+            .unwrap()
+            .unwrap();
+        let head = ChainHead {
+            next_seq: InputSeq::new(next_seq),
+            head: heads[usize::try_from(next_seq).unwrap()],
+            last_stamp: Some(Tick::new(0)),
+        };
+        let start = MatchStart {
+            chain: PlayerSlotChain::Held(head),
+            ..START
+        };
+        state.start(start, Hosting::Remote)
+    };
+    assert_eq!(
+        rejoin(&mut state, &mut signer, 7201),
+        StartEffect::Playing { discarded: 1 }
+    );
+    // A server whose copy holds 1 input, before the window and after the chain's start, which no
+    // receipt moved: the client cannot check it, and stops.
+    assert_eq!(rejoin(&mut state, &mut signer, 1), StartEffect::Forgotten);
+    assert_eq!(state.loss(), Some(Loss::Forgotten));
+}

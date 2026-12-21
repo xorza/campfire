@@ -68,6 +68,7 @@ How a session outlives its server process, its players' links and its players.
 ## Receipts
 
 - **A receipt names only what a crash cannot lose.** Only inputs whose journal records are synced count. It promises that they survive a crash, not a disk that corrupts them: a restore that cuts at a bad frame drops every input after it, receipted or not.
+- **A client keeps a window of its chain.** A client keeps the heads of its newest inputs, as many as the terms let a player send in 60 s, 7,200 at the LAN's 4 a tick and 30 Hz, and a receipt forgets those it confirms; a rejoin whose server copy falls before the window, after the last receipt, ends the match as forgotten, since the client cannot check it, and one before the last receipt as rewritten. A live server's copy trails the client's by its inputs in flight, so only a server restored from a journal a minute behind meets the window, as TCP's send window bounds what a sender keeps unacknowledged ([RFC 9293, 3.8.6](https://www.rfc-editor.org/rfc/rfc9293#section-3.8.6)). Refused: a field of the join's answer saying whether the server gives receipts, a protocol change under which a server of no receipts goes unchecked; dropping the whole history at a cap, which loses the check unseen; counting the server lost at a cap, which ends every long match on a server with no data directory.
 
 ## Checkpoints
 

@@ -16,7 +16,7 @@ use campfire_values::{Team, TeamSet};
 use crate::client::chain_history::ChainHistory;
 use crate::client::join_state::error::TermsMismatch;
 use crate::client::server_pin::ServerPin;
-use crate::error::ReceiptRefusal;
+use crate::error::{HeadAt, ReceiptRefusal};
 use crate::hosting::Hosting;
 use crate::match_clock::MatchClock;
 use crate::messages::dismissed::Dismissed;
@@ -82,6 +82,9 @@ pub enum Loss {
     GaveUp,
     /// The server's copy of its chain is not its own: the server rewrote the chain.
     Rewritten,
+    /// The server's copy of its chain ends before the window of heads the client keeps, so the
+    /// client cannot check it.
+    Forgotten,
     /// A newer login of the player took the player slot.
     Superseded,
     /// The server refused the player's join; its log says why.
@@ -184,6 +187,8 @@ pub enum StartEffect {
     Playing { discarded: u64 },
     /// The server's copy of the chain is not the player's: the client stops.
     Rewritten,
+    /// The server's copy of the chain ends before the client's window: the client stops.
+    Forgotten,
     /// The start names a player slot the session does not play or a team its mode does not
     /// have: the client stops.
     Unfit,
@@ -433,6 +438,7 @@ impl JoinState {
             return StartEffect::Unfit;
         }
         let mut member = answered.member;
+        let most = ChainHistory::window(&member.session.inputs, self.player.server.tick_hz);
         // Any other server loads no save, so its word would let it rewrite the chain unseen.
         let loaded = start.loaded && hosting == Hosting::Local;
         if loaded {
@@ -443,19 +449,31 @@ impl JoinState {
             (PlayerSlotChain::New { root }, _) => {
                 let chain = InputChain::new(start.player_slot, root);
                 member.receipt = None;
-                (chain, ChainHistory::of(&chain), 0, None)
+                (chain, ChainHistory::of(&chain, most), 0, None)
             }
             // The session went back to a save: the player's chain stands where the save left it,
             // and the inputs after it never apply.
             (PlayerSlotChain::Held(head), Some(history)) if loaded => {
                 let discarded = history.next_seq().since(head.next_seq).unwrap_or(0);
                 let chain = InputChain::resume(start.player_slot, head.head, head.next_seq);
-                (chain, ChainHistory::of(&chain), discarded, head.last_stamp)
+                (
+                    chain,
+                    ChainHistory::of(&chain, most),
+                    discarded,
+                    head.last_stamp,
+                )
             }
             (PlayerSlotChain::Held(head), Some(mut history)) => {
-                if history.head_at(head.next_seq) != Some(head.head) {
-                    self.step = Step::Lost(Loss::Rewritten);
-                    return StartEffect::Rewritten;
+                match history.head_at(head.next_seq) {
+                    Ok(held) if held == head.head => {}
+                    Ok(_) | Err(HeadAt::Confirmed | HeadAt::Ahead) => {
+                        self.step = Step::Lost(Loss::Rewritten);
+                        return StartEffect::Rewritten;
+                    }
+                    Err(HeadAt::Forgotten) => {
+                        self.step = Step::Lost(Loss::Forgotten);
+                        return StartEffect::Forgotten;
+                    }
                 }
                 let discarded = history.cut(head.next_seq);
                 let chain = InputChain::resume(start.player_slot, head.head, head.next_seq);
@@ -463,7 +481,7 @@ impl JoinState {
             }
             (PlayerSlotChain::Held(head), None) => {
                 let chain = InputChain::resume(start.player_slot, head.head, head.next_seq);
-                (chain, ChainHistory::of(&chain), 0, head.last_stamp)
+                (chain, ChainHistory::of(&chain, most), 0, head.last_stamp)
             }
         };
         self.step = Step::Playing(Playing {
@@ -613,8 +631,12 @@ impl JoinState {
             return Err(ReceiptRefusal::Older);
         }
         let next_seq = signed.seq.next();
-        if history.head_at(next_seq) != Some(signed.head) {
-            return Err(ReceiptRefusal::OtherHead);
+        match history.head_at(next_seq) {
+            Ok(held) if held == signed.head => {}
+            Ok(_) | Err(HeadAt::Confirmed | HeadAt::Ahead) => {
+                return Err(ReceiptRefusal::OtherHead);
+            }
+            Err(HeadAt::Forgotten) => return Err(ReceiptRefusal::Forgotten),
         }
         history.forget_before(next_seq);
         member.receipt = Some(*receipt);
