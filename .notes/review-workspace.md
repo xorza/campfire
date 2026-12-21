@@ -160,7 +160,7 @@ Each part's own decisions, with their sources, are in its section of Part 3. The
 
 The batches are those of Part 3, named `P<part>-B<n>`, in the order below. A batch keeps its part's files and items. Each batch ends as AGENTS.md's Workflow says: `cargo xtask check`, the tests of its packages, then `cargo xtask gate` before its commit. Waves go most impactful first. Within a wave, batches are independent unless an arrow says otherwise.
 
-5. **Deltas instead of rebuilds:** P09-B1, P08-B4, P08-B5, P08-B6.
+5. **Deltas instead of rebuilds:** P08-B4, P08-B5, P08-B6.
 6. **Types and one route:** P11-B2, P03-B3, P03-B4, P02-B3, P02-B4, P02-B5, P04-B3, P08-B7, P09-B2 → P09-B3, P09-B4, P12-B2, P12-B3, P12-B4, P12-B5, P13-B3, P13-B4, P13-B5, P13-B6, P14-B3, P14-B5, P06-B3, P14-B9.
 7. **Granularity and layout:** P06-B4, P14-B4, P12-B6 → P12-B7, P12-B8, P12-B9, P12-B10, P13-B7, P13-B8, P13-B9, P13-B10, P15-B4 → P15-B5, P02-B6, P07-B6, P05-B4.
 8. **Small items:** P01-B1, P01-B2, P01-B3, P02-B7, P02-B8, P03-B5, P04-B5, P04-B6, P04-B7, P06-B5, P07-B5, P09-B5, P09-B6, P09-B7, P10-B4, P11-B4, P14-B8, P15-B6, P12-B11.
@@ -237,6 +237,7 @@ The user took these, each folded into its part with its options refused; the fir
 
 ## Declined
 
+- **P09-B1, `mode_packages/mod.rs:41`, the books owned by value (F4).** `ServerBots` clones the `Arc` and keeps the books past its borrow of the packages (`host/src/server/server_bots/mod.rs:91`), as the bot driver resolves each think's names by them on the world's thread, so the books have two owners.
 - **P14-B7, `unit_ring/mod.rs:60`, the ring pass gated by change (F12).** A gate lowers only the average: the frame whose selection or target changes still rebuilds every ring, and a gate on new drawings is a scan of every unit's `Drawing` each frame, more than the selection's sort it saves.
 - **P07-B3, vision's share follows what flipped.** The share's whole compare, OR and copy is a pass at memory speed over 3 × cells/64 words a player: about 280 word operations on a Zero Hour map, and 65,536 × 3 on the largest grid the book allows, about 1.5 MiB of traffic, an estimate of a hundred microseconds a player, on a grid that holds two teams at most; a record of the flipped words beside the counts would be a second record of change that a restore, a fog's rebuild, a new player and a team's change must each reset, on the cells each client receives, where an error shows nowhere.
 - **P05-B2, `TickBodies`, one read of the Move stage's bodies.** Its three reads take different units by a motion that changes within the stage: `plan_routes` and `steer` give and clear routes, and `steer` arrives walkers, so one snapshot at the stage's head would brake walkers on the motion of before; what the reads share, a body's place and layers, costs one end-layer lookup a unit, none on a map of no decks.
@@ -2000,37 +2001,13 @@ Scope: `source/crates/session/{client-files,package,package-disk,package-format}
 #### 1. Summary
 
 The part is in good health. Untrusted parsing is careful: the index decode is one encoding, bounded (`MAX_LEN`, `MAX_FILE_LEN`), refuses case clashes and file/dir clashes. Every read checks its row's size before it allocates and checks SHA-256 after. KTX2 reserves only for blocks the file actually holds. No module cycle in any of the seven crates, no `unsafe`, and no `expect` on package data that I could reach. Packages carry no signature: identity is the fingerprint, checked at `ModeRead::find`. Signing belongs to the planned author announcement (05-protocol-spec.md), so the part has no signature-verification code to judge. Root causes of what remains:
-1. **The load drops its preloaded bytes mid-load.** A later read of a file it already held goes back to disk. On top of that, two package read APIs each decode TOML their own way.
-2. **`client-files` checks rules at the boundary three ways** (`serde(try_from)`, hand-written `Deserialize`, a parent calling `holds()`). It encodes "none" as zero sentinels, and leaves some ranged fields unchecked, so consumers guard them every frame.
-3. **Single-owner values held through `Arc` or stored twice:** `load_books`, `PackageText.language`, `PackageWriter.written`.
-4. **Small edge drift:** one file outside the `client-files` remit (`SettingsFile`), a test-only `pub` API, the MCP handle lifetime differing from its design, and a unit-less time.
+1. **`client-files` checks rules at the boundary three ways** (`serde(try_from)`, hand-written `Deserialize`, a parent calling `holds()`). It encodes "none" as zero sentinels, and leaves some ranged fields unchecked, so consumers guard them every frame.
+2. **A value stored twice:** `PackageWriter.written`.
+3. **Small edge drift:** one file outside the `client-files` remit (`SettingsFile`), a test-only `pub` API, the MCP handle lifetime differing from its design, and a unit-less time.
 
 #### 2. Findings
 
-##### RC1 — the load reads a file twice; two read APIs
-
-- **F1** `session/package/src/mode_packages/mode_base.rs:90`, `:134`, `:171`; `session/package/src/package.rs:117` — Resources/I-O, design breach.
-  - `Package::read(files, …)` consumes the mode's `PackageFiles` and keeps only the reader (`package.rs:117`). Then `ModeBase::bot_data` reads each bot's data file through `mode.files.read_data(path)`, i.e. `PackageReader`, which opens, reads and SHA-256s it from disk again.
-  - Bot data lives under `data/` (`packages/test/engine/modes/skirmish/data/mode.toml:137` → `data/skirmish_ai.toml`), which `PackageFiles::read_indexed` already read into memory and checked.
-  - Cost: one extra open, read and hash per distinct bot data file per mode load. The client's `read_again` vital counts 1 on every skirmish load.
-  - Breaks 02-engine-core.md, "A package reader counts its reads, and a read again" ("what was read once is to stay in memory").
-  - The code is wrong here, not the design.
-  - **CONFIRMED** by reading the path: preload at `package_files.rs:58-63`, drop at `package.rs:117`, re-read at `mode_base.rs:171` → `package_reader.rs:128`, flag swap at `:153`.
-- **F2** `session/package-format/src/package_files.rs:97-121` and `package_reader.rs:138-151` — Reuse/API symmetry.
-  - The UTF-8 check, the TOML parse and the mapping to `ContentError::{NotText, Data}` are written twice.
-  - `files_under` has one name and two domains: the preloaded files only (`package_files.rs:92`) versus every row of the index (`package_reader.rs:119`). For a directory outside `READ_DIRS`, the first silently gives nothing.
-- **F3** `session/package/src/package_text.rs:13`, `:23`; `texts.rs:73` — Data.
-  - `PackageText.language` is a copy of `Package.header.language`, and `PackageBundles.own` is a third copy. Three sources for one fact.
-  - `own()` looks the own file up by key on every `gives` call (`package_text.rs:52-58`), although the read already knows it.
-
-##### RC2 — shared ownership with a single owner
-
-- **F4** `session/package/src/mode_packages/mod.rs:41`, `:121`, `:244` — Shared ownership.
-  - `load_books: Arc<Books>`, and the accessor returns `&Arc<Books>`.
-  - Every production caller only borrows: `apps/client/src/lib.rs:154`, `session/host/src/server/server_bots/mod.rs:67`, `session/host/src/server/bot_driver.rs:228`, `test/net-harness/src/in_process_match/mod.rs:599`.
-  - The one `Arc::clone` is a test, `session/bots/src/bot_script/tests.rs:32`. No second owner exists.
-
-##### RC3 — `client-files`: three routes to a checked file, and holes
+##### RC1 — `client-files`: three routes to a checked file, and holes
 
 - **F5** — Reuse / one way to do each thing / Idiom. A value with rules is checked three ways:
   - (a) `#[serde(try_from = "…Fields")]`: `sway_look.rs:13`, `map_weather.rs:21`, `radius_decal.rs:15`.
@@ -2056,7 +2033,7 @@ The part is in good health. Untrusted parsing is careful: the index decode is on
 - **F11** `texture_levels/mod.rs:81`; `texture_format/mod.rs:79-80`, `:172`, `:177`; `terrain_file/mod.rs:140`, `:149`, `:212`; `water_surface.rs:50`; `hud_file/panel_grid.rs:84-87` — Idiom (low).
   - Lossless `u32 as usize` widenings where the rules ask for a named conversion (`usize::try_from`).
 
-##### RC4 — `package-disk`: duplicate state and a test-only surface
+##### RC2 — `package-disk`: duplicate state and a test-only surface
 
 - **F12** `session/package-disk/src/package_writer/mod.rs:30`, `:322` — Data.
   - `written: BTreeMap<PackagePath, ContentHash>` repeats the path→SHA-256 that `PackageWalk.rows` already holds as `FileRow`. Two maps of every path for the whole write.
@@ -2067,17 +2044,7 @@ The part is in good health. Untrusted parsing is careful: the index decode is on
   - It repeats `package_dir/mod.rs:106-116` (components → UTF-8 names → `PackagePath`).
   - It hashes a whole slice through the 64 KiB stream buffer (`walk.hash(bytes.as_slice())`) where `HashedFile::of` exists for that case.
 
-##### RC5 — `package`: small
-
-- **F15** `session/package/src/mode_packages/mode_read.rs:113` — Simplicity.
-  - `has_bot` scans with `iter().any(…)` although `BotList::get` is a map lookup.
-- **F16** `session/package/src/mode_packages/mod.rs:109-117` — Correctness, **PLAUSIBLE**.
-  - `books(rate)` calls `.expect("the load built the books at the fastest rate")`. That rests on every module's book builder succeeding at every slower rate once it succeeded at the fastest.
-  - No type holds this. One fixture test holds it (`test/test-packages/tests/mode_package/mod.rs:731`, the 3v3 only).
-  - Every `MatchRate` conversion I found (`ticks` and `duration` round up, `cut` rounds down, overflow is `None` or `LIMIT`) is monotone, so I found no counterexample.
-  - To confirm: build every test package and the Zero Hour rules package at the slowest and the default rate of their range, and audit each builder's rate-dependent refusal.
-
-##### RC6 — `mcp`
+##### RC3 — `mcp`
 
 - **F17** `apps/mcp/src/games.rs:152-169`, `:299-316` — design/code disagree, **CONFIRMED** by reading.
   - An exited game stays in `GameTable.games` until `game_stop`. Its handle outlives its exit, against 02-engine-core.md › Tools, "A handle names a game, and one game needs none" ("a handle that lives until its game exits").
@@ -2085,7 +2052,7 @@ The part is in good health. Untrusted parsing is careful: the index decode is on
   - With one live game beside an exited one, a call with no handle fails as `Several`.
   - The design's side is wrong: decision D6 below.
 
-##### RC7 — `server`
+##### RC4 — `server`
 
 - **F18** `apps/server/src/opening/mod.rs:53-57`, `:261-266` — Types (low).
   - `RestoreWindow.now: u64` is Unix seconds with no unit in its type or name, while `holds` takes a `SystemTime` and converts it to seconds. Two representations of one instant in one comparison.
@@ -2106,7 +2073,7 @@ Dropped after weighing, so not findings:
 | `package-format/src/package_reader.rs:33-36` | `Box<[AtomicBool]>`, `SharedCounter`×3 | Kept: the reader is read from Bevy's IO pool through `Arc<PackageReader>` | — |
 | `package/src/package.rs:25` | `Arc<PackageReader>` | Kept: Bevy's asset source needs a `'static` reader across IO threads (12-client.md, Package assets through a package source) | — |
 | `package/src/mode_packages/mod.rs:34`, `mode_read.rs:21` | `Arc<ModeBase>` | Kept: one parsed mode shared by `ModeRead` and each map's `ModePackages` (the import checks each map). A borrow would put a lifetime on a Bevy resource | — |
-| `package/src/mode_packages/mod.rs:41` | `Arc<Books>` | **Replace** (F4) | `load_books: Books`, `fn load_books(&self) -> &Books` |
+| `package/src/mode_packages/mod.rs:41` | `Arc<Books>` | Kept: `ServerBots` keeps the books past its borrow of the packages, as the bot driver resolves each think's names by them (`host/src/server/server_bots/mod.rs:91`) | — |
 | `package/src/mode_packages/mod.rs:48` | `Option<Arc<DataTree>>` | Kept: cloned into each match's `MapData` (`capabilities/mode/src/lib.rs:522`), immutable | — |
 | `package/src/mode_packages/mode_base.rs:51` | `Arc<DataTree>` per bot | Kept: one tree for every bot naming one file, handed to each thinking bot | — |
 | `package/src/locale_file.rs:17`, `texts.rs:18` | `Arc<FluentResource>` | Kept: `FluentBundle<Arc<FluentResource>>` (concurrent) shares the parsed resource with `PackageText` | — |
@@ -2124,62 +2091,9 @@ Dropped after weighing, so not findings:
 #### 4. Proposal
 
 ##### Root causes removed
-RC1, RC2, RC3, RC4 and RC5 by the changes below. RC6 by a design edit. RC7 by a type change.
+RC1 and RC2 by the changes below. RC3 by a design edit. RC4 by a type change.
 
 ##### Data structures
-
-```rust
-// session/package-format/src/package_files.rs
-pub struct PackageFiles { files: BTreeMap<PackagePath, Vec<u8>>, reader: PackageReader }   // unchanged fields
-impl PackageFiles {
-    /// From memory when the load read it, else read now through the reader: one entry for both.
-    pub fn read_data<T: DeserializeOwned>(&self, path: &PackagePath) -> Result<T, ContentError>;
-    pub fn read_text(&self, path: &PackagePath) -> Result<&str, ContentError>;            // preloaded only, as now
-    pub fn loaded_under<'a>(&'a self, dir: &'a str) -> impl Iterator<Item = &'a PackagePath>; // renamed from files_under
-    pub fn into_reader(self) -> PackageReader;
-}
-// session/package-format/src/package_reader.rs
-impl PackageReader {
-    pub fn read_data<T: DeserializeOwned>(&self, path: &PackagePath) -> Result<T, ContentError>; // reads now
-}
-pub(crate) fn decode_toml<T: DeserializeOwned>(path: &PackagePath, bytes: &[u8]) -> Result<T, ContentError>;
-pub(crate) fn decode_text<'a>(path: &PackagePath, bytes: &'a [u8]) -> Result<&'a str, ContentError>;
-```
-- Invariant: `PackageFiles::read_data` serves a preloaded path from memory and touches no source. Enforced by the `files` lookup first, and tested by `reads().again == 0` after a load.
-
-```rust
-// session/package/src/package.rs
-pub struct Package { pub header: PackageHeader, pub scripts: Vec<Script>, pub text: PackageText, pub files: Arc<PackageReader> }
-/// What a load parsed of a package's files, before the files give up their bytes.
-pub(crate) struct PackageParts { scripts: Vec<Script>, text: PackageText }
-impl PackageParts {
-    pub(crate) fn read(files: &PackageFiles, header: &PackageHeader, host: &ScriptHost, api: &ScriptApi)
-        -> Result<Self, LoadError>;
-}
-impl Package {
-    pub(crate) fn new(header: PackageHeader, parts: PackageParts, files: PackageFiles) -> Self; // files.into_reader() here only
-}
-```
-- Invariant: a `Package` exists only once its loader has finished every read of `files`. Enforced because `new` takes `PackageFiles` by value and is the only call to `into_reader`.
-
-```rust
-// session/package/src/package_text.rs
-pub struct PackageText {
-    pub(crate) own: Option<LocaleFile>,                         // locale/<header.language>.ftl
-    pub(crate) translations: BTreeMap<Language, LocaleFile>,    // every other language
-}
-impl PackageText {
-    pub(crate) fn read(files: &PackageFiles, own: &Language) -> Result<Self, LoadProblem>;
-    pub(crate) fn gives(&self, id: &str) -> bool;
-}
-```
-- Invariant: the own language is the header's alone. Enforced by `PackageText` holding no language. `Texts::new` takes `own` from `package.header.language`.
-
-```rust
-// session/package/src/mode_packages/mod.rs
-pub struct ModePackages { /* … */ load_books: Books, /* … */ }
-pub const fn load_books(&self) -> &Books;
-```
 
 ```rust
 // session/client-files: one route per checked value (every file and part type that has a rule)
@@ -2232,24 +2146,11 @@ impl FileIndex { pub fn sha256(&self, path: &PackagePath) -> Option<ContentHash>
 pub(crate) struct RestoreWindow { pub(crate) length: Duration, pub(crate) now: SystemTime }
 ```
 
-Unchanged: `FileIndex` (but for `sha256`), `PackageReader`, `PackageSource`, `PackagePlace`, `PackageStore` (but for `holds`), `ModeBase` fields, `LoadCheck`, all `mcp` types, `Opening`.
+Unchanged: `FileIndex` (but for `sha256`), `PackageSource`, `PackagePlace`, `PackageStore` (but for `holds`), `LoadCheck`, all `mcp` types, `Opening`.
 
 ##### Ownership graph (changed parts)
 
 ```
-ModeRead::at / ModeRead::found                      ownership during the load
-└─ owns ModeBase (then Arc<ModeBase>, kept)
-   ├─ owns Package (mode)
-   │  ├─ owns Vec<Script>, PackageText { own: Option<LocaleFile>, translations }
-   │  └─ shared Arc<PackageReader>     ← made only in Package::new, from the PackageFiles moved in
-   ├─ owns BTreeMap<DeclaredName, Arc<DataTree>> bot_data   (from PackageFiles' memory)
-   └─ owns Vec<Dependent> → each owns Package as above
-
-ModePackages
-├─ shared Arc<ModeBase>                  (kept)
-├─ owns Books                            (was Arc<Books>)
-└─ owns Option<Arc<DataTree>> map_data   (kept)
-
 PackageWriter
 ├─ owns PackageWalk (the one path → FileRow map)
 └─ owns kept: BTreeMap<ContentHash, Vec<u8>>
@@ -2259,23 +2160,6 @@ PackageWriter
 ##### Call graph (changed entries)
 
 ```
-ModeBase::read(files: PackageFiles, manifest, deps) -> Result<ModeBase, LoadError>     package/mode_packages/mode_base.rs
-├─ PackageFiles::read_data::<TomlTable>(data/mode.toml)        [memory]
-├─ PackageFiles::read_data::<UnitsFile>(data/units.toml)       [memory]
-├─ PackageParts::read(&files, &header, &host, &api) -> Result<PackageParts, LoadError>   package/package.rs
-│  ├─ PackageFiles::loaded_under("scripts") → read_text → ScriptFacts::read
-│  └─ PackageText::read(&files, &header.language) -> Result<PackageText, LoadProblem>
-├─ Dependent::open … OpenedDependent::read → PackageParts::read + Package::new (as above)
-├─ lay_data, ModeFile, holder, …                              (unchanged)
-├─ ModeBase::bot_data(&files, &bots) -> Result<BTreeMap<_, Arc<DataTree>>, LoadProblem>
-│  └─ PackageFiles::read_data::<DataTree>(path)               [memory; reader only for a path outside data/]
-└─ Package::new(header, parts, files)                         → files.into_reader()   (last use of files)
-
-PackageFiles::read_data<T>(&self, &PackagePath) -> Result<T, ContentError>          package-format/package_files.rs
-├─ self.files.get(path) → decode_toml(path, bytes)            [no I/O]
-└─ else PackageReader::read_data(path)                         [I/O: source.read; SHA-256]
-      └─ decode_toml(path, &bytes)
-
 ClientFile::decode(&[u8]) -> Result<T, ClientFileError>                               client-files/client_file.rs
 └─ Toml::parse::<T>  → serde try_from → TryFrom<TFields>::try_from -> Result<T, TError>  (message to serde)
 
@@ -2288,25 +2172,14 @@ KeptSource::read(&PackagePath, size) → Kept.index.sha256(path) → Kept.files[
 
 ##### Module layout (changed)
 
-- `package-format/src/package_files.rs`: `PackageFiles` (`read_data` falls back to the reader; `files_under` → `loaded_under`).
-- `package-format/src/package_reader.rs`: `PackageReader`, `decode_toml`, `decode_text`.
-- `package/src/package.rs`: `Package`, `PackageParts`, `Script`.
-- `package/src/package_text.rs`: `PackageText` without `language`.
 - `client-files/src/span_s.rs`: new, `SpanS`.
 - `client-files/src/error.rs`: one error enum per checked type gains its cases. `SettingsFileError` leaves.
 - `client-files/src/settings_file/` leaves for `apps/client/src/player_settings/settings_file.rs`.
 - `package-disk/src/package_store.rs` becomes `package_store/{mod.rs, tests.rs}`, taking the store's tests from `package_dir/tests.rs:131-250`; `holds` is gated `#[cfg(test)]` there.
-- No module cycle is added: `package_files → package_reader` already exists, `package_text` stays a leaf.
+- No module cycle is added.
 
 ##### Decisions
 
-- **The load reads each file once.**
-  - Choice: a package keeps its preloaded bytes until its load has made every read, and `Package::new` alone turns them into the reader. 02-engine-core.md, "A package reader counts its reads, and a read again".
-  - Refused: keeping `PackageFiles` inside `Package` for the session, which holds every data file's bytes after their parse for the life of the match.
-  - Refused: a byte cache in `PackageReader`, a second copy with no bound.
-- **One `read_data` per source of bytes, one decode.**
-  - Choice: `PackageFiles::read_data` serves from memory or falls back to the reader. Both call one `decode_toml`.
-  - Refused: two independent decoders (now), which can drift in their error mapping.
 - **A checked client file comes in through `#[serde(try_from = "…Fields")]` alone.**
   - This is serde's container attribute for "deserialize a proxy, then convert fallibly" ([serde container attributes](https://serde.rs/container-attrs.html)), and "parse, don't validate" ([Alexis King](https://lexi-lambda.github.io/blog/2019/11/05/parse-don-t-validate/)). `TryFrom` is the one way in, so no invalid value exists.
   - Refused: hand-written `impl Deserialize` (44 of them, the same 5 lines each, a second route).
@@ -2325,8 +2198,7 @@ KeptSource::read(&PackagePath, size) → Kept.index.sha256(path) → Kept.files[
 - **`SettingsFile` belongs to the client.**
   - Choice: the crate's remit is "the client's files of a package" (02-engine-core.md:45), and only the client touches the player's settings. Moving it drops `campfire-protocol` from `client-files`, and with it from every import build.
   - Refused: widening the crate's remit in the design, which keeps a dependency the importer never uses.
-- **Single-owner values are owned.**
-  - Choice: `Books` by value in `ModePackages`, since no production caller clones the `Arc` (my reasoning; std's `Arc` exists for shared ownership, and none exists here).
+- **The writer's kept rows derive from its index.**
   - Choice: `PackageWriter` derives the kept rows from its index instead of a second map.
 - **D6 — an MCP handle lives until `game_stop`, and the design says so** (the user's, taken at review).
   - Choice: the code is right and the design wording is wrong. A game that exited keeps its entry, its thread and its event ring, so the next call on it answers `Exited` with the game's last errors, as "A game's end answers its calls" promises, and `game_events` still reads the log that shows why it ended. `game_stop` then frees the slot, as a Unix zombie keeps its exit until `wait` ([wait(2)](https://man7.org/linux/man-pages/man2/wait.2.html)).
@@ -2339,17 +2211,6 @@ KeptSource::read(&PackagePath, size) → Kept.index.sha256(path) → Kept.files[
   - Refused: `now_unix_s: u64`, which keeps the conversion of `modified`.
 
 #### 5. Plan
-
-##### Batch 1 — the load reads each file once (package-format, package, and the callers of `load_books`)
-Files: `package-format/src/{package_files.rs, package_reader.rs}`, `package/src/{package.rs, package_text.rs, texts.rs, dependent.rs, mode_packages/{mod.rs, mode_base.rs, mode_read.rs}, mode_packages/load_check.rs}`, `bots/src/bot_script/tests.rs`, `test/test-packages/tests/mode_package/mod.rs`.
-- [ ] `package_files.rs:97-121`, `package_reader.rs:138-151`: two TOML/UTF-8 decoders → `decode_toml`/`decode_text`. `PackageFiles::read_data` falls back to the reader; `files_under` → `loaded_under`.
-- [ ] `package.rs:87-119`: `Package::read` consumes `PackageFiles` → `PackageParts::read(&files, …)` + `Package::new(header, parts, files)`.
-- [ ] `mode_base.rs:90`, `:134`, `:158-178`: bot data re-read from disk → `bot_data(&files, &bots)` before `Package::new`. `dependent.rs:142-178` follows the same split.
-- [ ] Test: after `ModePackages::at` of `TestMode::Skirmish`, each package's `files.reads().again == 0`. It fails today with 1.
-- [ ] `package_text.rs:13`, `:23`, `texts.rs:73`: duplicate language → `PackageText { own, translations }`; `Texts::new` takes own from the header.
-- [ ] `mode_packages/mod.rs:41`, `:121`, `:244`: `Arc<Books>` → `Books`, `load_books(&self) -> &Books`. `bots/src/bot_script/tests.rs:32` holds the `ModePackages` instead.
-- [ ] `mode_read.rs:113`: linear `has_bot` → `self.base.bots.get(name).is_some()`.
-- [ ] F16: widen `the_books_build_at_every_rate_the_manifest_allows` (`test-packages/tests/mode_package/mod.rs:731`) to every test mode, each at its range's slowest, default and fastest rates.
 
 ##### Batch 2 — one route to a checked client file (client-files, import, client)
 Files: every `client-files/src/*` type with a hand `Deserialize` or `holds()`, `client-files/src/error.rs`, the importer's writers that build them, the client consumers.

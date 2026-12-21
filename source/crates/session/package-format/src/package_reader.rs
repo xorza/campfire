@@ -136,15 +136,7 @@ impl PackageReader {
     /// The TOML data file at `path`, which a load does not keep, read now, checked against its
     /// row, and read as a `T`, as a session's map is.
     pub fn read_data<T: DeserializeOwned>(&self, path: &PackagePath) -> Result<T, ContentError> {
-        let bytes = self.read_file(path)?;
-        let text = str::from_utf8(&bytes).map_err(|error| ContentError::NotText {
-            path: path.clone(),
-            error,
-        })?;
-        Toml::parse(text).map_err(|error| ContentError::Data {
-            path: path.clone(),
-            error,
-        })
+        decode_toml(path, &self.read_file(path)?)
     }
 
     /// The binary data file at `path`, which a load does not keep, read now, checked against its
@@ -179,4 +171,26 @@ impl PackageReader {
         }
         Ok(bytes)
     }
+}
+
+/// The text of the file at `path`, whose bytes are `bytes`; refused when they are not UTF-8.
+pub(crate) fn decode_text<'a>(
+    path: &PackagePath,
+    bytes: &'a [u8],
+) -> Result<&'a str, ContentError> {
+    str::from_utf8(bytes).map_err(|error| ContentError::NotText {
+        path: path.clone(),
+        error,
+    })
+}
+
+/// The TOML data file at `path`, whose bytes are `bytes`, read as a `T`.
+pub(crate) fn decode_toml<T: DeserializeOwned>(
+    path: &PackagePath,
+    bytes: &[u8],
+) -> Result<T, ContentError> {
+    Toml::parse(decode_text(path, bytes)?).map_err(|error| ContentError::Data {
+        path: path.clone(),
+        error,
+    })
 }

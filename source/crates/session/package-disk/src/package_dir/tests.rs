@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use campfire_common::PackageFingerprint;
 use campfire_package_format::ContentHash;
 use campfire_package_format::PackageFinder;
+use campfire_package_format::PackageReads;
 use campfire_store::internals::{PinnedFile, TestDir};
 
 use super::*;
@@ -60,7 +61,7 @@ fn a_package_is_its_index_and_reads_through_it() {
         .files()
         .unwrap();
     assert_eq!(memory.fingerprint(), expected);
-    let listed: Vec<_> = memory.files_under("data").collect();
+    let listed: Vec<_> = memory.loaded_under("data").collect();
     assert_eq!(listed, [&PackagePath::parse("data/a.toml").unwrap()]);
     let manifest = PackagePath::parse("manifest.toml").unwrap();
     assert_eq!(memory.read_text(&manifest).unwrap(), "m");
@@ -73,17 +74,17 @@ fn a_package_is_its_index_and_reads_through_it() {
     // A file the index does not list is no part of the package, until the package is packed
     // again; what was read stays as it was read.
     test_dir.write("one/data/b/c.toml", "");
-    assert_eq!(dir.files().unwrap().files_under("data").count(), 1);
+    assert_eq!(dir.files().unwrap().loaded_under("data").count(), 1);
     assert_eq!(dir.files().unwrap().fingerprint(), expected);
     pack(&test_dir, "one");
     let files: Vec<_> = dir
         .files()
         .unwrap()
-        .files_under("data")
+        .loaded_under("data")
         .map(PackagePath::to_string)
         .collect();
     assert_eq!(files, ["data/a.toml", "data/b/c.toml"]);
-    assert_eq!(read.files_under("data").count(), 1);
+    assert_eq!(read.loaded_under("data").count(), 1);
     test_dir.remove("one/data/b");
     pack(&test_dir, "one");
 
@@ -369,6 +370,7 @@ fn a_package_keeps_what_a_load_reads_and_reads_the_rest_on_demand() {
     let tree: BTreeMap<PathBuf, Vec<u8>> = [
         ("one/manifest.toml", b"m".to_vec()),
         ("one/data/a.toml", b"ab".to_vec()),
+        ("one/map/m.toml", b"x = 1".to_vec()),
         ("one/textures/x.png", asset.clone()),
     ]
     .into_iter()
@@ -376,10 +378,11 @@ fn a_package_keeps_what_a_load_reads_and_reads_the_rest_on_demand() {
     .collect();
     let hex = ContentHash::of;
     let list = format!(
-        "campfire/package-index/v2\n{} 2 data/a.toml\n{} 1 manifest.toml\n{} 100000 \
-         textures/x.png\n",
+        "campfire/package-index/v2\n{} 2 data/a.toml\n{} 1 manifest.toml\n{} 5 map/m.toml\n{} \
+         100000 textures/x.png\n",
         hex(b"ab"),
         hex(b"m"),
+        hex(b"x = 1"),
         hex(&asset)
     )
     .into_bytes();
@@ -387,8 +390,27 @@ fn a_package_keeps_what_a_load_reads_and_reads_the_rest_on_demand() {
     let tree = Arc::new(TreeDir::reindexed(tree));
     let read = TreeDir::new(Arc::clone(&tree), "one").files().unwrap();
     assert_eq!(read.fingerprint(), expected);
+    // Data the load read decodes from its bytes, with no read of its source, here refused as no
+    // TOML; other data, as a map's, reads now through the reader: of 3 files read, 1 + 2 + 5
+    // bytes, none twice.
+    let data = TreeDir::new(Arc::clone(&tree), "one").files().unwrap();
+    let a = PackagePath::parse("data/a.toml").unwrap();
+    assert!(matches!(
+        data.read_data::<BTreeMap<String, i64>>(&a),
+        Err(ContentError::Data { path, .. }) if path == a
+    ));
+    let map: BTreeMap<String, i64> = data
+        .read_data(&PackagePath::parse("map/m.toml").unwrap())
+        .unwrap();
+    assert_eq!(map, BTreeMap::from([("x".to_owned(), 1)]));
+    let reads = PackageReads {
+        files: 3,
+        bytes: 8,
+        again: 0,
+    };
+    assert_eq!(data.into_reader().reads(), reads);
     // Only the files a load reads stay; an asset reads on demand, checked against its row.
-    assert_eq!(read.files_under("textures").count(), 0);
+    assert_eq!(read.loaded_under("textures").count(), 0);
     let texture = PackagePath::parse("textures/x.png").unwrap();
     assert!(matches!(
         read.read_text(&texture),

@@ -31,7 +31,7 @@ impl LocalePackage {
         let named = || PackageRef::Name(name.clone());
         let mut translations: BTreeMap<PackageName, BTreeMap<Language, LocaleFile>> =
             BTreeMap::new();
-        for path in files.files_under(Language::DIR) {
+        for path in files.loaded_under(Language::DIR) {
             let named_file = path.as_str()[Language::DIR.len() + 1..]
                 .split_once('/')
                 .and_then(|(package, file)| {

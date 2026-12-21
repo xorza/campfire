@@ -7,11 +7,12 @@ use crate::error::locale_problem::LocaleProblem;
 use crate::language::Language;
 use crate::locale_file::LocaleFile;
 
-/// A package's human text: its own language, and its `locale/<language>.ftl` files by language.
+/// A package's human text: the `locale/<language>.ftl` file of its own language, and those of
+/// the others by language.
 #[derive(Debug)]
 pub struct PackageText {
-    pub(crate) language: Language,
-    pub(crate) files: BTreeMap<Language, LocaleFile>,
+    pub(crate) own: Option<LocaleFile>,
+    pub(crate) translations: BTreeMap<Language, LocaleFile>,
 }
 
 impl PackageText {
@@ -20,24 +21,25 @@ impl PackageText {
     /// file defines.
     pub(crate) fn read(files: &PackageFiles, language: &Language) -> Result<Self, LoadProblem> {
         let mut text = Self {
-            language: language.clone(),
-            files: BTreeMap::new(),
+            own: None,
+            translations: BTreeMap::new(),
         };
-        for path in files.files_under(Language::DIR) {
-            let Some(language) = Language::of_text_path(path) else {
+        for path in files.loaded_under(Language::DIR) {
+            let Some(of) = Language::of_text_path(path) else {
                 return Err(LoadProblem::Locale {
                     path: path.clone(),
                     problem: LocaleProblem::FileName,
                 });
             };
-            text.files.insert(language, LocaleFile::read(files, path)?);
-        }
-        let own = text.own();
-        for (language, file) in &text.files {
-            if *language == text.language {
-                continue;
+            let file = LocaleFile::read(files, path)?;
+            if of == *language {
+                text.own = Some(file);
+            } else {
+                text.translations.insert(of, file);
             }
-            if let Some(id) = file.stray(own) {
+        }
+        for file in text.translations.values() {
+            if let Some(id) = file.stray(text.own.as_ref()) {
                 return Err(LoadProblem::Locale {
                     path: file.path.clone(),
                     problem: LocaleProblem::Stray(id.clone()),
@@ -47,13 +49,8 @@ impl PackageText {
         Ok(text)
     }
 
-    /// The file of its own language, if it has one.
-    pub(crate) fn own(&self) -> Option<&LocaleFile> {
-        self.files.get(&self.language)
-    }
-
     /// Whether its own language's file gives message `id` a value.
     pub(crate) fn gives(&self, id: &str) -> bool {
-        self.own().is_some_and(|file| file.gives(id))
+        self.own.as_ref().is_some_and(|file| file.gives(id))
     }
 }

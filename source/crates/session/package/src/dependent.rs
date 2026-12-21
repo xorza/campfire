@@ -17,7 +17,7 @@ use crate::files::loadout_file::{LoadoutFile, LoadoutSeed};
 use crate::files::manifest::Manifest;
 use crate::files::rules_manifest::RulesNeeds;
 use crate::files::script_list::ScriptOrder;
-use crate::package::Package;
+use crate::package::{Package, PackageParts};
 
 const AVATAR_DATA: &str = "data/avatar.toml";
 const LOADOUT_DATA: &str = "data/loadout.toml";
@@ -169,7 +169,9 @@ impl OpenedDependent {
             }
             FileKind::Rules(_) => (PackageContent::default(), DependentKind::Rules),
         };
-        let package = Package::read(self.files, self.manifest.header(), host, api)?;
+        let header = self.manifest.header();
+        let parts = PackageParts::read(&self.files, header, host, api)?;
+        let package = Package::new(header.clone(), parts, self.files);
         Ok(Dependent {
             package,
             content,

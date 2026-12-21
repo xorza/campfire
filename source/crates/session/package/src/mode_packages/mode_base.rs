@@ -26,7 +26,7 @@ use crate::files::mode_file::ModeFile;
 use crate::files::mode_manifest::ModeManifest;
 use crate::files::script_list::ScriptOrder;
 use crate::files::units_file::UnitsFile;
-use crate::package::Package;
+use crate::package::{Package, PackageParts};
 use crate::package_view::{PackageView, ViewKind};
 
 /// A mode and the packages it depends on, read and parsed, its scripts compiled: what it is on
@@ -87,7 +87,7 @@ impl ModeBase {
             .read_data(&units_data)
             .map_err(LoadProblem::Content)
             .map_err(fail)?;
-        let mode = Package::read(files, &manifest.header, &parser, &api)?;
+        let parts = PackageParts::read(&files, &manifest.header, &parser, &api)?;
         let mut opened: Vec<OpenedDependent> = dependencies
             .into_iter()
             .map(|(name, files)| Dependent::open(name, files))
@@ -131,7 +131,8 @@ impl ModeBase {
             .map(|(name, bot)| Ok((name.clone(), Self::holder(&dependencies, &bot.script)?)))
             .collect::<Result<_, _>>()
             .map_err(fail)?;
-        let bot_data = Self::bot_data(&mode, &bots).map_err(fail)?;
+        let bot_data = Self::bot_data(&files, &bots).map_err(fail)?;
+        let mode = Package::new(manifest.header.clone(), parts, files);
         let dependents = dependencies.iter().map(|dependent| &dependent.package);
         let scripts = Self::read_hooks(iter::once(&mode).chain(dependents.clone()), &api);
         let uses = Self::read_uses(iter::once(&mode).chain(dependents));
@@ -153,10 +154,11 @@ impl ModeBase {
         })
     }
 
-    /// The data file of each bot of `bots` that names one, of the mode's package `mode`, each
-    /// file read once however many bots name it; a file that does not read as data is refused.
+    /// The data file of each bot of `bots` that names one, of the mode's package's `files`, each
+    /// file decoded once however many bots name it; a file that does not read as data is
+    /// refused.
     fn bot_data(
-        mode: &Package,
+        files: &PackageFiles,
         bots: &BotList,
     ) -> Result<BTreeMap<DeclaredName, Arc<DataTree>>, LoadProblem> {
         let mut read: BTreeMap<&PackagePath, Arc<DataTree>> = BTreeMap::new();
@@ -168,7 +170,7 @@ impl ModeBase {
             let tree = match read.entry(path) {
                 Entry::Occupied(held) => Arc::clone(held.get()),
                 Entry::Vacant(vacant) => {
-                    let tree = mode.files.read_data(path).map_err(LoadProblem::Content)?;
+                    let tree = files.read_data(path).map_err(LoadProblem::Content)?;
                     Arc::clone(vacant.insert(Arc::new(tree)))
                 }
             };

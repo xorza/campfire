@@ -44,7 +44,9 @@ impl Texts {
             let package = view.package;
             let text = &package.text;
             let mut files: BTreeMap<&Language, Vec<Arc<FluentResource>>> = BTreeMap::new();
-            for (language, file) in &text.files {
+            let own = &package.header.language;
+            let mine = text.own.iter().map(|file| (own, file));
+            for (language, file) in mine.chain(&text.translations) {
                 files
                     .entry(language)
                     .or_default()
@@ -52,7 +54,7 @@ impl Texts {
             }
             for locale in &locales {
                 for (language, file) in locale.of(&package.header.name) {
-                    if let Some(id) = file.stray(text.own()) {
+                    if let Some(id) = file.stray(text.own.as_ref()) {
                         let problem = LoadProblem::Locale {
                             path: file.path.clone(),
                             problem: LocaleProblem::Stray(id.clone()),
@@ -70,7 +72,7 @@ impl Texts {
                 .map(|(language, resources)| (language.clone(), bundle(language, resources)))
                 .collect();
             let bundles = PackageBundles {
-                own: text.language.clone(),
+                own: own.clone(),
                 bundles,
             };
             texts.packages.insert(package.header.name.clone(), bundles);

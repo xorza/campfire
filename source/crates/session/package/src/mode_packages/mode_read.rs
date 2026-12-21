@@ -110,7 +110,7 @@ impl ModeRead {
 
     /// Whether it names a bot `name`.
     pub fn has_bot(&self, name: &DeclaredName) -> bool {
-        self.base.bots.iter().any(|(bot, _)| bot == name)
+        self.base.bots.get(name).is_some()
     }
 
     /// The mode on its map `map`, or its only map when `map` names none: its map's files read,

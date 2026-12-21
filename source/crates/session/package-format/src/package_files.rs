@@ -1,14 +1,13 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use campfire_codec::Toml;
 use campfire_common::PackageFingerprint;
 use campfire_values::PackagePath;
 use serde::de::DeserializeOwned;
 
 use crate::error::ContentError;
 use crate::file_index::FileIndex;
-use crate::package_reader::PackageReader;
+use crate::package_reader::{self, PackageReader};
 use crate::package_source::PackageSource;
 
 /// The directories whose files a load reads, beside the manifest.
@@ -88,17 +87,18 @@ impl PackageFiles {
         self.reader
     }
 
-    /// The files under the directory `dir` that a load reads, in the order of their paths.
-    pub fn files_under<'a>(&'a self, dir: &'a str) -> impl Iterator<Item = &'a PackagePath> {
+    /// The files under the directory `dir` that a load read, in the order of their paths.
+    pub fn loaded_under<'a>(&'a self, dir: &'a str) -> impl Iterator<Item = &'a PackagePath> {
         self.files.keys().filter(move |path| path.is_under(dir))
     }
 
-    /// The TOML data file at `path`, read as a `T`.
+    /// The TOML data file at `path`, read as a `T`: from the bytes the load read, with no read of
+    /// its source, or, of a file the load does not read, read now through its reader.
     pub fn read_data<T: DeserializeOwned>(&self, path: &PackagePath) -> Result<T, ContentError> {
-        Toml::parse(self.read_text(path)?).map_err(|error| ContentError::Data {
-            path: path.clone(),
-            error,
-        })
+        match self.files.get(path) {
+            Some(bytes) => package_reader::decode_toml(path, bytes),
+            None => self.reader.read_data(path),
+        }
     }
 
     /// The text of the file at `path` that a load reads, such as a script's source.
@@ -107,18 +107,11 @@ impl PackageFiles {
             .files
             .get(path)
             .ok_or_else(|| ContentError::Missing { path: path.clone() })?;
-        Self::text(path, bytes)
+        package_reader::decode_text(path, bytes)
     }
 
     pub fn index(&self) -> &FileIndex {
         self.reader.index()
-    }
-
-    fn text<'a>(path: &PackagePath, bytes: &'a [u8]) -> Result<&'a str, ContentError> {
-        str::from_utf8(bytes).map_err(|error| ContentError::NotText {
-            path: path.clone(),
-            error,
-        })
     }
 
     /// The bytes of any file of the package, read now and checked against its row.

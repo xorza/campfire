@@ -726,14 +726,23 @@ fn a_weapon_takes_params_and_an_on_hit_list_and_an_on_end_list_that_reaches_its_
     assert!(launch.lists.on_end.is_empty());
 }
 
-/// The 3v3 as its packages hold it.
+/// Each test mode as its packages hold it.
 #[test]
-fn the_books_build_at_every_rate_the_manifest_allows() {
-    // The 3v3 allows 20 to 60 ticks a second; the load built its books at 60.
-    let packages = TestMode::Moba3v3.packages();
-    for hz in [20, 30, 60] {
-        let rate = MatchRate::new(NonZeroU32::new(hz).unwrap());
-        packages.books(rate);
+fn each_mode_loads_reading_each_file_once_and_builds_its_books_at_every_rate_it_allows() {
+    // A load keeps what it read in memory until its last read, so no package reads a file
+    // twice, as a skirmish's bot data was read again once its package kept its reader alone;
+    // the load built its books at the fastest rate, so they build at the slowest and the
+    // default too.
+    for mode in TestMode::ALL {
+        let packages = mode.packages();
+        for view in packages.packages() {
+            let name = &view.package.header.name;
+            assert_eq!(view.package.files.reads().again, 0, "{mode:?}: {name}");
+        }
+        let range = packages.manifest().tick_hz;
+        for hz in [range.slowest(), range.default(), range.fastest()] {
+            packages.books(MatchRate::new(hz));
+        }
     }
 }
 

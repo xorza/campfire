@@ -32,19 +32,26 @@ pub struct Script {
     pub(crate) facts: ScriptFacts,
 }
 
-impl Package {
-    /// The package of `files`, of `header`, with every script it holds and its text; of the
-    /// files it keeps the reader alone.
+/// What a load parsed of a package's files, before they give their reader to the package: each
+/// of its scripts and its human text.
+#[derive(Debug)]
+pub(crate) struct PackageParts {
+    scripts: Vec<Script>,
+    text: PackageText,
+}
+
+impl PackageParts {
+    /// The scripts and the text of `files`, a package of `header`, each script parsed with `host`
+    /// against `api`.
     pub(crate) fn read(
-        files: PackageFiles,
+        files: &PackageFiles,
         header: &PackageHeader,
         host: &ScriptHost,
         api: &ScriptApi,
     ) -> Result<Self, LoadError> {
-        let name = header.name.clone();
-        let fail = |problem| LoadError::of(&name, problem);
+        let fail = |problem| LoadError::of(&header.name, problem);
         let mut scripts = Vec::new();
-        for path in files.files_under(PackageFiles::SCRIPTS) {
+        for path in files.loaded_under(PackageFiles::SCRIPTS) {
             let source = files
                 .read_text(path)
                 .map_err(|error| fail(LoadProblem::Content(error)))?;
@@ -60,13 +67,23 @@ impl Package {
                 source: source.to_owned(),
             });
         }
-        let text = PackageText::read(&files, &header.language).map_err(fail)?;
-        Ok(Self {
-            header: header.clone(),
+        let text = PackageText::read(files, &header.language).map_err(fail)?;
+        Ok(Self { scripts, text })
+    }
+}
+
+impl Package {
+    /// The package of `header`, of what its load parsed, `parts`, keeping of `files` the reader
+    /// alone: the load made its last read of them (02-engine-core.md, A load reads each file
+    /// once).
+    pub(crate) fn new(header: PackageHeader, parts: PackageParts, files: PackageFiles) -> Self {
+        let PackageParts { scripts, text } = parts;
+        Self {
+            header,
             scripts,
             text,
             files: Arc::new(files.into_reader()),
-        })
+        }
     }
 
     /// The fingerprint of its files' index.
