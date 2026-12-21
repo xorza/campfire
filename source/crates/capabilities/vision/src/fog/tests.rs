@@ -9,10 +9,10 @@ use crate::brush_map::BrushMap;
 use crate::grid_looks::GridLooks;
 use crate::reveals::{Reveal, RevealArea, RevealLasts};
 
-/// A grid of 1 m cells over ±50 m, three teams and two brushes:
+/// A grid of 1 m cells over ±40 m, three teams and two brushes:
 /// a square from (−6, −6) to (4, 5) and a triangle by (8, 8).
 fn vision() -> VisionGrid {
-    let edge = Num::int(50);
+    let edge = Num::int(40);
     let grid = Grid::new(Num::ONE, Bounds::new([-edge; 2], [edge; 2]).unwrap()).unwrap();
     let corner = |x: i64, z: i64| [Num::int(x), Num::int(z)];
     let brushes = [
@@ -45,11 +45,12 @@ fn allied() -> Relations {
 /// cells its shown range does, and to the group of each team that spies on it the cells its range
 /// does, but those of every brush other than its own, a reveal every cell its radius reveals, or
 /// every one, to its group, or, held, to its team alone; none a cell outside `area`; a team sees a
-/// hidden unit where it both sees and its group detects.
+/// hidden unit where it both sees and its group detects. `within` holds whether each cell's center
+/// lies in the play area.
 fn afresh(
     fog: &Fog,
     vision: &VisionGrid,
-    area: Bounds,
+    within: &[bool],
     seers: &[Seer],
     reveals: &[Reveal],
 ) -> Vec<[bool; 2]> {
@@ -115,8 +116,7 @@ fn afresh(
         .map(|at| {
             let (team, cell) = (at / cells, at % cells);
             let shared = fog.groups.of(teamed(team)) * cells + cell;
-            let within = area.contains(vision.grid.center(cell, Num::ZERO));
-            let sees = within && (seen[shared] || alone[at]);
+            let sees = within[cell] && (seen[shared] || alone[at]);
             [sees, sees && detected[shared]]
         })
         .collect()
@@ -126,15 +126,25 @@ fn teamed(at: usize) -> Team {
     Team::new(u8::try_from(at).unwrap())
 }
 
-/// Each team's sight and detection, cell by cell, as `fog` holds them.
-fn held(fog: &Fog, vision: &VisionGrid) -> Vec<[bool; 2]> {
+/// Each team's sight and detection, cell by cell, as `fog` holds them: its sight by the words it
+/// saw, and its detection asked of each cell it sees alone, as a detection shows only what its
+/// group sees; and its sight of each cell asked as well where `each_cell`.
+fn held(fog: &Fog, vision: &VisionGrid, each_cell: bool) -> Vec<[bool; 2]> {
     let cells = vision.grid.cells();
-    (0..vision.teams * cells)
-        .map(|at| {
-            let (team, cell) = (teamed(at / cells), at % cells);
-            [None, Some(TagSet::NONE)].map(|hidden| fog.sees(team, cell..cell + 1, hidden))
-        })
-        .collect()
+    let mut both = Vec::new();
+    let mut held = Vec::with_capacity(vision.teams * cells);
+    for team in (0..vision.teams).map(teamed) {
+        let words = fog.seen_words(team, &mut both);
+        for cell in 0..cells {
+            let sees = (words[cell / 64] >> (cell % 64)) & 1 == 1;
+            if each_cell {
+                assert_eq!(fog.sees(team, cell..cell + 1, None), sees, "cell {cell}");
+            }
+            let detects = sees && fog.sees(team, cell..cell + 1, Some(TagSet::NONE));
+            held.push([sees, detects]);
+        }
+    }
+    held
 }
 
 #[test]
@@ -188,6 +198,9 @@ fn counts_as_built_afresh(vision: &VisionGrid, area: Bounds) {
     fog.rebuild(vision, &allied(), area);
     assert_eq!(fog.groups.count(), 2);
     let mut held_reveals = Reveals::default();
+    let within: Vec<bool> = (0..vision.grid.cells())
+        .map(|cell| area.contains(vision.grid.center(cell, Num::ZERO)))
+        .collect();
     for tick in 0..200 {
         for (slot, unit) in slots.iter_mut().enumerate() {
             match scene.below(12) {
@@ -258,8 +271,11 @@ fn counts_as_built_afresh(vision: &VisionGrid, area: Bounds) {
         fog.count_new(vision, &held_reveals);
         let reveals = held_reveals.since(0);
         assert_eq!(reveals.contains(&whole), (50..60).contains(&tick));
+        // Each cell's sight is asked of the fog as a unit's is on the ticks a whole reveal starts,
+        // holds and ends, and on the first and the last.
+        let each_cell = [0, 49, 50, 51, 59, 60, 61, 199].contains(&tick);
         assert!(
-            held(&fog, vision) == afresh(&fog, vision, area, &seers, reveals),
+            held(&fog, vision, each_cell) == afresh(&fog, vision, &within, &seers, reveals),
             "tick {tick}"
         );
     }

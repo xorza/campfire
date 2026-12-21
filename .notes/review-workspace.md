@@ -12,12 +12,7 @@ A review of `source/` by the review-modules method, made 2026-12-20 at `33b2dd42
 
 - **Fifteen parts, one reviewer each.** The parts were 01 base and sim, 02 core `actions`/`units`, 03 the rest of core, 04 `capabilities` and `mode`, 05 navigation, orders and areas, 06 combat, projectiles, abilities, items and stats, 07 production, airfields, progression, interaction and vision, 08 the session runtime, 09 packages, client files, mcp, verifier and server, 10 the upper network, 11 the lower network, 12 and 13 the importer's two halves, 14 the client, and 15 the test crates and checks. That covers about 850k lines.
 - **Every crate's module graph was built from its `use crate::`/`super::` paths.** No production cycle exists. The few cycles found all pass through `internals`-gated code: `capabilities` `release` ↔ `fixtures`, `units` `spawning/spawn.rs` → `units`, `protocol` `seed_chain` ↔ `server_seeds` through a bench, and `net-port-map` `driven_net` ↔ `map_io` in tests. The crate layering holds: every `Cargo.toml` edge was checked against the layers, and the `rules` test passes.
-- **Tests, measured:** `cargo xtask test` passed 4,170 tests in 13.6 s of wall time, inside the 30 s suite bound. Run alone with `--test-threads 1` in the test profile, these took longer than 1 s:
-
-  | Test | Time alone |
-  | --- | --- |
-  | `campfire-vision fog::tests::a_counted_fog_sees_what_a_fog_built_afresh_each_tick_sees` | 1.14 s |
-
+- **Tests, measured:** `cargo xtask test` passed 4,170 tests in 13.6 s of wall time, inside the 30 s suite bound. Run alone with `--test-threads 1` in the test profile, four took longer than 1 s; each now runs within it (`## Changed`, P07-B2 and P15-B3).
   Two more, `leak::each_client_holds_exactly…` and `spectators::a_join_burst…`, sit at 0.99 s. The scripted matches are exempt from the bound.
 - **Verdicts.** A bug is **CONFIRMED** when the path was read end to end, and **PLAUSIBLE** when one test or probe, named in its part, is still needed. A bug marked *lead-checked* below was read again during the merge.
 
@@ -52,13 +47,7 @@ Each root cause shows across several parts, and the target removes each one stru
 
    **Target:** `Ordered` everywhere the structural rule names (02-engine-core.md, Structural rules).
 4. **Threads that must not wait do wait.** Examples:
-   - The server's frame publishes reports from the whole journal with an fsync (08).
-   - A replay's report is encoded and written durably on the frame (08).
-   - A load reads its snapshot on the tick thread (08).
-   - The console tap writes to stdout with a blocking `write_all` from any thread (08).
-   - A failed `UdpIo::wait` spins (11).
    - `RelayWriter` publishes to its relays one after another (08).
-   - `ServerLoad` reads the OS clock (10).
 
    **Target:** disk and terminal output go through `store`'s worker streams, and each worker's close waits `EXIT_WAIT` at most (02-engine-core.md, An exit waits two seconds for a disk). Time comes from the stack's `Clock`.
 5. **Whole recomputation where the change is a delta.** Examples:
@@ -178,7 +167,6 @@ Each part's own decisions, with their sources, are in its section of Part 3. The
 
 The batches are those of Part 3, named `P<part>-B<n>`, in the order below. A batch keeps its part's files and items. Each batch ends as AGENTS.md's Workflow says: `cargo xtask check`, the tests of its packages, then `cargo xtask gate` before its commit. Waves go most impactful first. Within a wave, batches are independent unless an arrow says otherwise.
 
-4. **Checks that prove they ran:** P07-B2.
 5. **Deltas instead of rebuilds:** P02-B2 → P02-B2b, P05-B2, P05-B3, P07-B3, P07-B4, P04-B4, P10-B2, P14-B6, P14-B7, P09-B1, P08-B4, P08-B5, P08-B6.
 6. **Types and one route:** P11-B2, P03-B3, P03-B4, P02-B3, P02-B4, P02-B5, P04-B3, P08-B7, P09-B2 → P09-B3, P09-B4, P12-B2, P12-B3, P12-B4, P12-B5, P13-B3, P13-B4, P13-B5, P13-B6, P14-B3, P14-B5, P06-B3, P14-B9.
 7. **Granularity and layout:** P06-B4, P14-B4, P12-B6 → P12-B7, P12-B8, P12-B9, P12-B10, P13-B7, P13-B8, P13-B9, P13-B10, P15-B4 → P15-B5, P02-B6, P07-B6, P05-B4.
@@ -238,6 +226,7 @@ The user took these, each folded into its part with its options refused; the fir
 
 - **P11-B3, the conditioner's drain.** A pass takes from the conditioner no more than a hold routes, `HOLD_BATCH - DUE_SHARE` less what the backlog holds, and the rest waits in the conditioner, a hold's `due` work, so the IO's next hold takes it with no wait between, and `HoldRest.datagrams` stays the datagrams taken and not routed, none in the test, where the plan's test counted the rest there. A failed wait has no test: `polling` offers no poller that fails on demand.
 
+- **P07-B2, the fog test's oracle.** The oracle stays cell by cell, and the fog's side reads each team's sight from the words it saw and asks its detection of the cells it sees alone, so the per-cell sweep of `sees` that cost the time runs on the eight ticks the plan names; with the ±40 m grid and the area's cells kept once, the test takes 0.12 s, not 1.10 s.
 - **P15-B3, the stall test.** Its phases took 148 ms to tick 60, then 308, 226 and 273 ms, so the warm-up was no cause; the host's stall, which needs none of the two stalls before it, became a test of its own on one `StallMatch`, at 0.46 s, and the two stalls 0.69 s. The sweep's halves took 0.43 and 0.79 s, the prototype's cases 0.21 to 0.26 s each.
 - **P15-B2, a rule's count.** `Examined` stands in a file of its own, `examined.rs`, as each rule's module names it and `every_rule` names each rule's module, a cycle the cycle rule refuses; a rule that reads every source counts them all, one that reads a part of them the part.
 - **P15-B1, the checks profile's LTO.** The code keeps `lto = false` and the design names it, cargo's thin LTO of each crate alone, as the October measurement behind the decision ran it: `"off"` measured slower in both its reasons, its plays 234 s, not 182 s, and its build after a change of the sim 12.5 s, not 9.8 s (`docs/research/debug-loop.md`, The check's LTO).
@@ -1936,155 +1925,7 @@ The part is in good health. The vision fog is already the established incrementa
   Groups number at most `VisionGrid::MAX_TEAMS` = 64 (`vision_grid/mod.rs:25`), so a `u64` set holds them all. A slot is ~104 B, indexed by entity index across 4 caches. At a peak of 20 k entities that is ~8.3 MB, of which ~3.2 MB is spy bits that 3 of the 4 caches never read. `VisionGroups::of_teams` (`vision_groups/mod.rs:45`) returns the same oversized `Bits256`.
 - `crates/capabilities/progression/src/level_ups.rs:198` — Resources — `LevelUps::start` clones `TypeTracks` (two `Box<[_]>`, so 2 heap allocations) for each spawned unit with tracks, only to release the borrow of `World`. Lines 74, 118, 157 and 202 clone `TrackBook` and `ById<UnitType, TypeTracks>` for the same reason (an `Arc` increment each). The canonical form is `BookWorld::with_book`, the workspace's `resource_scope` for a book, or reading the thresholds before the mutable borrow. 2 allocations per spawn of a unit with start levels or an inherited level.
 
-##### Root cause 3: the fog test's oracle
-
-- `crates/capabilities/vision/src/fog/tests.rs:141-266` (`a_counted_fog_sees_what_a_fog_built_afresh_each_tick_sees`) — Tests (speed) — 1.14 s, over the 1 s bound. The case itself is good (a differential test against an oracle built afresh). What makes it slow:
-  - It runs 4 configurations × 200 ticks.
-  - Each tick, `held` (`fog/tests.rs:129-137`) calls `Fog::sees` cell by cell: 3 teams × 10,000 cells × 2 hidden variants = 60 k calls per tick, so ~48 M calls in all, in a debug build.
-  - `afresh` evaluates `area.contains(center)` per cell per tick (line 118), which no tick changes.
-  - The grid is ±50 m (`vision()`, line 14-16), but seers stay within ±30 m with ranges ≤ 10 m, so every cell past ±40 m is checked 800 times for nothing.
-
-  The fix keeps every case: compare the maps word by word (each group's sight bitmap from `SightMaps::revealed`, each detection map, each alone map) against an oracle built as bitmaps, and keep the cell-by-cell `sees` sweep, which tests how those maps combine, on a few ticks only (0, 49–51, 59–61, 199).
-
-##### Root cause 4: lists kept by hand, and twins
-
-- `crates/capabilities/airfields/src/lib.rs:83-94` — Code (idiom) — `AirfieldsSystems` writes `ALL = &[Self::Sorties, Self::Runs]` by hand, where every other module in the part derives `EnumAll` and uses `&Self::ALL` (`vision/src/lib.rs:109-122`, `production/src/lib.rs` `ProductionSystems`). A third set left out of the hand list is left out of every walk of `ModuleSystems::ALL`, against "What can be forgotten is a type". (`navigation/src/lib.rs:269` does the same; see section 6.)
-- `crates/capabilities/vision/src/vision_effect.rs:118-146` — Code (reuse) — `own_sight` and `own_watch` are line-for-line twins (index lookup, `StatBook::sight` scale, `expect`, insert of the own value and the scaled one). They differ only in the type pair `(OwnSight, Sight)` / `(OwnWatch, Watch)`, so a fix to one, such as the `expect`, must be repeated in the other.
-
-##### Root cause 5: layout and surface
-
-- `crates/capabilities/production/src/lib.rs:43-158` — Structure — 115 sibling modules at the crate root cover ten sub-capabilities: queue and research, construction, placement, gathering, docks, supply and power, limits, repair, followers and drives, kept spawns and rebuild, and sales. Only `construction/`, `gather_loop/`, `holdings/` and `power_speed/` are directories. A reader cannot see which modules form one system. The design names these as separate sections (production.md: Train queues, Supply, Power, Construction, Placement, Gathering, Repair, Followers). This is a layout finding, not a split into crates: the design keeps them in one capability (04-capabilities/production.md, Power is production's).
-- `crates/*/src/lib.rs` root `pub use`s that no other crate names (checked by grep over `source/crates`) — Interfaces (visibility starts narrowest):
-  - vision: `BrushData`, `StealthDataError`, `TooManyReveals`, `VisionApi`.
-  - production: `BuildSpec`, `BuildOrder`, `OnSiteComplete`, `StartingBuild`, `DockAim`, `PointPastBound`, `LimitKey`, `PlacementData`, `PlacementRule`, `PowerBook`, `PowerOutage`, `ProductionApi`, `RepairAim`, `SearchOrder`, `Progressed`, `SupplyBook`, `UnitSupply`, `OnUnitTrained`.
-  - airfields: `RunwaySpec`, `AirfieldDataError`, `LastAim`.
-  - progression: `ExperienceError`, `PerkError`, `TrackRaise`, `TrackXp`, `ExperienceBook`, `OnLevelUp`, `PerkEffectData`, `ProgressionApi`, `ProgressionCall`, `ProgressionColumn`, `TrackModifierBook`, `TrackThresholds`.
-  - interaction: `InteractionApi`, `InteractionColumn`, `UnitUse`.
-
-  Some of these are named in `pub` signatures, such as `TooManyReveals` in `Reveals::push`, and must stay as long as those signatures do. Each of the rest, and the `pub` methods that make one necessary, narrows to `pub(crate)`. In vision, `Fog` and its `pub fn rebuild` and `pub fn sees_point` (`fog/mod.rs:150,184`) have no caller outside the crate: placement reaches `sees_point` through `PointSight`.
-
-##### Correctness, unconfirmed
-
-- `crates/capabilities/vision/src/stealths.rs:66` — Correctness — `index.get(rider).expect("a rider of a container lives")` reads `StealthRider`. Interaction refreshes `StealthRider` only in `Containers::lead`, in the gap after Resolve (`interaction/src/lib.rs:173-175`). Its leave callback drops the rider from `Riders` (`containers.rs:1168-1185`) but leaves `StealthRider` naming it. A rider that leaves the match after `Lead` and before `VisionSystems::Hide` (Mode stage) makes the stealth pass panic. — **PLAUSIBLE**. In Mode, only systems ordered after `Hide` run (`mode/src/lib.rs:281-287`, `production/src/lib.rs:312`), so the window is the gap after Resolve. To confirm, find any system in that gap ordered after `InteractionSystems::Lead` that removes a unit, or write a test that removes a stealth container's rider there. Either way, a part kept in step at one point of the tick and read at another is fragile: the stealth pass should take a rider it cannot find as no rider.
-
-#### 3. Shared ownership
-
-| Location | Kind | Verdict | Replacement |
-| --- | --- | --- | --- |
-| `progression/src/tracks/track_book.rs:22` `TrackBook(Arc<Tracks>)` | `Arc`, immutable | Kept: immutable package data that a clone hands to the script view without a copy, the same pattern as `ById` (`declarations/src/by_id.rs:20`). Its four clones in `level_ups.rs` exist only to dodge the `World` borrow and go (root cause 2). | — |
-| `progression/src/tracks/track_book.rs:28` `names: Arc<Names<TrackId>>` | `Arc`, immutable | Kept: `MatchNames` holds the same table (`progression_books.rs:44`, `share_table`), with two owners of overlapping lifetime and no mutation. | — |
-| `production/src/gatherer.rs:233-247` `Arc::new(Names…)` | `Arc` in a test fixture | Kept: `MatchNames::set_table`'s signature requires it. | — |
-| `production/src/followers.rs:21` `FOLLOW_STREAM` | `const`, not state | Not shared state. | — |
-| Part-wide | `Rc`, `RefCell`, `Mutex`, `RwLock`, `Cell`, `OnceLock`, `LazyLock`, `thread_local!`, `static mut` | None found (grep of all five `src/`). | — |
-
-#### 4. Proposal
-
-##### Data structures
-
-```rust
-// vision/src/sight_maps/counted_maps.rs — what changed since the last take
-pub(crate) struct CountedMaps {
-    cells: usize, words: usize, maps: usize,
-    bits: Vec<u64>, counts: Vec<u32>,
-    /// Per map, the words whose bit flipped since `take_flipped`, as `lo..hi`; empty when none.
-    flipped: Vec<Range<u32>>,
-}
-impl CountedMaps {
-    pub(crate) fn take_flipped(&mut self, map: usize) -> Range<usize>;
-}
-```
-
-Invariant: every bit write in `count` widens `flipped[map]`. A reader compares only those words. `count` is the one writer of `bits`, which keeps the invariant.
-
-```rust
-// vision/src/fog/mod.rs — one key per look kind
-pub(crate) struct GroupSet(u64);                         // groups ≤ VisionGrid::MAX_TEAMS = 64
-struct SightKey { position: Vec3, range: Num, group: u8, brush: Option<NonZeroU32> }
-struct DetectKey { sight: SightKey, of: Option<Tag> }
-struct SpiedKey { sight: SightKey, spies: GroupSet }
-// RunCache<SightKey> for looks and shows, RunCache<DetectKey>, RunCache<SpiedKey>
-```
-
-Invariant: each cache stores only what its look reads. `const _: () = assert!(VisionGrid::MAX_TEAMS <= 64)` enforces that a `GroupSet` holds every group.
-
-`AirfieldsSystems` derives `EnumAll`, with `const ALL: &'static [Self] = &Self::ALL;`.
-
-```rust
-// vision/src/vision_effect.rs
-trait OwnRange: Component + Copy { type Own: Component; fn range(self) -> Num; fn new(range: Num) -> Option<Self>; fn own(self) -> Self::Own; }
-impl VisionEffect { fn own_range<R: OwnRange>(world: &mut World, unit: StableId, range: R); }
-```
-
-Unchanged and only named: `Fog`, `RunCache`, `SightMaps`, `Doors`, `MadeAt` (whose fields the foundation's review made private, read through `producer()` and `place()`, so only production makes or moves one), `TrainQueue`, `Holdings`, `TrackBook`, `TypeTracks`.
-
-##### Ownership graph (changed edges only)
-
-```
-Res<Fog>
-├─ owns SightMaps
-│  └─ owns CountedMaps ×3 (each owns flipped: Vec<Range<u32>>, one per map)
-├─ owns RunCache<SightKey> ×2, RunCache<DetectKey>, RunCache<SpiedKey>
-└─ owns RunCache<Covering>
-```
-
-##### Call graph
-
-```
-Seeing::share (per Vision stage)                       vision/seeing.rs
-└─ Fog::seen_changed(team, &mut both) -> (&[u64], Range<usize>)   fog/mod.rs
-   └─ SightMaps::flipped(group | alone)                → CountedMaps::take_flipped
-└─ CellBits::set_range(words, range) / add_range       cell_bits.rs   (no alloc)
-```
-
-##### Module layout (production)
-
-Group the root modules into directories by the design's sections, with no behaviour change. Each directory gets a `mod.rs` that only declares its children, and `lib.rs` keeps the published `pub use`s:
-
-```
-production/src/
-  lib.rs                (Production, ProductionSystems, declare/install, leave, internals)
-  queue/                train_queue, queued_spec, queue_pace, trains, train_exit, train_spec, train_data,
-                        research_check, research_data, research_spec, trained_units, made_units, made_at,
-                        held_places, doors, doors_data, door_times, producer_spec, production_data, rally,
-                        rally_target, prices, start_checks, start_cost, played_starts
-  supply/               holdings/, supply, supply_book, supply_cost_book, supply_data, mode_supply_data,
-                        player_supply, power_book, power_count, power_outage, power_speed/,
-                        mode_power_data, outage_effect_data, player_power, limit_book, limit_check,
-                        player_limits, type_limits, type_limit_data, mode_limits_data/, requirement_book,
-                        requires_data
-  construction/         (existing) + build_book, build_data, build_places, build_start, builder,
-                        completed_sites, construct_data, placement, placement_data, site, sold, sales,
-                        sell_data, flattens, flattens_data, search_order, rebuild_*, rebuilding
-  gathering/            gather_loop/, gather_spec, gather_data, gatherer, gather_dock, node, node_book,
-                        node_data, drop_off_data, resource_set
-  repair/               repair_*, repairer, repairing, repairs, dock_*, docker, docking, docks
-  followers/            follow_*, follower, followers, drive_*, driven_*, drives, driving, leaders,
-                        kept_spawns, spawn_spec, spawns_data
-  (root stays)          activity/, book_builders, error, frame_point, order_dues, orders_form,
-                        production_api, production_books, production_column, production_directive,
-                        production_drop_cause, production_effect, production_orders
-```
-
-The module graph stays acyclic. The grep-built graph has no cycle today, and a move between directories adds no edge.
-
-##### Decisions
-
-- **Changed-word spans on the counted maps.** OpenRA's `Shroud` keeps a `touched` layer and an `anyCellTouched` flag, and its tick visits only the touched cells (https://github.com/OpenRA/OpenRA/blob/bleed/OpenRA.Game/Traits/Player/Shroud.cs, lines 96-97, 161-186). A `lo..hi` word span per map is the cheapest form for a reader that copies words. Refused:
-  - A per-cell touched layer, which costs a byte per cell and a scan of it.
-  - Keeping the whole-map compare, whose cost is paid by a still match on a large grid every tick.
-- **One key type per look kind.** Each `RunCache<K>` already takes `K` generically, so splitting the key costs no code path. My own reasoning, cheap to undo. Refused: keeping `Bits256`, which a match of at most 64 vision teams never fills.
-- **The fog test compares bitmaps word by word against an oracle built as bitmaps.** The differential oracle stays, and the cell-by-cell `sees` sweep stays on the transition ticks. My own reasoning. Refused: fewer ticks or slots, which would cut the random coverage that is the test's point.
-- **`BookWorld::with_book` in place of clones made to escape the borrow**, the workspace's form of [`World::resource_scope`](https://docs.rs/bevy_ecs/latest/bevy_ecs/world/struct.World.html#method.resource_scope) for a book, which lends it by reference (02-engine-core.md, Structural rules), as Bevy's own exclusive systems take a resource out to borrow it beside the world.
-- **Derived variant lists.** `EnumAll`, the workspace's own form of strum's `EnumIter` (https://docs.rs/strum/latest/strum/derive.EnumIter.html), for `AirfieldsSystems`.
-- **The writer of `StealthRider` keeps it true on the leave path.** Interaction, which sets the part in `Containers::lead`, clears it in the rider's leave callback, the path every removal runs (02-engine-core.md, A removal runs its callbacks on the remover's path), so vision's `expect` reads an invariant. Refused (the review's first pick): vision taking a rider it cannot find as no rider, which hides a stale part behind a guess, against CLAUDE.md's "define errors out of existence, never by hiding them".
-
 #### 5. Plan
-
-##### Batch 2 — the fog test under its bound
-Files: `vision/src/fog/tests.rs`.
-- [ ] `fog/tests.rs:14-16` — the grid is ±50 m for seers within ±40 m → ±40 m. With 1 m cells that is 6,400 cells; brushes keep their cells.
-- [ ] `fog/tests.rs:129-137,260-264` — a per-cell `sees` sweep runs every tick → compare word-level bitmaps (group sight, detection, alone) against an oracle built as bitmaps every tick, and run the per-cell `held == afresh` sweep only on ticks {0, 49, 50, 51, 59, 60, 61, 199}.
-- [ ] `fog/tests.rs:118` — `area.contains(center)` is evaluated per cell per tick → computed once per configuration as a bitmap.
 
 ##### Batch 3 — vision's share follows what flipped
 Files: `vision/src/sight_maps/{counted_maps.rs,mod.rs}`, `vision/src/fog/mod.rs`, `vision/src/cell_bits.rs`, `vision/src/seeing.rs`, `vision/src/bench.rs` (a case of a still match on a large grid).
