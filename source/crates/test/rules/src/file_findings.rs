@@ -12,6 +12,7 @@ use crate::cycles::starts_at_super;
 use crate::errors::{ErrorFindings, error_findings};
 use crate::manifests::{internals_conditions, internals_roots};
 use crate::named_crates::NamedCrates;
+use crate::nextest_filters::TestItems;
 use crate::parsed_code::ParsedCode;
 use crate::platform::os_names;
 use crate::re_exports::{crate_firsts, foreign_re_exports, inner_re_exports, root_re_exports};
@@ -63,6 +64,7 @@ pub(crate) struct FileFindings {
     pub(crate) internals_conditions: Vec<CfgCondition>,
     pub(crate) internals_roots: BTreeSet<String>,
     pub(crate) named: NamedCrates,
+    pub(crate) test_items: TestItems,
 }
 
 impl FileFindings {
@@ -109,6 +111,7 @@ impl FileFindings {
             internals_conditions: internals_conditions(text),
             internals_roots: internals_roots(text),
             named: NamedCrates::of(text, production, library.as_ref()),
+            test_items: TestItems::of(text),
         }
     }
 }

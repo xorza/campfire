@@ -66,12 +66,32 @@ pub(crate) struct CargoManifest {
 }
 
 /// The `[package]` section: its name and its metadata; the rest the workspace gives.
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Deserialize)]
 struct Package {
     #[serde(default)]
     name: String,
+    /// Whether cargo takes each `tests/<name>.rs` and `tests/<name>/main.rs` as a test target.
+    #[serde(default = "Package::autotests")]
+    autotests: bool,
     #[serde(default)]
     metadata: Metadata,
+}
+
+impl Package {
+    /// Cargo's default of `autotests`.
+    const fn autotests() -> bool {
+        true
+    }
+}
+
+impl Default for Package {
+    fn default() -> Self {
+        Self {
+            name: String::new(),
+            autotests: Self::autotests(),
+            metadata: Metadata::default(),
+        }
+    }
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -85,8 +105,10 @@ struct Campfire {
     kind: Option<CrateKind>,
 }
 
+/// The `[lib]` section, of no other key, so the library's target keeps its package's name, as
+/// the nextest filters' rule names its binary.
 #[derive(Debug, Default, Deserialize)]
-#[serde(rename_all = "kebab-case")]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
 struct Lib {
     #[serde(default)]
     proc_macro: bool,
@@ -114,6 +136,8 @@ struct Lints {
 #[serde(rename_all = "kebab-case")]
 struct BuildTarget {
     name: Option<String>,
+    /// Its root file's path in its crate.
+    path: Option<String>,
     #[serde(default)]
     required_features: Vec<String>,
 }
@@ -267,6 +291,27 @@ impl CargoManifest {
             .iter()
             .map(|bench| bench.name.clone().unwrap_or_else(|| self.name().to_owned()))
             .collect()
+    }
+
+    /// Each `[[test]]` target's name and its root file's path in its crate, `tests/<name>.rs` by
+    /// cargo's default, in their order.
+    pub(crate) fn test_targets(&self) -> Vec<(String, String)> {
+        self.test
+            .iter()
+            .map(|test| {
+                let name = test.name.clone().expect("a test target has a name");
+                let path = test
+                    .path
+                    .clone()
+                    .unwrap_or_else(|| format!("tests/{name}.rs"));
+                (name, path)
+            })
+            .collect()
+    }
+
+    /// Whether cargo finds its test targets under `tests/` beside those it names.
+    pub(crate) const fn autotests(&self) -> bool {
+        self.package.autotests
     }
 
     /// Whether a test or bench target of its own requires `internals`.

@@ -11,9 +11,11 @@ The issue log: every open problem of the project, under the step it waits for. T
 
 - **Names.** `MatchNames`' team predicates, `has_team`, `has_player`, `plays_for`, `fields`, `has_allegiance` and `fits_resources`, answer yes while no mode set the teams, so a restore check that reads them before `with_teams` passes whatever the snapshot holds; whether any restore runs one then is not known.
 - **Script.** A map's keys count toward no bound of a value: Rhai's data check counts a map's values alone, so a script's map holds 16,384 keys of up to 64 KiB of text each, and a call's memory is bounded only by its operations.
+- **Zero Hour check.** A kept import in the check's output directory held 164 of the 18,677 files its `package.index` lists, its directories' times those of its import, after four runs of the check had played on it; the fifth failed to load its mode, as `client/animations/abarfrccmd.abarfrccmd.glb` was missing.
 
 ## Ready
 
+- **Build.** The workspace's patch of `bevy_replicon` names `https://github.com/xorza/bevy_replicon` at `39ec0a23`, a repository GitHub no longer serves, so a machine with no clone of it in cargo's cache, as CI's macOS runner, fails to load the workspace.
 - **Script.** `PendingCalls::answered` removes its answered calls from the front of a `Vec`, which moves every call that waits, at most a whole queue a tick.
 - **Units.** A build's location in the world is named a place, against 02-engine-core.md, A place is a position in an ordered whole: `OrderRefs::Place` and its `QueuedPlace`, `LoadedPlace` and `GroundLocation`, `BuildPlaces`, `PlaceSearch`, and the `place` of `RefMap`.
 

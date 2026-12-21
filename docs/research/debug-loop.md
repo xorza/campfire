@@ -29,6 +29,13 @@ Measured on 23 October 2026 at `88983289f`, a run of `cargo drive run zero-hour`
 - **`release-dev` with the asserts, thin LTO.** With no change, 33.0 s, its plays 17.0 s; after a change, 53.0 to 53.5 s. No assert fired.
 - **`release-dev` with the asserts, no LTO.** With no change, 39.2 s, its plays 22.1 s; after a change, 41.2 to 42.1 s, so the build takes about 3 s.
 
+## The check's LTO
+
+Measured on 21 December 2026 at `729da9ed1`, `cargo zero-hour` in `checks` with its import kept, its plays from the import's end to the check's, after a touch of `campfire-sim`'s root. The October runs' "no LTO" was cargo's `lto = false`, a thin LTO of each crate alone where `codegen-units` is past 1 ([Cargo profiles, lto](https://doc.rust-lang.org/cargo/reference/profiles.html#lto)).
+
+- **`lto = false`.** The build after the touch 9.8 s; the plays 182 s, and 172 s in a run of the same day.
+- **`lto = "off"`.** The build after the touch 12.5 s; the plays 234 s and 238 s, in two runs.
+
 ## The golden's samples
 
 Measured on 23 October 2026, the harness's golden records with a sample of their units every 300 ticks.

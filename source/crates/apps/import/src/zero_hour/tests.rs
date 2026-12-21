@@ -45,7 +45,7 @@ use campfire_stats::{
 };
 use campfire_store::internals::PinnedFile;
 use campfire_store::internals::TestDir;
-use campfire_store::{DirEntries, PathError, ReadError};
+use campfire_store::{DirEntries, InputFile, PathError, ReadError};
 use campfire_units::TypeTagsData;
 use campfire_values::Speed;
 use campfire_values::{
@@ -259,12 +259,25 @@ fn an_install_of_a_known_version_imports_its_maps_and_another_does_not() {
         fingerprint
     );
     // And on each OS, and after each change that means to keep them (09-zero-hour.md, One
-    // reproducible package): `CAMPFIRE_BLESS=1` writes the fingerprint again.
+    // reproducible package): `CAMPFIRE_BLESS=1` writes the fingerprint again, beside the
+    // importer's version that wrote it. A fingerprint that moved under the version pinned beside
+    // it fails, blessed or not, as a check would keep its last import of that version
+    // (09-zero-hour.md, A check keeps an unchanged import).
     let pinned = Path::new(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/src/zero_hour/fixture.fingerprint"
     ));
-    PinnedFile::new(pinned).pin(format!("{fingerprint}\n").as_bytes(), 1 << 7);
+    let now = format!("{} {fingerprint}\n", ZeroHour::OUTPUT_VERSION);
+    let was = InputFile::read_text(pinned, 1 << 7).unwrap();
+    let (version, was_fingerprint) = was.trim_end().split_once(' ').unwrap();
+    if version == ZeroHour::OUTPUT_VERSION.to_string() {
+        assert_eq!(
+            was_fingerprint,
+            fingerprint.to_string(),
+            "the import's output moved under its version: raise ZeroHour::OUTPUT_VERSION past {version}"
+        );
+    }
+    PinnedFile::new(pinned).pin(now.as_bytes(), 1 << 7);
 }
 
 #[test]

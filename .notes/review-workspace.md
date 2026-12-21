@@ -99,8 +99,6 @@ Each root cause shows across several parts, and the target removes each one stru
    - Crate roots of 91 modules (`actions`), 115 (`production`) and 104 (`navigation`).
    - A Zero Hour play, spelled in about eight places (15).
 9. **Checks pass without proving they ran, and text drifts from code.** Examples:
-   - The nextest filter rule accepts filters that select nothing (15).
-   - The kept Zero Hour import is keyed on a hand-raised `OUTPUT_VERSION` (15).
    - No test exists for any confirmed bug still open.
    - Misplaced doc comments, and design text that disagrees with code, are listed in each part. Each says which side is wrong.
 
@@ -118,8 +116,6 @@ Rated as described under [Scope and method](#scope-and-method). Each part's sect
 | 04 | `crates/capabilities/capabilities/src/bot/bots.rs:15-26` | `Bots` declares capability `None`, but every call it binds is tagged `Orders`. |
 | 09 | `crates/session/package/src/package.rs:117` → `mode_packages/mode_base.rs:171` | The load drops the preloaded files, so each skirmish load reads and hashes the bot data from disk again. |
 | 09 | `crates/apps/mcp/src/games.rs:152-169,299-316` | An exited game keeps its handle and slot until `game_stop`. That contradicts 02's Tools text, which is the side that is wrong (decision 5, the user's). |
-| 15 | `checks/zero-hour-check/src/import_stamp.rs:40` | The kept import is keyed on the hand-raised `OUTPUT_VERSION`. A changed importer that nobody bumped runs the old import, and its fingerprints still match. |
-| 15 | `crates/test/rules/src/nextest_filters.rs:39-140` | The filter rule checks words, not test paths, and ignores `binary()`. A filter that selects nothing passes, the `generate` profile's included. |
 
 **Plausible**
 
@@ -132,7 +128,6 @@ Rated as described under [Scope and method](#scope-and-method). Each part's sect
 | 12 | `stages/science_import/mod.rs:89`; `texture/tga_file.rs:62-65` | A perk page takes a button's first science; an RLE TGA stops the import. |
 | 13 | `format/big/big_archive.rs`; `map/water_mesh/mod.rs:163-168` | BIG keeps empty and wildcard names and trusts the header length. A river is dropped with no loss written. |
 | 14 | chassis roots | Two writers mark `Transform` changed every frame at rest. |
-| 15 | `Cargo.toml:314` | `lto = false` is thin-local, not "off". |
 | 01 | `sim/sim/src/state_registry/mod.rs:335` | `IndexWalk::of` skips a gone entity silently, so a missed hook drops out of the hash and snapshot. |
 
 **Refuted or dropped during the merge**
@@ -186,7 +181,7 @@ Each part's own decisions, with their sources, are in its section of Part 3. The
 
 The batches are those of Part 3, named `P<part>-B<n>`, in the order below. A batch keeps its part's files and items. Each batch ends as AGENTS.md's Workflow says: `cargo xtask check`, the tests of its packages, then `cargo xtask gate` before its commit. Waves go most impactful first. Within a wave, batches are independent unless an arrow says otherwise.
 
-4. **Checks that prove they ran:** P15-B1, P15-B2, P15-B3, P07-B2.
+4. **Checks that prove they ran:** P15-B2, P15-B3, P07-B2.
 5. **Deltas instead of rebuilds:** P02-B2 → P02-B2b, P05-B2, P05-B3, P07-B3, P07-B4, P04-B4, P10-B2, P14-B6, P14-B7, P09-B1, P08-B4, P08-B5, P08-B6.
 6. **Types and one route:** P11-B2, P03-B3, P03-B4, P02-B3, P02-B4, P02-B5, P04-B3, P08-B7, P09-B2 → P09-B3, P09-B4, P12-B2, P12-B3, P12-B4, P12-B5, P13-B3, P13-B4, P13-B5, P13-B6, P14-B3, P14-B5, P06-B3, P14-B9.
 7. **Granularity and layout:** P06-B4, P14-B4, P12-B6 → P12-B7, P12-B8, P12-B9, P12-B10, P13-B7, P13-B8, P13-B9, P13-B10, P15-B4 → P15-B5, P02-B6, P07-B6, P05-B4.
@@ -245,6 +240,10 @@ The user took these, each folded into its part with its options refused; the fir
 - **P08-B3, the console's output.** An event is serialized into a line of its own, one buffer, and put as bytes, in place of `put_with`, which would run a caller's serializer under the stream's lock, as `put`'s contract refuses; the kept lines go into the one buffer in their order among the events, in place of a lane the worker drains first, which would write a run's reply before the event it waited for. The console takes no request past the room its output keeps for the replies it owes, so `put_kept` refuses none, where the proposal took `LINES_MAX` requests as the bound, which a parent that reads no reply but writes on would pass. The stream outlives the console, kept by the game to the end of its log, as a client that does not start says why after its console's drop. An event's line reads as the record's `ConsoleEvent`, not byte for byte, as its fields go in the record's order and JSON's object is unordered (RFC 8259).
 
 - **P11-B3, the conditioner's drain.** A pass takes from the conditioner no more than a hold routes, `HOLD_BATCH - DUE_SHARE` less what the backlog holds, and the rest waits in the conditioner, a hold's `due` work, so the IO's next hold takes it with no wait between, and `HoldRest.datagrams` stays the datagrams taken and not routed, none in the test, where the plan's test counted the rest there. A failed wait has no test: `polling` offers no poller that fails on demand.
+
+- **P15-B1, the checks profile's LTO.** The code keeps `lto = false` and the design names it, cargo's thin LTO of each crate alone, as the October measurement behind the decision ran it: `"off"` measured slower in both its reasons, its plays 234 s, not 182 s, and its build after a change of the sim 12.5 s, not 9.8 s (`docs/research/debug-loop.md`, The check's LTO).
+- **P15-B1, the filter rule's tests.** A test's binary is its target's, by the module tree each root reaches through its `mod name;`s and their `path`s, as two binaries' own modules and the platform crate's `os` hold tests the files' places alone misname; and a match owns its text, as each alternative of a pattern's group joins the text around it, which the proposal's borrowed `PathMatch<'a>` cannot hold.
+- **P15-B1, the import's version.** The pinned version stands beside the fixture's fingerprint in the file the test already pins, and a moved fingerprint under the same version fails blessed or not; the fixture's install is small, so an output change that reaches none of its files still needs its raise by hand.
 
 - **P13-B2, `ScriptKind`'s table.** A kind's parameter types and heals are two `const fn` matches on the kind, `params` whole and `heals` of the few kinds the game heals, in place of a `KindSpec` row indexed by `index()`, so no second order stands beside the enum's; a heal takes the types it adds from `params`, so the two cannot differ. The mode's and the bot's kinds stay lists of the kind in their conversions, the camera's move is `CallEntryKind::Camera` of the mode's entries, and the heal and the entry's kind are `CallHeal` and `CallEntryKind`, as `Heal` and `EntryKind` name other types of the workspace.
 
@@ -4349,8 +4348,8 @@ Scope: `source/crates/test/{harness,rules,test-packages,net-harness,measure}`, `
 
 The fixtures are sound and mostly shared: one `FixedSession`/`FixedMatch` driver, one `InProcessMatch` on the stepper, one `LogCheck`, one allocator audit, a golden with a behaviour column and unit samples. The xtask is small, typed and tested. The defects come from five causes:
 
-1. **Checks that pass without proving they ran, or that promise more than they check.** No structural rule reports what it examined. The nextest filter rule matches words, not test paths. The Zero Hour check keeps a stale import whenever someone forgets to bump a hand-kept version.
-2. **The build tasks and profiles drift from their design and from the template.** `cargo benches` turns each crate's `internals` on since the first batches; the `checks` profile's `lto = false` is not the "no LTO" the design states. Several differences from the template carry no reason.
+1. **Checks that pass without proving they ran, or that promise more than they check.** No structural rule reports what it examined.
+2. **The build tasks and profiles drift from their design and from the template.** `cargo benches` turns each crate's `internals` on since the first batches. Several differences from the template carry no reason.
 3. **A Zero Hour play is not one unit.** Each play is spelled in about eight places: the `Play` variant, its `PlayOutcome` variant, the dispatch arm, the judge arm, a `Golden` field, a `Measured` field, a `CheckFailure` variant, and a result type in a 2,675-line `pins.rs`.
 4. **The play API forces workarounds.** `Fn` predicates force `Cell`s, an `Rc<Cell>` carries each play's work out, and the session setup is copied across plays.
 5. **Three tests run past the 1 s bound when run alone.**
@@ -4379,16 +4378,6 @@ The fixtures are sound and mostly shared: one `FixedSession`/`FixedMatch` driver
 
 ##### C. Checks that do not prove they ran, or check less than they promise (root cause 1)
 
-- **Bug, CONFIRMED by reading:** `checks/zero-hour-check/src/import_stamp.rs:40–44`. Lens: Correctness, quietly wrong.
-  - The kept import is keyed on `ZeroHour::OUTPUT_VERSION` (`crates/apps/import/src/zero_hour/mod.rs:155`, a hand-raised `338`), the install's version name and the rules fingerprint.
-  - An importer change that alters output without raising the version keeps the old import. The check `loaded != written` (`lib.rs:~120`) only catches files edited since the stamp. The golden's fingerprints then match the stale import, so the check passes on output the importer no longer writes.
-  - No test reads `OUTPUT_VERSION` (grep: only `import_stamp.rs` names it).
-  - 09-zero-hour.md, *A check keeps an unchanged import*, says a stale fingerprint shows "until a run with no import kept, as CI's". But 02-engine-core.md, *The Zero Hour check runs the asserts*, says the check runs "never in CI". The design's safety net does not exist, so the design is wrong.
-- **Unsound rule, CONFIRMED by reading:** `crates/test/rules/src/nextest_filters.rs:39–60, 125–140`. Lens: Correctness/Tests.
-  - The rule's doc says a rename "that leaves an override matching nothing fails here". The check only asks whether each *word* of a `test(...)` pattern is the name of some `fn` or `mod` anywhere in the named package.
-  - `binary(...)` is ignored (`FilterTerm::Binary`).
-  - An override whose test moved to another module, or another binary, still passes while matching nothing. Examples: the 3v3 priority filter `^runner::match_3v3::scripted_match::`, and the `generate` profile's `binary(=tests) & test(=scripts::script_api::…)`, which `cargo xtask test` depends on.
-  - When such a filter matches nothing, the test silently loses its priority or its bound. Worse, `generate` writes no index, and the error only shows as a failure in an unrelated package test.
 - `crates/test/rules/src/every_rule.rs:93–109`, with each rule's `fn(&Workspace)`. Lens: Tests, a check proves it ran. Each rule passes when it finds nothing, but no rule reports what it examined.
   - Examples: `cycles::no_crates_modules_import_each_other_in_a_cycle` (`cycles.rs:211`) passes if `sibling_imports` sees no file, for instance after a path-prefix change in `Workspace::sources`. The same holds for `no_production_path_starts_at_super` (`cycles.rs:199`) and the other `assert_eq!(found, Vec::new())` rules.
   - Only `citations` asserts a known population (`citations.rs:268`, `design > 20`). Rules with an `Allowlist` prove it indirectly, through their stale-entry check.
@@ -4397,9 +4386,6 @@ The fixtures are sound and mostly shared: one `FixedSession`/`FixedMatch` driver
 
 ##### D. Build tasks and profiles drift from their design and from the template (root cause 2)
 
-- `Cargo.toml:311–315` sets `[profile.checks] lto = false`. In Cargo, `false` means thin-*local* LTO and `"off"` means no LTO ([Cargo profiles, lto](https://doc.rust-lang.org/cargo/reference/profiles.html#lto)). 02-engine-core.md, *The Zero Hour check runs the asserts*, says "no LTO". Lens: design/code mismatch; the code is wrong for the decision's own reason, a 3 s rebuild.
-  - The template measured thin-local LTO at 30 of 51 s of a dev rebuild.
-  - `profile.dev` already uses `"off"`.
 - Template differences with no stated reason. The template says these go to the issue log.
   - `Cargo.toml` `[workspace.lints.clippy]` lacks `undocumented_unsafe_blocks`, although `unsafe` exists, for example `crates/test/measure/src/audit_allocator.rs:173–200`.
   - `clippy.toml` lacks `avoid-breaking-exported-api = false`, so 19 lints skip public items, `needless_pass_by_ref_mut` among them.
@@ -4577,23 +4563,6 @@ pub(crate) struct Examined(pub(crate) usize);
 
 - Invariant: `the_workspace_keeps_every_rule` fails, by name, on a rule that panics and on one that returns `Examined(0)`.
 
-```rust
-// crates/test/rules/src/nextest_filters.rs
-/// A test as nextest names it: its binary and its path inside it.
-struct TestId { package: String, binary: String, path: String }
-/// A `test(...)` term in the forms the configuration writes, each matched against `TestId::path`.
-enum PathMatch<'a> { Exact(&'a str), Prefix(&'a str), Segment(&'a str), Contains(&'a str) }
-```
-
-- Each `#[test]` fn of a package becomes a `TestId`:
-  - The binary is `lib` for the files under `src/`, or the `[[test]]` name (or the file stem) for the files under `tests/`.
-  - The path comes from the file's module path plus its inline `mod`s, read with the `syn` pass that already exists.
-- A filter's sides each select at least one `TestId`. The rule panics on a form it cannot read, as it does today. No regex crate is needed, because the configuration writes only `=`, `^…::` and `(^|::)…::`.
-
-```rust
-// checks/zero-hour-check/src/import_stamp.rs — unchanged; the guard is a test (see Decisions)
-```
-
 ##### Ownership graph
 
 ```
@@ -4641,7 +4610,6 @@ every_rule::the_workspace_keeps_every_rule()
   - Edges: `*_play → check_play, match_play, failure`; `check_play → golden, failure`; `golden → play`. No play module imports another, and `pins` imports none of them.
 - `crates/test/rules/src/`:
   - `every_rule.rs` gains `Examined`.
-  - `nextest_filters.rs` gains `TestId`/`PathMatch` and reads the `[[test]]` table from `manifest.rs`.
 
 ##### Decisions
 
@@ -4662,31 +4630,11 @@ every_rule::the_workspace_keeps_every_rule()
 - **The play's work flows out by a borrow.**
   - The choice: `&'w mut Option<PlayWork>` in `PlayTools<'w>`. The runner owns it and outlives the play; `catch_unwind` takes it under `AssertUnwindSafe` as it takes `failures` today.
   - Refused: `Rc<Cell>`, since there is a single owner.
-- **An import's output version is held by a test.**
-  - The choice: a test of `campfire-import` on its own synthetic install pins `(OUTPUT_VERSION, digest of the packages it writes)`. A moved digest with an unchanged version fails and names the version to raise, the pattern the harness golden already uses for `StateRegistry::DATA_VERSION`.
-  - Refused: the check binary's hash as the key, which 09-zero-hour.md already refuses.
-  - Refused: a source hash of the importer crate, which moves on comment edits.
-  - Refused: trusting CI, which runs no Zero Hour check. 09-zero-hour.md's "as CI's" is corrected.
-  - Unity's and Unreal's caches key on a hand-raised importer version too ([Unity Cache Server FAQ](https://docs.unity3d.com/410/Documentation/Manual/CacheServerFAQ.html)). The test makes forgetting it fail here.
 - **A rule proves it ran.**
   - The choice: each rule returns the count it examined, and the one test fails on zero. This is the user's rule "a check that finds nothing proves it ran"; the choice of a count over a sentinel sample is my reasoning.
   - Refused: a planted breach per rule in the real tree, which a fix would delete.
   - Refused: asserting only `sources().len() > 0`, which misses a single rule's wiring.
-- **The filter rule matches test paths, not words.**
-  - The choice: build each package's `TestId`s from the `syn` pass and select them with the three forms the configuration writes. nextest itself matches `test()` against the binary-relative path ([nextest filtersets](https://nexte.st/docs/filtersets/reference/)).
-  - Refused: `cargo nextest list` in the rule, which builds every test binary (`cargo rules` must stay at about 1 s, per 02-engine-core.md *The rules run alone*).
-  - Refused: a regex dependency, which the written forms don't need.
-- **`checks` builds with `lto = "off"`.** That is the "no LTO" the decision names. In Cargo, `false` is thin-local LTO ([Cargo profiles](https://doc.rust-lang.org/cargo/reference/profiles.html#lto)). The plays' time is to be re-measured in the batch.
-
 #### 5. Plan
-
-##### Batch 1 — the unsound checks
-
-Files: `source/Cargo.toml`, `crates/test/rules/src/{nextest_filters.rs,manifest.rs}`, `crates/apps/import/src/zero_hour/…` (its test) and `docs/design/{02-engine-core.md,09-zero-hour.md}`.
-
-- [ ] `Cargo.toml:314` `[profile.checks] lto = false` is thin-local. Set it to `"off"` per the design, and record the plays' time in 02-engine-core.md *The Zero Hour check runs the asserts*.
-- [ ] `nextest_filters.rs:39–140`: the word-membership check passes stale filters and ignores `binary()`. Replace it with `TestId` and `PathMatch`, so each filter side selects at least one test.
-- [ ] `import_stamp.rs:40` relies on a hand-raised `OUTPUT_VERSION`. Add the import crate's test that pins the version beside its output digest. In 09-zero-hour.md *A check keeps an unchanged import*, drop "as CI's" and name the test.
 
 ##### Batch 2 — rules prove they ran
 
@@ -4734,7 +4682,5 @@ Files: `source/Cargo.toml`, `source/clippy.toml`, `.config/nextest.toml`, `check
 
 #### 6. Seen outside the part
 
-- `crates/apps/import/src/zero_hour/mod.rs:155`: `OUTPUT_VERSION` is a hand-raised key that no test holds (the fix is in batch 1).
-- `docs/design/09-zero-hour.md:24` says CI's run writes the import anew, while 02-engine-core.md *The Zero Hour check runs the asserts* says the check never runs in CI.
 - `crates/base/log/src/json_layer.rs:87`: `static SHARED: Mutex<Weak<Kept>>` is process-global test state. It is forced by the process-wide `tracing` subscriber, but has no lint `expect` saying so near it (unverified).
 
