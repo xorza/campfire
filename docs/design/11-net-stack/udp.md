@@ -57,6 +57,9 @@ socket: its handshake, its trust, and how a server guards itself. The packet ses
   cannot be lost while the identity stays. The TLS label is the one Campfire's QUIC transport
   took before the stack's UDP, so a server's key file keeps its published key. Refused: a new
   label, which changes each listing's pin once.
+- **A consumer holds derived keys, not the root.** Each part of the stack takes the keys derived for
+  it and never the server's secret, as HKDF's `info` binds a key to its use ([RFC 5869
+  §3.2](https://www.rfc-editor.org/rfc/rfc5869)).
 - **The app authenticates over the link.** No client key in TLS. Each end of a link holds RFC 9266's
   `tls-exporter` binding as `ChannelBinding`, which an app's login signs, so a party that relays a
   login holds two packet sessions with two bindings, and the relay fails. A plain packet session has
