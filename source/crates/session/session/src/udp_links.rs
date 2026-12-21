@@ -1,9 +1,8 @@
 use std::num::NonZeroU32;
 use std::time::Duration;
 
-use campfire_common::Secret;
+use campfire_common::{Secret, TlsKey};
 use campfire_net_core::TimeSource;
-use campfire_net_core::TlsKey;
 use campfire_net_emulator::{DuplexModel, EmulatedNetwork, StreamSeed};
 use campfire_net_endpoint::Endpoint;
 use campfire_net_packets::EmulatedWires;

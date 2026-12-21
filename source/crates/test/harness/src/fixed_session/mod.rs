@@ -9,11 +9,10 @@ use campfire_package::ModePackages;
 use campfire_protocol::internals::TestKey;
 use campfire_protocol::{
     Delegation, DelegationTerms, InputChain, InputRules, PlayerSlotPlan, PlayerSlotStart,
-    SeedChain, SeedContribution, SegmentCount, ServerSeed, ServerSeeds, SessionHeader, SessionLog,
-    SessionTerms,
+    PublicKey, SeedChain, SeedContribution, SegmentCount, ServerSeed, ServerSeeds, SessionHeader,
+    SessionLog, SessionTerms,
 };
 use campfire_runner::{HostChoices, Session, SessionRules, SessionSource, UncheckedSource};
-use secp256k1::XOnlyPublicKey;
 
 use crate::fixed_session::fixed_match::FixedMatch;
 
@@ -34,8 +33,8 @@ pub struct FixedSession {
 
 /// The seed chain of a fixed session, of room for a few checkpoints, which `segments` lengthens.
 const SEED_CHAIN: SeedChain = TestKey::seed_chain(SegmentCount::new(4).unwrap());
-fn server_key() -> XOnlyPublicKey {
-    TestKey::server().x_only_public_key().0
+fn server_key() -> PublicKey {
+    TestKey::public(&TestKey::server())
 }
 
 /// How long after `TestKey::NOW` every delegation expires.
@@ -272,7 +271,7 @@ impl FixedSession {
     pub(crate) fn delegation(terms: &SessionTerms, player_slot: u32) -> Delegation {
         let keys = TestKey::player(player_slot);
         let delegated = DelegationTerms {
-            session_key: keys.session.x_only_public_key().0,
+            session_key: TestKey::public(&keys.session),
             server_key: server_key(),
             session_id: terms.session_id(),
             seed_contribution: SeedContribution::new([u8::try_from(player_slot).unwrap(); 32]),

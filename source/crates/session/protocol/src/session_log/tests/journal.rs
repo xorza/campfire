@@ -192,7 +192,7 @@ fn a_renewal_forgets_where_the_chain_stands_durably() {
     // Their renewal to session key 5: the head stays the old key's, which a receipt would name,
     // so none is durable; and none once the journal rebuilds the log either.
     let renewed = delegation_with(1, |terms| {
-        terms.session_key = session_key(5).x_only_public_key().0;
+        terms.session_key = TestKey::public(&session_key(5));
     });
     let renew = ServerInput::Renew {
         player_slot,

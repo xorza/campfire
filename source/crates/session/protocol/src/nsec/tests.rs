@@ -22,7 +22,7 @@ fn a_key_round_trips_and_what_is_no_nsec_is_refused() {
     assert_eq!((text.len(), text.capacity()), (64, 64));
     assert_eq!(MAX_NSEC_FILE_LEN, 126);
     // The key goes into a signer of the entropy given, which signs as the key.
-    let public = key.x_only_public_key().0;
+    let public = TestKey::public(&key);
     let read = decode_nsec(text.as_bytes(), Entropy::Fixed(3)).unwrap();
     assert_eq!(read.public_key(), public);
     assert!(matches!(read.entropy(), Entropy::Fixed(3)));
@@ -74,6 +74,6 @@ fn a_key_round_trips_and_what_is_no_nsec_is_refused() {
 fn a_new_signer_takes_the_key_of_its_entropy() {
     // A fixed entropy fills 32 bytes of its byte, the key of 9, and stays the signer's own.
     let made = Signer::generate(Entropy::Fixed(9));
-    assert_eq!(made.public_key(), TestKey::of(9).x_only_public_key().0);
+    assert_eq!(made.public_key(), TestKey::public(&TestKey::of(9)));
     assert!(matches!(made.entropy(), Entropy::Fixed(9)));
 }

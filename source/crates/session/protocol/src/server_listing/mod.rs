@@ -2,13 +2,12 @@ use std::net::SocketAddr;
 use std::num::NonZeroU32;
 use std::str::FromStr;
 
-use campfire_common::{DeclaredName, MapName, PackageFingerprint, Version};
-use campfire_net_core::TlsKey;
-use secp256k1::XOnlyPublicKey;
+use campfire_common::{DeclaredName, MapName, PackageFingerprint, TlsKey, Version};
 
 use crate::main_key::MainKey;
 use crate::nostr_event::NostrEvent;
 use crate::nostr_event::error::TagError;
+use crate::public_key::PublicKey;
 use crate::server_listing::error::ListingError;
 use crate::server_listing::listed_slot::{ListedSlot, SlotHolder};
 use crate::server_listing::listing_phase::ListingPhase;
@@ -50,7 +49,7 @@ pub struct ListingFields {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServerListing {
     event: NostrEvent,
-    server_key: XOnlyPublicKey,
+    server_key: PublicKey,
     fields: ListingFields,
     /// Unix seconds.
     expires_at: u64,
@@ -126,8 +125,8 @@ impl ServerListing {
         if event.kind() != Self::KIND {
             return Err(ListingError::WrongKind);
         }
-        let server_key = XOnlyPublicKey::from_byte_array(*event.author().as_bytes())
-            .map_err(|_| ListingError::NoKey)?;
+        let server_key =
+            PublicKey::from_bytes(event.author().as_bytes()).map_err(|_| ListingError::NoKey)?;
         let fields = ListingFields {
             session_id: Self::parsed(&event, ListingTag::Session)?,
             address: Self::parsed(&event, ListingTag::Address)?,
@@ -173,7 +172,7 @@ impl ServerListing {
     }
 
     /// The key of its server, which signed it.
-    pub const fn server_key(&self) -> &XOnlyPublicKey {
+    pub const fn server_key(&self) -> &PublicKey {
         &self.server_key
     }
 

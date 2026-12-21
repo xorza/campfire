@@ -3,12 +3,12 @@ use std::cmp::Ordering;
 
 use campfire_codec::Json;
 use campfire_common::Bytes32;
-use secp256k1::XOnlyPublicKey;
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::event_id::EventId;
 use crate::nostr_event::error::{EventError, TagError};
+use crate::public_key::PublicKey;
 use crate::signature::Signature;
 use crate::signer::Signer;
 use crate::verifier::Verifier;
@@ -59,7 +59,7 @@ impl NostrEvent {
         tags: Vec<Vec<String>>,
         content: String,
     ) -> Self {
-        let pubkey = Bytes32::new(signer.public_key().to_byte_array());
+        let pubkey = Bytes32::new(signer.public_key().to_bytes());
         let id = Self::id_of(&pubkey, created_at, kind, &tags, &content);
         let sig = signer.sign_event_id(id.as_bytes());
         Self {
@@ -157,7 +157,7 @@ impl NostrEvent {
     /// Whether its signature is its author's over its id; never for an author's key that is no
     /// curve point.
     pub fn signature_holds(&self) -> bool {
-        let Ok(key) = XOnlyPublicKey::from_byte_array(*self.pubkey.as_bytes()) else {
+        let Ok(key) = PublicKey::from_bytes(self.pubkey.as_bytes()) else {
             return false;
         };
         Verifier::new().verifies_message(&self.sig, &key, self.id.as_bytes())

@@ -1,12 +1,12 @@
 use std::num::NonZeroU32;
 
 use campfire_common::{DomainHasher, HashDomain, MapName, PackageFingerprint, Version};
-use secp256k1::XOnlyPublicKey;
 use serde::{Deserialize, Serialize};
 
 use crate::delegation::Delegation;
 use crate::input_rules::InputRules;
 use crate::player_slot_plan::PlayerSlotPlan;
+use crate::public_key::PublicKey;
 use crate::seed_commitment::SeedCommitment;
 use crate::session_id::SessionId;
 
@@ -28,7 +28,7 @@ const SLACK: u64 = 256;
 /// header and in the message that offers them to a joining player.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionTerms {
-    pub server_key: XOnlyPublicKey,
+    pub server_key: PublicKey,
     /// Ticks a second, fixed for the whole session.
     pub tick_hz: NonZeroU32,
     /// The limits on its inputs.
@@ -81,7 +81,7 @@ impl SessionTerms {
         let release = self.release.as_str();
         let mut hasher = DomainHasher::new(SESSION_ID_DOMAIN);
         hasher
-            .update(&self.server_key.to_byte_array())
+            .update(&self.server_key.to_bytes())
             .update(&self.tick_hz.get().to_le_bytes())
             .update(&self.inputs.max_lead.get().to_le_bytes())
             .update(&self.inputs.max_payload_len.to_le_bytes())

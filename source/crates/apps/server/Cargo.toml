@@ -17,7 +17,6 @@ campfire-log.workspace = true
 campfire-logging.workspace = true
 campfire-mode.workspace = true
 campfire-session.workspace = true
-campfire-net-core.workspace = true
 campfire-net-endpoint.workspace = true
 campfire-net-port-map.workspace = true
 campfire-net-socket.workspace = true

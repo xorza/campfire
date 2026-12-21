@@ -3,8 +3,8 @@ allowed-wildcard-imports = ["x86_64", "aarch64", "arch"]
 absolute-paths-allowed-crates = ["std", "core", "alloc"]
 disallowed-types = [
     { path = "std::thread::LocalKey", reason = "state lives on an owner and travels by parameter" },
-    # One source of the OS's random bytes, `getrandom` (02-engine-core.md, One source of OS random bytes).
-    { path = "aws_lc_rs::rand::SystemRandom", reason = "draw the OS's random bytes through getrandom, the one source" },
+    # One source of the OS's random bytes, `campfire-random` (02-engine-core.md, One source of OS random bytes).
+    { path = "aws_lc_rs::rand::SystemRandom", reason = "draw random bytes through campfire_random::Random" },
     # The bans fall in groups. A group with a proxy crate is called there alone: the proxy's crate
     # root exempts the lint, and every other crate goes through the proxy, which gives what it
     # needs. A group with no proxy is banned everywhere, and its reason names what to call
@@ -116,6 +116,11 @@ disallowed-methods = [
     { path = "bevy_app::App::configure_schedules", reason = "build a sim schedule through campfire_schedule::ScheduleExt" },
     { path = "bevy_app::SubApp::configure_schedules", reason = "build a sim schedule through campfire_schedule::ScheduleExt" },
     { path = "bevy_ecs::schedule::Schedule::set_executor", reason = "run a schedule on one thread through campfire_schedule::ScheduleExt" },
+    # campfire-random alone reads the OS's random bytes (02-engine-core.md, One source of OS random bytes), where a seed takes their place in a run that repeats.
+    { path = "getrandom::fill", reason = "draw random bytes through campfire_random::Random" },
+    { path = "getrandom::fill_uninit", reason = "draw random bytes through campfire_random::Random" },
+    { path = "getrandom::u32", reason = "draw random bytes through campfire_random::Random" },
+    { path = "getrandom::u64", reason = "draw random bytes through campfire_random::Random" },
     # Banned everywhere: a query run on the compute pool, as no pass gains threads inside itself (02-engine-core.md, The sim is one schedule on one thread; 02-engine-core.md, No query runs in parallel).
     { path = "bevy_ecs::system::Query::par_iter", reason = "iterate in order; a parallel pass is a decision with its measurement" },
     { path = "bevy_ecs::system::Query::par_iter_mut", reason = "iterate in order; a parallel pass is a decision with its measurement" },

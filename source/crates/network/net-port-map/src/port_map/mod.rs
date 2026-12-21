@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use campfire_common::ErrorReport;
-use campfire_net_core::Random;
+use campfire_random::Random;
 use campfire_threads::{Job, Worker};
 use polling::Poller;
 use tracing::{info, warn};

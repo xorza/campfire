@@ -28,6 +28,7 @@ mod player_input;
 mod player_slot_change;
 mod player_slot_plan;
 mod player_slot_start;
+mod public_key;
 mod receipt;
 mod relay_url;
 mod seed_chain;
@@ -84,6 +85,8 @@ pub use crate::player_slot_change::{PlayerSlotChange, PlayerSlotChangeKind, Take
 pub use crate::player_slot_plan::PlayerSlotPlan;
 pub use crate::player_slot_plan::error::NotPlayerSlotPlan;
 pub use crate::player_slot_start::PlayerSlotStart;
+pub use crate::public_key::PublicKey;
+pub use crate::public_key::error::PublicKeyError;
 pub use crate::receipt::{Receipt, SignedReceipt};
 pub use crate::relay_url::RelayUrl;
 pub use crate::relay_url::error::RelayUrlError;

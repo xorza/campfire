@@ -49,7 +49,7 @@ fn each_player_keeps_a_receipt_of_inputs_the_journal_holds() {
     }
     let world = local.server().world();
     let id = world.resource::<Session>().log().session_id();
-    let server = TestKey::server().x_only_public_key().0;
+    let server = TestKey::public(&TestKey::server());
     let mut kept = Vec::new();
     for client in 0..2 {
         let player_slot = world.link_player_slot(local.link(client)).unwrap();

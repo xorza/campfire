@@ -76,7 +76,7 @@ impl StackLayer for MatchStack {
             name: None,
             session: TestKey::client_signer(keys.session),
             server: ServerPin {
-                key: TestKey::server().x_only_public_key().0,
+                key: TestKey::public(&TestKey::server()),
                 tls_key: InProcessMatch::tls_key(),
                 tick_hz,
             },

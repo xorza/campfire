@@ -1,6 +1,5 @@
 use campfire_common::{PackageFingerprint, Version};
-use campfire_protocol::{ListingFields, ListingPhase, ServerListing, SessionId};
-use secp256k1::XOnlyPublicKey;
+use campfire_protocol::{ListingFields, ListingPhase, PublicKey, ServerListing, SessionId};
 
 use crate::shell::shell_maps::ShellMaps;
 
@@ -24,7 +23,7 @@ pub(crate) struct ListingOffer<'a> {
 /// A listed session: its server's key and its id, which a relay keys its listing by.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct ListingKey {
-    server: XOnlyPublicKey,
+    server: PublicKey,
     session: SessionId,
 }
 
@@ -95,8 +94,8 @@ impl ListingKey {
 pub(crate) mod samples {
     use std::num::NonZeroU32;
 
+    use campfire_common::TlsKey;
     use campfire_common::{MapName, PackageFingerprint, Version};
-    use campfire_net_core::TlsKey;
     use campfire_protocol::internals::TestKey;
     use campfire_protocol::{ListingFields, ListingPhase, NostrEvent, ServerListing, SessionId};
 

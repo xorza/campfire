@@ -949,7 +949,7 @@ fn a_session_on_a_map_of_players_plays_them_and_their_units() {
     // person's player slot, the host's own picks, or two player slots do not.
     let terms = |plans: &[PlayerSlotPlan], picks: &HostPicks| {
         rules.terms(HostChoices {
-            server_key: TestKey::server().x_only_public_key().0,
+            server_key: TestKey::public(&TestKey::server()),
             seed_commitment: SeedChain::new([7; 32], SegmentCount::MIN).commitment(),
             tick_hz: packages.manifest().tick_hz.default(),
             inputs: InputRules::LAN,

@@ -188,6 +188,15 @@ const SCHEDULE_METHODS: [&str; 5] = [
     "bevy_ecs::schedule::Schedule::set_executor",
 ];
 
+/// The calls only `random` makes, the OS's random bytes (02-engine-core.md, One source of OS
+/// random bytes).
+const RANDOM_METHODS: [&str; 4] = [
+    "getrandom::fill",
+    "getrandom::fill_uninit",
+    "getrandom::u32",
+    "getrandom::u64",
+];
+
 /// The despawns only `campfire-net-despawns` makes in the network stack's replication crates
 /// (11-net-stack/replication.md, The server alone ends a replicated entity's life on the
 /// receiver): each of Bevy's despawns, which takes each child the server still owns.
@@ -219,7 +228,7 @@ const LINTS: [&str; 2] = ["clippy::disallowed_methods", "clippy::disallowed_type
 const GROUPS: [&str; 3] = ["clippy::style", "clippy::all", "warnings"];
 
 /// Every proxy crate, each the owner of one group of the bans.
-pub(crate) const PROXIES: [Proxy; 7] = [
+pub(crate) const PROXIES: [Proxy; 8] = [
     Proxy {
         dir: "base/store",
         lints: &LINTS,
@@ -307,6 +316,16 @@ pub(crate) const PROXIES: [Proxy; 7] = [
             "toml::",
             "postcard_utils",
         ],
+        crates: None,
+    },
+    Proxy {
+        dir: "base/random",
+        lints: &[LINTS[0]],
+        methods: &RANDOM_METHODS,
+        types: &[],
+        // A seed's draws, `math`'s `SplitMix64`.
+        dependencies: &["campfire-math", "getrandom"],
+        names: &["getrandom::"],
         crates: None,
     },
     Proxy {

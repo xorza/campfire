@@ -106,7 +106,7 @@ impl HostedServer {
             roster: Vec::new(),
         };
         let lister = SessionLister::new(
-            RelayWriter::start(relays, NonZeroUsize::MIN),
+            RelayWriter::start(relays, NonZeroUsize::MIN, server.os.entropy),
             fields,
             &server,
         );

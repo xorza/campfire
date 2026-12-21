@@ -20,7 +20,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use bevy_app::Last;
-use campfire_common::ErrorReport;
+use campfire_common::{ErrorReport, TlsKey};
 use campfire_console::GameRole;
 use campfire_host::{
     ConsoleStdio, JournalFailed, KeyFile, Listening, Os, ProcessVitalsLost, Publisher,
@@ -29,7 +29,6 @@ use campfire_host::{
 use campfire_log::LogEvent;
 use campfire_log::LogTap;
 use campfire_logging::Logging;
-use campfire_net_core::TlsKey;
 use campfire_net_endpoint::Endpoint;
 use campfire_net_port_map::PortMap;
 use campfire_net_socket::ServerSocket;
@@ -243,7 +242,11 @@ fn lister(
         phase: ListingPhase::Waiting,
         roster: Vec::new(),
     };
-    let writer = RelayWriter::start(listing.relays, NonZeroUsize::MIN);
+    let writer = RelayWriter::start(
+        listing.relays,
+        NonZeroUsize::MIN,
+        opening.server().os.entropy,
+    );
     Ok(SessionLister::new(writer, fields, opening.server()))
 }
 

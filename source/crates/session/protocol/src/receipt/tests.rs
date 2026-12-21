@@ -7,7 +7,7 @@ use crate::verifier::Verifier;
 #[test]
 fn a_receipt_round_trips_and_holds_only_under_its_key_over_its_head() {
     let server = TestKey::server();
-    let key = server.x_only_public_key().0;
+    let key = TestKey::public(&server);
     let receipt = Receipt {
         session_id: SessionId::new([8; 32]),
         player_slot: PlayerSlot::new(1),
@@ -40,7 +40,7 @@ fn a_receipt_round_trips_and_holds_only_under_its_key_over_its_head() {
     ));
     assert!(Verifier::new().verifies(&signed.signature, &key, &receipt));
     let stranger = TestKey::of(42);
-    let stranger = stranger.x_only_public_key().0;
+    let stranger = TestKey::public(&stranger);
     assert!(!Verifier::new().verifies(&signed.signature, &stranger, &receipt));
     let others = [
         Receipt {

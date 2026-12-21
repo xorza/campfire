@@ -272,11 +272,12 @@ fn the_kind_rule_fails_on_what_breaks_it() {
     );
 }
 
-/// The crates a sim's match runs on and whose code may not reach: files, threads, the OS and the
-/// logs.
-const NO_SIM_DEPENDENCY: [&str; 6] = [
+/// The crates a sim's match runs on and whose code may not reach: files, threads, the OS, its random
+/// bytes and the logs.
+const NO_SIM_DEPENDENCY: [&str; 7] = [
     "campfire-log",
     "campfire-platform",
+    "campfire-random",
     "campfire-store",
     "campfire-threads",
     "log",
@@ -963,7 +964,7 @@ fn the_name_checks_fail_on_what_breaks_them() {
     let foreign_names = |proxy, text: &str| foreign_names(proxy, &ParsedCode::new("a.rs", text));
     // A proxy's source that names another proxy's call or one of no proxy's, a wrapped `use`
     // too, but not its own, nor a name a comment or a string holds.
-    let [store, platform, _, _, codec, _, _] = &PROXIES;
+    let [store, platform, _, _, codec, _, _, _] = &PROXIES;
     let text = "use std::{\n    fs::File,\n};\nlet map: HashMap<u8, u8>;\nlet n = 1;";
     assert_eq!(foreign_names(codec, text), ["std::fs", "HashMap"]);
     let mentioned = "/// As `std::fs` reads.\nfn f() { g(\"HashMap\"); }";

@@ -20,7 +20,7 @@ use bevy::time::{Real, Time};
 use bevy::ui::InteractionDisabled;
 use campfire_client_files::SettingsFile;
 use campfire_common::{ErrorReport, PackageFingerprint};
-use campfire_host::{ClientLayout, UnixClock};
+use campfire_host::{ClientLayout, Os};
 use campfire_protocol::{
     ChatText, ListingPhase, ListingTag, LobbyLine, LobbyPresence, MainKey, NostrEvent, NostrWriter,
     PlayerName, PresenceFields, PresenceState, RelayUrl, ServerListing, Signer, SlotHolder,
@@ -68,7 +68,7 @@ pub(crate) struct LobbyScreenPlugin;
 pub(crate) struct LobbyState {
     relays: Vec<RelayUrl>,
     mode: PackageFingerprint,
-    clock: UnixClock,
+    os: Os,
     main: Signer,
     reader: Option<RelayReader>,
     writer: Option<RelayWriter>,
@@ -102,12 +102,12 @@ struct LobbyChanges {
 }
 
 /// What a lobby opens with: the player's relays, the fingerprint of the mode whose sessions it
-/// lists, its clock, and the player's key.
+/// lists, its clock and its random bytes, and the player's key.
 #[derive(Debug)]
 pub(crate) struct ShellLobbySetup {
     pub(crate) relays: Vec<RelayUrl>,
     pub(crate) mode: PackageFingerprint,
-    pub(crate) clock: UnixClock,
+    pub(crate) os: Os,
     pub(crate) main: Signer,
 }
 
@@ -222,7 +222,7 @@ impl LobbyScreenPlugin {
         mut state: ResMut<'_, LobbyState>,
         mut windows: LobbyWindows<'_, '_>,
     ) {
-        let now = state.clock.unix_now();
+        let now = state.os.clock.unix_now();
         if *screen != ShellScreen::Lobby || process.is_some() {
             if state.reader.is_some() {
                 state.reader = None;
@@ -247,7 +247,7 @@ impl LobbyScreenPlugin {
                 kinds: vec![ServerListing::KIND, LobbyPresence::KIND, LobbyLine::KIND],
                 tags: vec![mode],
             };
-            RelayReader::start(state.relays.clone(), &filter)
+            RelayReader::start(state.relays.clone(), &filter, state.os.entropy)
         });
         if state.read.is_empty() {
             reader.drain(&mut state.read);
@@ -354,13 +354,13 @@ impl LobbyState {
         let ShellLobbySetup {
             relays,
             mode,
-            clock,
+            os,
             main,
         } = setup;
         Self {
             relays,
             mode,
-            clock,
+            os,
             main,
             reader: None,
             writer: None,
@@ -462,8 +462,9 @@ impl LobbyState {
 
     /// The writer to the player's relays, started as the lobby first writes.
     fn writer(&mut self) -> &RelayWriter {
-        (self.writer)
-            .get_or_insert_with(|| RelayWriter::start(self.relays.clone(), Self::MOST_WRITTEN))
+        (self.writer).get_or_insert_with(|| {
+            RelayWriter::start(self.relays.clone(), Self::MOST_WRITTEN, self.os.entropy)
+        })
     }
 
     /// Says `text` in the lobby, as a line of the player's heard at `heard_at`, in the shell's real
@@ -478,7 +479,7 @@ impl LobbyState {
                 return false;
             }
         };
-        let line = LobbyLine::sign(&self.main, self.mode, &text, self.clock.unix_now());
+        let line = LobbyLine::sign(&self.main, self.mode, &text, self.os.clock.unix_now());
         let event = line.event().clone();
         if !self.lines.take(line, self.mode, heard_at) {
             return false;
@@ -495,7 +496,7 @@ impl LobbyState {
 
     /// The name of the player's key.
     fn key_name(&self) -> PlayerName {
-        PlayerName::of_key(&MainKey::new(self.main.public_key().to_byte_array()))
+        PlayerName::of_key(&MainKey::new(self.main.public_key().to_bytes()))
     }
 
     /// Takes `text` as the player's name, writing the settings when it changes, which their

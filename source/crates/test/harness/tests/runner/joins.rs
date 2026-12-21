@@ -89,7 +89,7 @@ fn a_joiner_takes_its_player_slot_the_one_it_left_or_one_the_rules_open() {
     let renewed = Delegation::sign(
         &TestKey::signer(keys.main),
         &DelegationTerms {
-            session_key: TestKey::of(99).x_only_public_key().0,
+            session_key: TestKey::public(&TestKey::of(99)),
             ..first.terms().clone()
         },
         TestKey::NOW,

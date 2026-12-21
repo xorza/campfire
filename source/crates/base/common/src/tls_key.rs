@@ -1,4 +1,4 @@
-use campfire_common::{Meaning, Value32};
+use crate::value32::{Meaning, Value32};
 
 /// The Ed25519 public key a server presents to TLS with no certificate (08-sessions.md, A raw key
 /// derived from the server's key): the client takes this key and no other, in hex as a listing

@@ -8,8 +8,8 @@ use crate::verifier::Verifier;
 /// A delegation of the main key of `main` for the session key of `byte`.
 fn delegation(main: u8, byte: u8) -> Delegation {
     let terms = DelegationTerms {
-        session_key: TestKey::of(byte).x_only_public_key().0,
-        server_key: TestKey::of(41).x_only_public_key().0,
+        session_key: TestKey::public(&TestKey::of(byte)),
+        server_key: TestKey::public(&TestKey::of(41)),
         session_id: SessionId::new([8; 32]),
         seed_contribution: SeedContribution::new([6; 32]),
         expiration: TestKey::NOW + 86_400,
@@ -68,7 +68,7 @@ fn a_server_input_round_trips_and_its_signature_holds_only_at_its_place() {
         place,
     };
     let signature = TestKey::signer(server).sign(&placed(input, id, place));
-    let key = server.x_only_public_key().0;
+    let key = TestKey::public(&server);
     let signed_by = |input, key, session_id, place, signature| {
         Verifier::new().verifies(signature, key, &placed(input, session_id, place))
     };
@@ -103,7 +103,7 @@ fn a_server_input_round_trips_and_its_signature_holds_only_at_its_place() {
         place,
         &signature
     ));
-    let stranger = TestKey::of(42).x_only_public_key().0;
+    let stranger = TestKey::public(&TestKey::of(42));
     assert!(!signed_by(input, &stranger, id, place, &signature));
     assert!(!signed_by(&inputs[4], &key, id, place, &signature));
 

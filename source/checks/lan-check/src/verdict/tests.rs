@@ -4,9 +4,8 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
 use campfire_codec::Json;
-use campfire_common::{PackageFingerprint, StateHash, Version};
+use campfire_common::{PackageFingerprint, StateHash, TlsKey, Version};
 use campfire_host::SessionEnd;
-use campfire_net_core::TlsKey;
 use campfire_protocol::internals::TestKey;
 use campfire_protocol::{InputSeq, ListingFields, ServerListing, SessionId};
 use campfire_vitals::HistogramSummary;

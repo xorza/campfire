@@ -8,11 +8,11 @@ use std::sync::Arc;
 use bytes::Bytes;
 use campfire_common::Secret;
 use campfire_net_core::Instant;
-use campfire_net_core::Random;
 use campfire_net_packets::{
     ConnectionId, Datagram, Establish, Establishing, MIN_RESET_LEN, Outbound, PathCheck, ReadCost,
     ServerEstablish,
 };
+use campfire_random::Random;
 use rustls::quic::{Connection, ServerConnection, Version};
 
 use crate::address_token::{NEXT_LIFETIME, RETRY_LIFETIME, TokenKey, TokenKind};

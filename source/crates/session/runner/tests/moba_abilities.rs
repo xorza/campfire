@@ -23,7 +23,6 @@ use campfire_orders::OrdersDirective;
 use campfire_package::ModePackages;
 use campfire_package_format::PackageFiles;
 use campfire_projectiles::Projectile;
-use campfire_runner::internals::Arena;
 use campfire_sim::{MatchRate, Position, SimWorld, StableId};
 use campfire_stats::{Applier, PoolMeters, Pools, Stats};
 use campfire_test_packages::package_files;
@@ -32,6 +31,8 @@ use campfire_units::{Body, ForcedMove, Life, MoveStep, Owner, SeenBy};
 use campfire_values::{
     ActionId, ModifierId, Number, Param, Rank, Ranked, Scalar, Scaling, Stat, Team,
 };
+
+use crate::arena::Arena;
 
 /// The MOBA's 30 ticks a second.
 const RATE: MatchRate = MatchRate::new(NonZeroU32::new(30).unwrap());

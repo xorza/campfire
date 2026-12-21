@@ -5,12 +5,11 @@ use campfire_common::{PackageFingerprint, Version};
 use campfire_mode::HostPicks;
 use campfire_protocol::internals::TestKey;
 use campfire_protocol::{
-    ConnectChallenge, InputHash, InputSeq, MainKey, PlayerSlotPlan, Receipt, SeedChain,
+    ConnectChallenge, InputHash, InputSeq, MainKey, PlayerSlotPlan, PublicKey, Receipt, SeedChain,
     SegmentCount,
 };
 use campfire_runner::{HostChoices, TermsError};
 use campfire_test_packages::TestMode;
-use secp256k1::XOnlyPublicKey;
 
 use super::*;
 use crate::messages::match_start::ChainHead;
@@ -25,8 +24,8 @@ fn lane() -> ModePackages {
 }
 
 /// The x-only key of `TestKey::of(secret)`.
-fn x_only(secret: u8) -> XOnlyPublicKey {
-    TestKey::of(secret).x_only_public_key().0
+fn x_only(secret: u8) -> PublicKey {
+    TestKey::public(&TestKey::of(secret))
 }
 
 /// The channel binding of the client's link.
@@ -159,10 +158,10 @@ fn a_client_joins_only_the_session_its_server_offers_and_it_can_play() {
     let delegation = Delegation::parse(&join.delegation).unwrap();
     let granted = delegation.terms();
     assert_eq!(granted.session_id, offer.terms.session_id());
-    assert_eq!(granted.session_key, TestKey::of(2).x_only_public_key().0);
+    assert_eq!(granted.session_key, TestKey::public(&TestKey::of(2)));
     assert_eq!(
         delegation.main_key(),
-        &MainKey::new(TestKey::of(1).x_only_public_key().0.to_byte_array())
+        &MainKey::new(TestKey::public(&TestKey::of(1)).to_bytes())
     );
     assert_eq!(
         (granted.seed_contribution, granted.expiration),

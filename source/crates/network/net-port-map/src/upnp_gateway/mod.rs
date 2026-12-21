@@ -2,7 +2,7 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::time::Duration;
 
 use campfire_common::ErrorReport;
-use campfire_net_core::Random;
+use campfire_random::Random;
 use tracing::debug;
 
 use crate::control_schema::ControlSchema;

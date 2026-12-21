@@ -6,12 +6,12 @@ use std::sync::Arc;
 use bytes::{Bytes, BytesMut};
 use campfire_common::Secret;
 use campfire_net_core::Instant;
-use campfire_net_core::Random;
 use campfire_net_packets::{
     ClientEstablish, ConnectionId, Datagram, Establish, Established, Establishing, Outbound,
     Protection, ReadCost, ServerEstablish,
 };
 use campfire_net_payload::UnlinkReason;
+use campfire_random::Random;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::crypto::aws_lc_rs::cipher_suite::{
     TLS13_AES_128_GCM_SHA256, TLS13_CHACHA20_POLY1305_SHA256,

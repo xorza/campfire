@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use campfire_net_core::Random;
+use campfire_random::Random;
 
 use super::*;
 use crate::driven_net::DrivenNet;

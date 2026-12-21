@@ -1,6 +1,6 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use campfire_net_core::Random;
+use campfire_random::Random;
 
 use crate::epoch::Epoch;
 use crate::error::PortMapError;

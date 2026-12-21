@@ -82,7 +82,6 @@ campfire-mode.workspace = true
 campfire-navigation.workspace = true
 campfire-session.workspace = true
 campfire-net-connection.workspace = true
-campfire-net-core.workspace = true
 campfire-net-endpoint.workspace = true
 campfire-net-port-map.workspace = true
 campfire-net-prediction.workspace = true
@@ -163,7 +162,6 @@ fluent-bundle.workspace = true
 # For its sources alone: a play chains its files and its silences as one (02-engine-core.md, A play
 # is one source).
 rodio.workspace = true
-secp256k1 = { workspace = true, features = ["std"] }
 serde = { workspace = true, features = ["derive", "std"] }
 thiserror = { workspace = true, features = ["std"] }
 tracing = { workspace = true, features = ["attributes", "std"] }

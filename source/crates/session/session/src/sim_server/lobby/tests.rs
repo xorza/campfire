@@ -262,8 +262,8 @@ struct Joining {
 impl Joining {
     fn new(lobby: &Lobby) -> Self {
         let granted = DelegationTerms {
-            session_key: TestKey::of(2).x_only_public_key().0,
-            server_key: TestKey::server().x_only_public_key().0,
+            session_key: TestKey::public(&TestKey::of(2)),
+            server_key: TestKey::public(&TestKey::server()),
             session_id: lobby.terms().session_id(),
             seed_contribution: SeedContribution::new([6; 32]),
             expiration: TestKey::NOW + 60,
@@ -282,7 +282,7 @@ impl Joining {
     /// The delegation of the main key of byte `main` to the session key of byte `session`.
     fn delegation(&self, main: u8, session: u8) -> Delegation {
         let terms = DelegationTerms {
-            session_key: TestKey::of(session).x_only_public_key().0,
+            session_key: TestKey::public(&TestKey::of(session)),
             ..self.granted.clone()
         };
         TestKey::delegation(TestKey::of(main), &terms)

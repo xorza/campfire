@@ -5,8 +5,6 @@
 // in none (07-determinism-core.md, One step: an `i128`, rounded once).
 #![warn(clippy::float_arithmetic)]
 
-#[cfg(feature = "internals")]
-mod arena;
 mod events;
 mod match_build;
 mod player_slot_rules;
@@ -33,9 +31,3 @@ pub use crate::session_rules::{
     CheckedTerms, HostChoices, MapPlayerSlots, OfferedTerms, SessionRules,
 };
 pub use crate::sim_vitals::{SimSection, SimVitals};
-
-/// What the test harness builds an arena of.
-#[cfg(feature = "internals")]
-pub mod internals {
-    pub use crate::arena::Arena;
-}

@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use campfire_codec::Json;
 use campfire_common::ErrorReport;
-use campfire_protocol::RelayUrl;
+use campfire_protocol::{Entropy, RelayUrl};
 use rustls::crypto::aws_lc_rs;
 use rustls::pki_types::ServerName;
 use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned};
@@ -33,8 +33,13 @@ impl RelayLink {
     pub(crate) const MAX_MESSAGE: usize = 256 << 10;
 
     /// Opens a link to `url`'s relay, each step waiting at most `wait`: its host's addresses in
-    /// turn, TLS for `wss`, checked against the roots of `webpki-roots`, then the WebSocket.
-    pub(crate) fn open(url: &RelayUrl, wait: Duration) -> Result<Self, LinkError> {
+    /// turn, TLS for `wss`, checked against the roots of `webpki-roots`, then the WebSocket, whose
+    /// key and masks it draws from `entropy`.
+    pub(crate) fn open(
+        url: &RelayUrl,
+        wait: Duration,
+        entropy: Entropy,
+    ) -> Result<Self, LinkError> {
         let addresses = (url.host(), url.port())
             .to_socket_addrs()
             .map_err(LinkError::Resolve)?;
@@ -67,8 +72,8 @@ impl RelayLink {
         } else {
             RelayStream::Plain(tcp)
         };
-        let socket =
-            WebSocket::open(stream, url, Self::MAX_MESSAGE).map_err(LinkError::Handshake)?;
+        let socket = WebSocket::open(stream, url, Self::MAX_MESSAGE, entropy)
+            .map_err(LinkError::Handshake)?;
         Ok(Self { socket })
     }
 

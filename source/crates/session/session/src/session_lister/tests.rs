@@ -2,9 +2,8 @@ use std::mem;
 use std::sync::Mutex;
 
 use bevy_app::{App, Update};
-use campfire_common::{PackageFingerprint, Version};
+use campfire_common::{PackageFingerprint, TlsKey, Version};
 use campfire_host::{Os, SessionTimes};
-use campfire_net_core::TlsKey;
 use campfire_protocol::internals::TestKey;
 use campfire_protocol::{Entropy, ListedSlot, MainKey, NostrEvent, SessionId, SlotHolder};
 use thiserror::Error;

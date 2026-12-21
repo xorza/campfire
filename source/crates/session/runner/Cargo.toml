@@ -10,31 +10,18 @@ kind = "glue"
 
 [features]
 internals = [
-    "dep:campfire-actions",
-    "campfire-actions/internals",
     "campfire-capabilities/internals",
     "campfire-declarations/internals",
     "campfire-log/internals",
-    "dep:campfire-math",
-    "campfire-math/internals",
     "campfire-mode/internals",
     "campfire-package/internals",
     "campfire-players/internals",
     "campfire-protocol/internals",
     "campfire-script/internals",
     "campfire-sim/internals",
-    "dep:campfire-stats",
-    "campfire-stats/internals",
-    "dep:campfire-units",
-    "campfire-units/internals",
-    "dep:campfire-values",
-    "campfire-values/internals",
-    "dep:campfire-vision",
-    "campfire-vision/internals",
 ]
 
 [dependencies]
-campfire-actions = { workspace = true, optional = true }
 campfire-capabilities.workspace = true
 campfire-common.workspace = true
 campfire-declarations.workspace = true
@@ -44,22 +31,22 @@ campfire-package.workspace = true
 campfire-players.workspace = true
 campfire-protocol.workspace = true
 campfire-script.workspace = true
-campfire-math = { workspace = true, optional = true }
 campfire-sim.workspace = true
-campfire-stats = { workspace = true, optional = true }
-campfire-units = { workspace = true, optional = true }
-campfire-values = { workspace = true, optional = true }
 campfire-visibility.workspace = true
-campfire-vision = { workspace = true, optional = true }
 campfire-vitals.workspace = true
 
 bevy_ecs = { workspace = true, features = ["std"] }
-secp256k1 = { workspace = true, features = ["std"] }
 serde = { workspace = true, features = ["derive", "std"] }
 thiserror = { workspace = true, features = ["std"] }
 tracing = { workspace = true, features = ["attributes", "std"] }
 
 [dev-dependencies]
+campfire-actions = { workspace = true, features = ["internals"] }
+campfire-math = { workspace = true, features = ["internals"] }
+campfire-stats = { workspace = true, features = ["internals"] }
+campfire-units = { workspace = true, features = ["internals"] }
+campfire-values = { workspace = true, features = ["internals"] }
+campfire-vision = { workspace = true, features = ["internals"] }
 campfire-names = { workspace = true, features = ["internals"] }
 campfire-abilities = { workspace = true, features = ["internals"] }
 campfire-areas = { workspace = true, features = ["internals"] }

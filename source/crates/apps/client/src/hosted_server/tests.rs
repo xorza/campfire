@@ -103,13 +103,7 @@ fn held(player_slots: &[u32]) -> Vec<ListedSlot> {
         .map(|&player_slot| ListedSlot {
             player_slot: u16::try_from(player_slot).unwrap(),
             holder: SlotHolder::Player {
-                main: MainKey::new(
-                    TestKey::player(player_slot)
-                        .main
-                        .x_only_public_key()
-                        .0
-                        .to_byte_array(),
-                ),
+                main: MainKey::new(TestKey::public(&TestKey::player(player_slot).main).to_bytes()),
                 name: None,
             },
         })

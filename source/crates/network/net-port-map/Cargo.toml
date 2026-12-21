@@ -11,7 +11,7 @@ kind = "io"
 campfire-platform.workspace = true
 campfire-threads.workspace = true
 campfire-common.workspace = true
-campfire-net-core.workspace = true
+campfire-random.workspace = true
 
 httparse.workspace = true
 polling.workspace = true

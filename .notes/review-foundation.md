@@ -698,6 +698,7 @@ The crate graph after the change is the diagram under [The dependency graph](#th
 - **A server's thread is joined within a bound at its stop and at its drop.** `ServerThread`, which both servers of a client's process hold, sets the stop word and joins within `STOP_WAIT` in `stop` and in `Drop`, so a client that drops its server on an error path still lets it publish its log, and no drop waits past the bound. Refused: a drop that sets the word and leaves the thread, the first reading's, under which a launch that fails after the server started exits the process while the server is inside its publish. My own reasoning.
 - **A load's settle waits as long as a journal's sync before it is hung.** A player's load settles the checkpoints on the frame thread, which waited with no bound, so a stalled disk froze the server where the journal's own writer fails at `AppendWriter::HUNG_SYNC`; it now waits that bound and fails as a snapshot's fault does. Refused: the exit's two seconds, which a healthy disk under a burst can pass in play; no bound, under which the frame thread never reaches the hung journal's fault. Source: the bound's own, Linux's hung task detector, as `HUNG_SYNC` cites it.
 - **A thread's end allocates nothing on any OS.** A worker raises its end through a mutex and a condition variable, which std boxes at their first use where the OS has no futex, macOS among them (`std::sys::sync::{mutex,condvar}::pthread`, an `OnceBox`), so the end allocated two blocks of 112 bytes on the job's thread and the allocation audit's sibling-thread test failed on macOS alone; the start now uses both once. Refused: an atomic flag with `park_timeout`, a wake hand-made where std's pair is the canonical timed wait; a test that allows the two, which loses the audit's exact count.
+- **A relay link draws its key, its masks and its waits from the entropy it is given.** RFC 6455 asks a client for "a fresh masking key" for each frame, which "MUST be unpredictable" ([RFC 6455 §5.3](https://www.rfc-editor.org/rfc/rfc6455#section-5.3)), so each mask is a draw of its own, from the OS in a build; a test's fixed entropy pins the handshake's key, each mask and each wait. The lobby's setup holds the `Os` a server's does, its clock and its entropy. Refused: a seeded generator per link, a second source beside `Entropy`; the OS read inside `relays`, which no test can pin.
 - **A consumer holds derived keys, not the root.** HKDF's `info` exists "to bind the derived key material to application- and context-specific information" ([RFC 5869 §3.2](https://www.rfc-editor.org/rfc/rfc5869)); the derivation and its labels are unchanged, so no pin moves.
 - **A setup that owns a key is a function that takes it.** Bevy's `Plugin::build` takes `&self` ([bevy_app `Plugin`](https://docs.rs/bevy_app/latest/bevy_app/trait.Plugin.html)), so a plugin is for what can be read by reference. Refused: `Mutex<Option<Signer>>`, a lock that models a move.
 - **A value is shared only where two threads must both see it.** What a player asks of a local match's pace is shared; the rate its server sustains is the server's own. `SyncCell` is Bevy's own wrapper for a `Send` value one system drains: it "allows making any type unconditionally `Sync` by only providing mutable access" ([bevy_platform `SyncCell`](https://docs.rs/bevy_platform/latest/bevy_platform/cell/struct.SyncCell.html)).
@@ -742,20 +743,6 @@ The first reading listed thirteen more as the owner's. The second took ten on th
 ## Part 2 — Plan
 
 Each batch is one commit, leaves `cargo xtask gate` green, and names the decisions it rewords. A batch that changes the network crates, the server, the host or the client's start also runs `cargo xtask lan`.
-
-### Batch 6 — Vocabulary at the level of its users
-
-After batch 4. `P09-B4` moves `SettingsFile`, which cuts `client-files → protocol`.
-
-Files: `crates/base/{common,random}/`, `crates/network/{net-core,net-port-map,net-udp,net-socket}/`, `crates/session/{protocol,relays,runner,host}/`, `crates/apps/client/`, `crates/test/{harness,rules}/`, `clippy.toml`, `docs/design/02-engine-core.md`.
-
-- [ ] `net-core/src/tls_key.rs` → `common/src/tls_key.rs`; `protocol/Cargo.toml` drops `campfire-net-core`.
-- [ ] `net-core/src/random.rs` → `crates/base/random` (kind `proxy`); `clippy.toml` bans `getrandom`'s functions; `rules`' proxy list and `NO_SIM_DEPENDENCY` gain it; `net-port-map` drops `campfire-net-core`. `random.rs:3-5` — the comment becomes true.
-- [ ] `protocol/src/entropy.rs:16` — a second caller of `getrandom` → `Random::os().fill`.
-- [ ] `relays/src/relay_reader.rs:137`, `web_socket/mod.rs:133,440` — three bare reads of the OS → an `Entropy` each of `RelayReader::start` and `RelayWriter::start` is given; `relays` drops `getrandom`. Callers: the two builders of a lister's writer, the client's lobby, `lan-check`. Test: a fixed entropy gives the exact nonce, mask and first retry wait.
-- [ ] `protocol/src/public_key/{mod.rs,error.rs}` (new) — `protocol`'s public signatures name `XOnlyPublicKey` → `PublicKey`, serde-transparent; `runner`, `host`, `client` and `harness` drop `secp256k1` (`runner/src/session_rules/mod.rs:13`, `host/src/client/server_pin.rs:4`, `host/src/events/listening.rs:6`, `client/src/command_line/mod.rs:14`, `client/src/shell/lobby_listings/mod.rs:3`). Tests: hex, and serde in a text and a binary format, equal `XOnlyPublicKey`'s for a fixed key; 32 bytes that are no point are `PublicKeyError`.
-- [ ] `runner/src/arena.rs`, `runner/Cargo.toml:12,37-53` — a fixture behind six optional dependencies → `runner/tests/arena/mod.rs`, the six as dev-dependencies. *Suspected* that it reads only public items; if not, it goes to `crates/test/harness`.
-- [ ] `docs/design/02-engine-core.md`, One source of OS random bytes — the source is `random`, which `Entropy` and the stack both read.
 
 ### Batch 7 — The server's rate leaves the shared pace, and the console's lines their lock
 
@@ -825,6 +812,8 @@ Documents alone; ends with `cargo rules`.
 - **Batch 5, the lister's port.** The trait is `NostrWriter`, not `ListingWriter`: the lobby's talk publishes through the same `RelayWriter`, whose `give` and `take_failure` are now the trait's alone.
 - **Batch 5, where an IO's plugin is added.** A server's app adds the plugin of its endpoint's IO itself, `ServerAppSetup<Io: DatagramIo>` holding `Endpoint<Io>`, as its build starts the endpoint before it returns, so no app can add it after; a client's is added where its endpoint is inserted, `LocalLink::link`, the client's UDP link and `ProtocolClient::connect`, and none by `SimClientSetup::install`, which knows no link.
 - **Batch 5, the hosted server's first listing.** Its wait for the host's seat is `SessionLister::seated()`, a run condition of the session crate, as `Seat` stays the crate's own.
+- **Batch 6, the arena:** it stays in `runner`, in its tests, as it reads one item past the public ones, `MatchBuild::spec`, which the runner's `internals` gives as `MatchBuild::test_spec` of the zero seed; the harness, the plan's other home, would need the same.
+- **Batch 6, the client's test keys:** `TestKey::numbered` gives the lobby's 257 players their keys, so the client names no key pair of the curve's.
 
 ## Declined
 

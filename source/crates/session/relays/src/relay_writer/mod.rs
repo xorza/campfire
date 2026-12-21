@@ -1,7 +1,7 @@
 use std::num::NonZeroUsize;
 use std::time::{Duration, Instant};
 
-use campfire_protocol::{NostrEvent, NostrWriter, RelayUrl};
+use campfire_protocol::{Entropy, NostrEvent, NostrWriter, RelayUrl};
 use campfire_threads::{CloseWait, Job, LatestWriter, WriterKeeps};
 
 use crate::error::{PublishCause, RelayFailure, RelayPublishError};
@@ -36,14 +36,15 @@ impl RelayWriter {
     /// How long its close waits for its last event to reach the relays.
     pub const CLOSE_WAIT: Duration = Duration::from_secs(2);
 
-    /// A writer to each of `relays`, which keeps at most `most` events it has not sent.
-    pub fn start(relays: Vec<RelayUrl>, most: NonZeroUsize) -> Self {
+    /// A writer to each of `relays`, which keeps at most `most` events it has not sent, and whose
+    /// links draw their random bytes from `entropy`.
+    pub fn start(relays: Vec<RelayUrl>, most: NonZeroUsize, entropy: Entropy) -> Self {
         let mut relays: Vec<WrittenRelay> = (relays.into_iter())
             .map(|url| WrittenRelay { url, link: None })
             .collect();
         let writer = LatestWriter::start(
             Job::RelayWriter,
-            move |event: &NostrEvent| Self::publish(&mut relays, event),
+            move |event: &NostrEvent| Self::publish(&mut relays, event, entropy),
             WriterKeeps {
                 most,
                 close: CloseWait {
@@ -57,10 +58,14 @@ impl RelayWriter {
 
     /// Sends `event` to each of `relays`, opening a link where one has none, and waits for each
     /// relay's answer; the relays that did not take it.
-    fn publish(relays: &mut [WrittenRelay], event: &NostrEvent) -> Result<(), RelayPublishError> {
+    fn publish(
+        relays: &mut [WrittenRelay],
+        event: &NostrEvent,
+        entropy: Entropy,
+    ) -> Result<(), RelayPublishError> {
         let mut failures = Vec::new();
         for relay in relays {
-            if let Err(cause) = Self::publish_to(relay, event) {
+            if let Err(cause) = Self::publish_to(relay, event, entropy) {
                 relay.link = None;
                 failures.push(RelayFailure {
                     relay: relay.url.clone(),
@@ -78,12 +83,16 @@ impl RelayWriter {
     /// Sends `event` to `relay` and waits for its answer. A relay that answers it holds the event,
     /// or one that takes its place, by NIP-01's prefix `duplicate:`, took it: a server restarted
     /// in the second of its last listing signs one the relay keeps the last in place of.
-    fn publish_to(relay: &mut WrittenRelay, event: &NostrEvent) -> Result<(), PublishCause> {
+    fn publish_to(
+        relay: &mut WrittenRelay,
+        event: &NostrEvent,
+        entropy: Entropy,
+    ) -> Result<(), PublishCause> {
         let link = match &mut relay.link {
             Some(link) => link,
-            None => relay
-                .link
-                .insert(RelayLink::open(&relay.url, Self::WAIT).map_err(PublishCause::Link)?),
+            None => relay.link.insert(
+                RelayLink::open(&relay.url, Self::WAIT, entropy).map_err(PublishCause::Link)?,
+            ),
         };
         link.send(RelayCommand::Event(event))
             .map_err(PublishCause::Link)?;

@@ -6,7 +6,7 @@ use crate::verifier::Verifier;
 #[test]
 fn a_results_signature_holds_only_over_it() {
     let server = TestKey::server();
-    let key = server.x_only_public_key().0;
+    let key = TestKey::public(&server);
     let id = SessionId::new([8; 32]);
     let result = SessionResult {
         tick: Tick::new(7),

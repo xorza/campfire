@@ -2,10 +2,11 @@ use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use campfire_common::{DomainHasher, HashDomain, HashOutput};
-use secp256k1::{Keypair, XOnlyPublicKey, schnorr};
+use secp256k1::{Keypair, schnorr};
 use zeroize::Zeroizing;
 
 use crate::entropy::Entropy;
+use crate::public_key::PublicKey;
 use crate::signature::Signature;
 use crate::signed::{self, Signed};
 
@@ -65,8 +66,8 @@ impl Signer {
         Zeroizing::new(self.key.to_secret_bytes())
     }
 
-    pub fn public_key(&self) -> XOnlyPublicKey {
-        self.key.x_only_public_key().0
+    pub fn public_key(&self) -> PublicKey {
+        PublicKey::new(self.key.x_only_public_key().0)
     }
 
     pub const fn entropy(&self) -> Entropy {

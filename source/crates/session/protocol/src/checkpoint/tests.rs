@@ -1,6 +1,5 @@
 use campfire_codec::BinaryError;
 use campfire_common::PlayerSlot;
-use secp256k1::XOnlyPublicKey;
 
 use super::*;
 use crate::checkpoint::log_carry::{CarriedInput, CarriedPlayerSlot};
@@ -11,6 +10,7 @@ use crate::harness::test_key::TestKey;
 use crate::input_chain::InputChain;
 use crate::input_hash::InputHash;
 use crate::main_key::MainKey;
+use crate::public_key::PublicKey;
 use crate::session_id::SessionId;
 use crate::signature::Signature;
 use crate::spill::Spill;
@@ -20,7 +20,7 @@ use crate::verifier::Verifier;
 /// Whether `signature` is `key`'s over `record` of session `session_id`.
 fn signed_by(
     record: &Checkpoint,
-    key: &XOnlyPublicKey,
+    key: &PublicKey,
     session_id: SessionId,
     signature: &Signature,
 ) -> bool {
@@ -29,8 +29,8 @@ fn signed_by(
 
 fn delegation() -> Delegation {
     let terms = DelegationTerms {
-        session_key: TestKey::of(21).x_only_public_key().0,
-        server_key: TestKey::of(41).x_only_public_key().0,
+        session_key: TestKey::public(&TestKey::of(21)),
+        server_key: TestKey::public(&TestKey::of(41)),
         session_id: SessionId::new([8; 32]),
         seed_contribution: SeedContribution::new([6; 32]),
         expiration: TestKey::NOW + 86_400,
@@ -98,7 +98,7 @@ fn a_record_round_trips_and_its_signature_holds_only_over_it() {
         session_id: id,
         record: &record,
     });
-    let key = TestKey::of(41).x_only_public_key().0;
+    let key = TestKey::public(&TestKey::of(41));
     assert!(signed_by(&record, &key, id, &signature));
     assert!(!signed_by(
         &record,
@@ -106,7 +106,7 @@ fn a_record_round_trips_and_its_signature_holds_only_over_it() {
         SessionId::new([9; 32]),
         &signature
     ));
-    let stranger = TestKey::of(42).x_only_public_key().0;
+    let stranger = TestKey::public(&TestKey::of(42));
     assert!(!signed_by(&record, &stranger, id, &signature));
     // A change to any field, the carry's included.
     let changes: [fn(&mut Checkpoint); 5] = [

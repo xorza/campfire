@@ -2,11 +2,12 @@ use bevy_ecs::bundle::{Bundle, NoBundleEffect};
 use bevy_ecs::world::World;
 use campfire_actions::Actions;
 use campfire_capabilities::{Match, MatchKind, Order, Release};
-use campfire_common::{DeclaredName, PlayerSlot, SegmentSeed};
+use campfire_common::{DeclaredName, PlayerSlot};
 use campfire_log::internals::LogCheck;
 use campfire_math::Vec3;
 use campfire_package::ModePackages;
 use campfire_players::Players;
+use campfire_runner::MatchBuild;
 use campfire_script::ScriptFailures;
 use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{MatchRate, SimWorld, StableId};
@@ -16,39 +17,37 @@ use campfire_units::{MapBook, PoolId};
 use campfire_values::{ActionId, ModifierId, Names, PackageIndex, Team};
 use campfire_vision::VisionBook;
 
-use crate::match_build::MatchBuild;
-
 /// An arena: the books of a mode, on its only map, with every book in place but the map's vision
 /// grid, which only `start_seeing` gives, and no mode installed. Its script never runs, so no
 /// `calc_damage` weighs a hit and no map unit spawns, and its match starts with the match's entity
 /// alone. A test spawns its units as the mode spawns them, each of a type the test adds to the
 /// mode, and drives their actions, as the packages hold them.
 #[derive(Debug)]
-pub struct Arena {
+pub(crate) struct Arena {
     packages: ModePackages,
 }
 
 impl Arena {
     /// The arena of `packages`' mode, whose files a test gave the unit types of the units it
     /// spawns and their actions.
-    pub const fn of(packages: ModePackages) -> Self {
+    pub(crate) const fn of(packages: ModePackages) -> Self {
         Self { packages }
     }
 
-    pub const fn packages(&self) -> &ModePackages {
+    pub(crate) const fn packages(&self) -> &ModePackages {
         &self.packages
     }
 
     /// The arena's match at `rate`, for `players` players, which fails its test on any warning it
     /// logs, and keeps every script failure since it began.
-    pub fn start(&self, rate: MatchRate, players: u32) -> Match {
+    pub(crate) fn start(&self, rate: MatchRate, players: u32) -> Match {
         self.start_with(rate, players, VisionBook(None))
     }
 
     /// The arena's match `start` gives, with the map's vision grid and its brush, for `teams`
     /// teams, as the mode's books build them: from its first Vision stage, each team sees what
     /// its units and its reveals show it.
-    pub fn start_seeing(&self, rate: MatchRate, players: u32, teams: usize) -> Match {
+    pub(crate) fn start_seeing(&self, rate: MatchRate, players: u32, teams: usize) -> Match {
         let map = self.packages.map().sections();
         let ground = MapBook::of(map, None).unwrap();
         let vision = VisionBook::of(&ground, map, teams).unwrap();
@@ -61,7 +60,7 @@ impl Arena {
     /// compiled; it starts with the match's entity alone.
     fn start_with(&self, rate: MatchRate, players: u32, vision: VisionBook) -> Match {
         let log = LogCheck::start();
-        let spec = MatchBuild::spec(&self.packages, SegmentSeed::ZERO, rate, players);
+        let spec = MatchBuild::test_spec(&self.packages, rate, players);
         let mut books = self.packages.books(rate);
         books.replace(vision);
         let mut game = Match::new(spec, books, MatchKind::Rules).with_log(log);
@@ -73,7 +72,7 @@ impl Arena {
 
     /// A unit of the mode's type `unit_type` and `team` at `position`, with `parts`, spawned as the
     /// mode spawns one: with the parts its type's books give and its passive.
-    pub fn spawn(
+    pub(crate) fn spawn(
         &self,
         game: &mut World,
         unit_type: &str,
@@ -88,19 +87,19 @@ impl Arena {
     }
 
     /// The action `name` of the arena's package `package`.
-    pub fn action(&self, game: &World, package: &str, name: &str) -> ActionId {
+    pub(crate) fn action(&self, game: &World, package: &str, name: &str) -> ActionId {
         Actions::named(game, self.package(package), name)
             .unwrap_or_else(|| panic!("no action {name} in {package}"))
     }
 
     /// The modifier `name` of the arena's package `package`.
-    pub fn modifier(&self, game: &World, package: &str, name: &str) -> ModifierId {
+    pub(crate) fn modifier(&self, game: &World, package: &str, name: &str) -> ModifierId {
         Stats::modifier(game, self.package(package), name)
             .unwrap_or_else(|| panic!("no modifier {name} in {package}"))
     }
 
     /// The pool `name` of the arena's mode.
-    pub fn pool(&self, name: &str) -> PoolId {
+    pub(crate) fn pool(&self, name: &str) -> PoolId {
         let data = self.packages.data().section_or_default::<ModePoolsData>();
         let pools: Names<PoolId> = Names::unique(data.0.keys().map(DeclaredName::as_str));
         pools
@@ -110,7 +109,7 @@ impl Arena {
 
     /// Runs one tick of `game`, the arena's match, as `SimWorld::step` does, and keeps its
     /// script failures.
-    pub fn step(&self, game: &mut World) {
+    pub(crate) fn step(&self, game: &mut World) {
         game.step();
         let mut kept = game
             .remove_non_send::<ArenaFailures>()
@@ -121,14 +120,14 @@ impl Arena {
 
     /// Runs a tick of `game`, the arena's match, in which player `player_slot` orders each of
     /// `orders`.
-    pub fn tick(&self, game: &mut World, player_slot: u32, orders: &[Order]) {
+    pub(crate) fn tick(&self, game: &mut World, player_slot: u32, orders: &[Order]) {
         let payload = Order::payload(orders);
         game.push_input(PlayerSlot::new(player_slot), &payload);
         self.step(game);
     }
 
     /// Every script failure since `game`, the arena's match, began, in order.
-    pub fn failures<'w>(&self, game: &'w World) -> &'w ScriptFailures {
+    pub(crate) fn failures<'w>(&self, game: &'w World) -> &'w ScriptFailures {
         &game.non_send::<ArenaFailures>().0
     }
 

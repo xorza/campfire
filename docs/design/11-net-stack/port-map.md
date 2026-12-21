@@ -74,7 +74,7 @@ in [UDP research](../../research/udp.md#port-mapping).
 - **The app names the mapping,** which a UPnP router lists by that name.
 - **The draws come from the mapper's `Random`.** A nonce must be unguessable (RFC 6887 §11.2), so
   a build draws from the OS, and a test from a seed, which fixes each nonce and renewal time it
-  checks. `Random` is `net-core`'s, its OS source `getrandom`, the workspace's one. Refused: a copy
+  checks. `Random` is `random`'s, the workspace's one source of the OS's random bytes. Refused: a copy
   of the type in each crate that draws.
 - **The map's sockets and clock are its IO.** A build reaches its gateway and its router through
   the OS's sockets and reads the OS's clock, as its thread waits on sockets ([A real-socket IO

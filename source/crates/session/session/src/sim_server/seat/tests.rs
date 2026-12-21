@@ -154,8 +154,8 @@ fn each_seat_leaves_exactly_what_it_implies_and_a_link_that_ends_holds_none() {
 
     // A lobby's player joined, and views nothing; a lobby's spectator views what it watches.
     let terms = DelegationTerms {
-        session_key: TestKey::of(2).x_only_public_key().0,
-        server_key: TestKey::server().x_only_public_key().0,
+        session_key: TestKey::public(&TestKey::of(2)),
+        server_key: TestKey::public(&TestKey::server()),
         session_id: SessionId::new([4; 32]),
         seed_contribution: SeedContribution::new([6; 32]),
         expiration: TestKey::NOW + 60,

@@ -605,7 +605,7 @@ mod tests {
         let key = TestKey::of(8);
         let seed_chain = SeedChain::new([9; 32], SegmentCount::MIN);
         let terms = SessionTerms {
-            server_key: key.x_only_public_key().0,
+            server_key: TestKey::public(&key),
             tick_hz: NonZeroU32::new(30).unwrap(),
             inputs: InputRules {
                 max_lead: Ticks::new(3),

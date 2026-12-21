@@ -14,7 +14,7 @@ fn the_rules_build_terms_of_the_packages_and_refuse_terms_of_others() {
     // The 3v3 runs from 20 to 60 Hz.
     let packages = TestMode::Moba3v3.packages();
     let rules = SessionRules::of(&packages);
-    let key = XOnlyPublicKey::from_byte_array([8; 32]).unwrap();
+    let key = PublicKey::from_bytes(&[8; 32]).unwrap();
     let commitment = SeedChain::new([7; 32], SegmentCount::MIN).commitment();
     let inputs = InputRules {
         max_lead: Ticks::new(5),

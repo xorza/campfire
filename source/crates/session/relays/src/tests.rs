@@ -2,11 +2,10 @@ use std::num::{NonZeroU32, NonZeroUsize};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use campfire_common::{PackageFingerprint, Version};
-use campfire_net_core::TlsKey;
+use campfire_common::{PackageFingerprint, TlsKey, Version};
 use campfire_protocol::internals::TestKey;
 use campfire_protocol::{
-    ChatText, ListingFields, ListingPhase, ListingTag, LobbyLine, NostrEvent, NostrWriter,
+    ChatText, Entropy, ListingFields, ListingPhase, ListingTag, LobbyLine, NostrEvent, NostrWriter,
     ServerListing, SessionId, Signer,
 };
 
@@ -65,7 +64,11 @@ pub(crate) fn eventually(mut done: impl FnMut() -> bool) -> bool {
 #[test]
 fn a_writer_publishes_its_newest_event_and_a_newer_listing_takes_the_last_one_s_place() {
     let relay = TestRelay::start();
-    let writer = RelayWriter::start(vec![relay.url().clone()], NonZeroUsize::MIN);
+    let writer = RelayWriter::start(
+        vec![relay.url().clone()],
+        NonZeroUsize::MIN,
+        Entropy::Fixed(3),
+    );
     let server = TestKey::server_signer();
     let first = listing(&server, 1, 1, 2, now());
     writer.give(first.clone());
@@ -85,7 +88,11 @@ fn a_reader_holds_the_events_its_filter_takes_from_each_relay_held_before_and_af
     // A listing the first relay holds before the reader subscribes; the second takes one of the
     // mode and one of another after.
     let before = listing(&server, 1, 1, 2, now());
-    let writer_a = RelayWriter::start(vec![held_by_a.url().clone()], NonZeroUsize::MIN);
+    let writer_a = RelayWriter::start(
+        vec![held_by_a.url().clone()],
+        NonZeroUsize::MIN,
+        Entropy::Fixed(3),
+    );
     writer_a.give(before.clone());
     assert!(eventually(|| held_by_a.events().len() == 1));
     let mode = PackageFingerprint::new([1; 32]).to_string();
@@ -93,8 +100,11 @@ fn a_reader_holds_the_events_its_filter_takes_from_each_relay_held_before_and_af
         kinds: vec![ServerListing::KIND, LobbyLine::KIND],
         tags: vec![TagFilter::new(ListingTag::Mode.name(), vec![mode])],
     };
-    let mut reader =
-        RelayReader::start(vec![held_by_a.url().clone(), then_b.url().clone()], &filter);
+    let mut reader = RelayReader::start(
+        vec![held_by_a.url().clone(), then_b.url().clone()],
+        &filter,
+        Entropy::Fixed(3),
+    );
     let mut read = Vec::new();
     assert!(eventually(|| {
         reader.drain(&mut read);
@@ -103,7 +113,11 @@ fn a_reader_holds_the_events_its_filter_takes_from_each_relay_held_before_and_af
     assert_eq!(read, std::slice::from_ref(&before));
     let after = listing(&other, 2, 1, 1, now());
     let other_mode = listing(&other, 3, 2, 1, now());
-    let writer_b = RelayWriter::start(vec![then_b.url().clone()], NonZeroUsize::MIN);
+    let writer_b = RelayWriter::start(
+        vec![then_b.url().clone()],
+        NonZeroUsize::MIN,
+        Entropy::Fixed(3),
+    );
     writer_b.give(other_mode);
     assert!(eventually(|| then_b.events().len() == 1));
     writer_b.give(after.clone());

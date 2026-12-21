@@ -23,7 +23,7 @@ use bevy::picking::events::PointerClick;
 use bevy::picking::pointer::PointerButton;
 use bevy::window::{ExitCondition, WindowCloseRequested, WindowPlugin};
 use campfire_client_files::{LayoutFile, ShellFile};
-use campfire_host::{ClientLayout, KeyFile, Os, UnixClock, exit_code};
+use campfire_host::{ClientLayout, KeyFile, Os, exit_code};
 use campfire_package::{ModeRead, PackageHeader, ShownText, Texts};
 use campfire_package_disk::PackageDir;
 use campfire_store::SecretFile;
@@ -188,7 +188,7 @@ impl ShellPlugin {
             app.insert_resource(LobbyState::new(ShellLobbySetup {
                 relays: settings.relays().to_vec(),
                 mode: mode.mode().package.fingerprint(),
-                clock: UnixClock::System,
+                os: Os::SYSTEM,
                 main,
             }));
             app.insert_resource(binding);

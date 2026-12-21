@@ -8,9 +8,8 @@ use campfire_mode::{
     SlotTeams,
 };
 use campfire_package::ModePackages;
-use campfire_protocol::{InputRules, PlayerSlotPlan, SeedCommitment, SessionTerms};
+use campfire_protocol::{InputRules, PlayerSlotPlan, PublicKey, SeedCommitment, SessionTerms};
 use campfire_visibility::{ModeVisibility, Visibility};
-use secp256k1::XOnlyPublicKey;
 
 use crate::session_rules::error::TermsError;
 
@@ -22,7 +21,7 @@ pub(crate) mod error;
 /// choices of values.
 #[derive(Debug, Clone)]
 pub struct HostChoices<'a> {
-    pub server_key: XOnlyPublicKey,
+    pub server_key: PublicKey,
     pub seed_commitment: SeedCommitment,
     pub tick_hz: NonZeroU32,
     pub inputs: InputRules,

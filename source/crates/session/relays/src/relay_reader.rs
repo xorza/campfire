@@ -3,7 +3,7 @@ use std::sync::{Arc, Condvar};
 use std::time::Duration;
 
 use campfire_common::{ErrorReport, FullJitter};
-use campfire_protocol::{NostrEvent, RelayUrl};
+use campfire_protocol::{Entropy, NostrEvent, RelayUrl};
 use campfire_threads::{Job, Worker, WorkerLock};
 use tracing::debug;
 
@@ -47,6 +47,8 @@ struct ReadRelay {
     url: RelayUrl,
     filter: NostrFilter,
     shared: Arc<ReaderShared>,
+    /// What its links' keys and masks and its waits between them are drawn from.
+    entropy: Entropy,
 }
 
 /// The subscription's id on each relay.
@@ -55,6 +57,18 @@ const SUBSCRIPTION: &str = "campfire";
 /// The waits before a relay's link opens again: each failure doubles their bound from 1 s to
 /// 32 s.
 const RETRIES: FullJitter = FullJitter::new(Duration::from_secs(1), Duration::from_secs(32));
+
+/// The wait after `failures` failures in a row before a link opens again, of the first 8 bytes
+/// `entropy` draws.
+fn retry_wait(entropy: Entropy, failures: u32) -> Duration {
+    let draw = entropy.random();
+    RETRIES.wait(
+        failures,
+        [
+            draw[0], draw[1], draw[2], draw[3], draw[4], draw[5], draw[6], draw[7],
+        ],
+    )
+}
 
 impl RelayReader {
     /// The most events it holds that its holder has not taken.
@@ -69,8 +83,9 @@ impl RelayReader {
     /// How long a worker waits for a message before it looks whether its reader closed.
     const POLL: Duration = Duration::from_millis(100);
 
-    /// A reader of `filter`'s events on each of `relays`, at most `MOST_RELAYS`.
-    pub fn start(relays: Vec<RelayUrl>, filter: &NostrFilter) -> Self {
+    /// A reader of `filter`'s events on each of `relays`, at most `MOST_RELAYS`, whose links and
+    /// waits draw their random bytes from `entropy`.
+    pub fn start(relays: Vec<RelayUrl>, filter: &NostrFilter, entropy: Entropy) -> Self {
         assert!(
             relays.len() <= Self::MOST_RELAYS,
             "{} relays, past the {} a reader reads",
@@ -87,6 +102,7 @@ impl RelayReader {
                     url,
                     filter: filter.clone(),
                     shared: Arc::clone(&shared),
+                    entropy,
                 };
                 Worker::start(Job::RelayReader, move || relay.run())
             })
@@ -133,9 +149,7 @@ impl ReadRelay {
                     debug!(relay = %self.url, error = %report, "a relay's link fails");
                 }
             }
-            let mut random = [0; 8];
-            getrandom::fill(&mut random).expect("the OS gives random bytes");
-            let wait = RETRIES.wait(failures, random);
+            let wait = retry_wait(self.entropy, failures);
             failures = failures.saturating_add(1);
             self.shared
                 .held
@@ -147,7 +161,7 @@ impl ReadRelay {
     /// each event of the subscription until the reader closes, which closes the subscription, or
     /// the link fails or the relay closes the subscription.
     fn read(&self, failures: &mut u32) -> Result<(), LinkError> {
-        let mut link = RelayLink::open(&self.url, RelayReader::OPEN_WAIT)?;
+        let mut link = RelayLink::open(&self.url, RelayReader::OPEN_WAIT, self.entropy)?;
         link.send(RelayCommand::Req {
             subscription: SUBSCRIPTION,
             filter: &self.filter,
@@ -183,5 +197,23 @@ impl ReadRelay {
 
     fn closed(&self) -> bool {
         self.shared.held.lock().closed
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_retry_waits_its_draws_share_of_its_bound() {
+        // Eight bytes of 0x80 are the share 0x8080_8080_8080_8080 / 2^64 = 128/255 (1 - 2^-64) of
+        // the bound: of 1 s at the first failure, 1e9 * 128 / 255 ns less a 2^-64 part, floored,
+        // 501,960,784 ns; at the sixth, the bound is the longest, 32 s, so 32 times as long, less
+        // the floor's part.
+        let entropy = Entropy::Fixed(0x80);
+        assert_eq!(retry_wait(entropy, 0), Duration::from_nanos(501_960_784));
+        assert_eq!(retry_wait(entropy, 5), Duration::from_nanos(16_062_745_098));
+        assert_eq!(retry_wait(entropy, 9), retry_wait(entropy, 5));
+        assert_eq!(retry_wait(Entropy::Fixed(0), 5), Duration::ZERO);
     }
 }

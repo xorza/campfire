@@ -91,9 +91,9 @@ fn the_hash_and_the_signature_cover_every_field_in_their_layout() {
         after_a.as_bytes(),
     ]
     .concat();
-    let key = session_key.x_only_public_key().0;
+    let key = TestKey::public(&session_key);
     let schnorr = schnorr::Signature::from_byte_array(signature.to_bytes());
-    assert_eq!(schnorr::verify(&schnorr, &message, &key), Ok(()));
+    assert_eq!(schnorr::verify(&schnorr, &message, key.curve()), Ok(()));
 
     // Another session, key or head, and the signature does not hold.
     assert!(Verifier::new().verifies(&signature, &key, &chain.signed_head(session)));
@@ -102,7 +102,7 @@ fn the_hash_and_the_signature_cover_every_field_in_their_layout() {
         &key,
         &chain.signed_head(SessionId::new([32; 32]))
     ));
-    let other_key = TestKey::of(22).x_only_public_key().0;
+    let other_key = TestKey::public(&TestKey::of(22));
     assert!(!Verifier::new().verifies(&signature, &other_key, &chain.signed_head(session)));
     chain.extend(Tick::new(0), b"b");
     assert!(!Verifier::new().verifies(&signature, &key, &chain.signed_head(session)));

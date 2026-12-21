@@ -3,7 +3,7 @@ use std::mem;
 
 use aws_lc_rs::digest::{self, SHA1_FOR_LEGACY_USE_ONLY};
 use campfire_codec::Base64;
-use campfire_protocol::RelayUrl;
+use campfire_protocol::{Entropy, RelayUrl};
 use httparse::{EMPTY_HEADER, Header, Response, Status};
 
 use crate::error::SocketError;
@@ -46,10 +46,13 @@ struct PeerClose {
 /// The most headers of a handshake's request or answer.
 const HEADERS: usize = 32;
 
-/// Which end of the WebSocket it is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Which end of the WebSocket it is: a client, which masks each frame it sends by a key it draws
+/// from its entropy (RFC 6455, 5.3), or a server, which masks none and which only the tests' relay
+/// is.
+#[derive(Debug, Clone, Copy)]
 enum SocketEnd {
-    Client,
+    Client(Entropy),
+    #[cfg(feature = "internals")]
     Server,
 }
 
@@ -127,12 +130,17 @@ impl<S: Read + Write> WebSocket<S> {
 
     /// Opens a WebSocket to `url` over `stream`, a client's, by the handshake of RFC 6455, 4.1:
     /// fails on an answer of another status, of no upgrade, of an accept that is not its key's,
-    /// or that names an extension or a subprotocol it did not ask for.
-    pub(crate) fn open(stream: S, url: &RelayUrl, max_message: usize) -> Result<Self, SocketError> {
-        let mut nonce = [0; 16];
-        getrandom::fill(&mut nonce).expect("the OS gives random bytes");
-        let key = Base64::encode(&nonce);
-        let mut socket = Self::new(stream, SocketEnd::Client, max_message);
+    /// or that names an extension or a subprotocol it did not ask for. Its key's nonce and each
+    /// frame's mask are drawn from `entropy`.
+    pub(crate) fn open(
+        stream: S,
+        url: &RelayUrl,
+        max_message: usize,
+        entropy: Entropy,
+    ) -> Result<Self, SocketError> {
+        let draw = entropy.random();
+        let key = Base64::encode(&draw[..16]);
+        let mut socket = Self::new(stream, SocketEnd::Client(entropy), max_message);
         let request = format!(
             "GET {} HTTP/1.1\r\nHost: {}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
              Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n",
@@ -285,7 +293,8 @@ impl<S: Read + Write> WebSocket<S> {
         let fin = first & 0x80 != 0;
         let opcode = Opcode::of(first & 0x0f)?;
         let masked = second & 0x80 != 0;
-        if masked != (self.end == SocketEnd::Server) {
+        // A client reads unmasked frames, a server masked ones (RFC 6455, 5.1).
+        if masked == matches!(self.end, SocketEnd::Client(_)) {
             return Err(SocketError::Mask);
         }
         let (len, mut start) = match second & 0x7f {
@@ -415,11 +424,15 @@ impl<S: Read + Write> WebSocket<S> {
 
     /// Writes one frame of `opcode` and `payload`, the whole message, masked by a client.
     fn write_frame(&mut self, opcode: Opcode, payload: &[u8]) -> Result<(), SocketError> {
-        let mask_bit = if self.end == SocketEnd::Client {
-            0x80
-        } else {
-            0
+        let mask = match self.end {
+            SocketEnd::Client(entropy) => {
+                let draw = entropy.random();
+                Some([draw[0], draw[1], draw[2], draw[3]])
+            }
+            #[cfg(feature = "internals")]
+            SocketEnd::Server => None,
         };
+        let mask_bit = if mask.is_some() { 0x80 } else { 0 };
         self.output.clear();
         self.output.push(0x80 | opcode.bits());
         if let Ok(short) = u8::try_from(payload.len())
@@ -434,11 +447,9 @@ impl<S: Read + Write> WebSocket<S> {
             self.output.push(mask_bit | 0x7f);
             self.output.extend_from_slice(&len.to_be_bytes());
         }
-        let start = self.output.len() + if mask_bit == 0 { 0 } else { 4 };
-        if mask_bit != 0 {
-            let mut mask = [0; 4];
-            getrandom::fill(&mut mask).expect("the OS gives random bytes");
+        if let Some(mask) = mask {
             self.output.extend_from_slice(&mask);
+            let start = self.output.len();
             self.output.extend_from_slice(payload);
             Self::unmask(&mut self.output[start..], mask);
         } else {

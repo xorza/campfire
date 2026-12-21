@@ -14,9 +14,10 @@ use bevy::ui::widget::Text;
 use bevy::window::WindowCloseRequested;
 use bevy::winit::WinitSettings;
 use campfire_common::DeclaredName;
+use campfire_host::UnixClock;
 use campfire_package::Texts;
 use campfire_protocol::internals::TestKey;
-use campfire_protocol::{ListedSlot, ListingFields};
+use campfire_protocol::{Entropy, ListedSlot, ListingFields};
 use campfire_relays::internals::TestRelay;
 use campfire_store::internals::TestDir;
 use campfire_test_packages::TestMode;
@@ -69,7 +70,10 @@ fn lobby_of(clock: &UnixClock, dir: &TestDir, relays: Vec<RelayUrl>, player: u8)
     app.insert_resource(LobbyState::new(ShellLobbySetup {
         relays,
         mode: MODE,
-        clock: clock.clone(),
+        os: Os {
+            clock: clock.clone(),
+            entropy: Entropy::Fixed(3),
+        },
         main: TestKey::client_signer(TestKey::of(player)),
     }));
     app.insert_resource(ShellSettings {
@@ -136,7 +140,7 @@ fn texts(app: &mut App, control: LobbyControl) -> Vec<String> {
 
 /// The name of the test's player `player`'s key.
 fn key_name(player: u8) -> String {
-    let key = MainKey::new(TestKey::of(player).x_only_public_key().0.to_byte_array());
+    let key = MainKey::new(TestKey::public(&TestKey::of(player)).to_bytes());
     PlayerName::of_key(&key).to_string()
 }
 
@@ -269,7 +273,7 @@ fn the_lobby_lists_its_modes_sessions_the_joinable_first_and_keeps_the_chosen_on
         phase: ListingPhase::Playing,
         ..fields(3, "arena", 0)
     };
-    let main = |player: u8| MainKey::new(TestKey::of(player).x_only_public_key().0.to_byte_array());
+    let main = |player: u8| MainKey::new(TestKey::public(&TestKey::of(player)).to_bytes());
     let bot = |player_slot, name: &str| ListedSlot {
         player_slot,
         holder: SlotHolder::Bot {
