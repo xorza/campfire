@@ -1,3 +1,5 @@
+part MatchEntity LoweredSamples
+part MatchEntity PlayArea
 part BodyUnit Facing
 part BodyUnit SpawnPoint
 part BodyUnit StatusTags
@@ -10,8 +12,6 @@ part BodyUnit Lifespan
 part BodyUnit Destination
 part BodyUnit Leaving
 part BodyUnit WalkPace
-part MatchEntity LoweredSamples
-part MatchEntity PlayArea
 part Player PlayerResources
 part Player CommandedUnits
 part Player PlayerCooldowns

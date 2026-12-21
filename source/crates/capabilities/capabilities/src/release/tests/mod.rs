@@ -139,10 +139,10 @@ fn a_match_without_scripts_installs_no_host_or_ai_and_the_core_its_actions_and_p
         let names: Vec<&str> = types.iter().map(|ty| ty.name).collect();
         for name in [
             "players.held_out",
-            "players.match",
             "players.out_of_play",
             "players.player",
             "players.resources",
+            "units.match",
         ] {
             assert!(names.contains(&name), "{name}");
         }

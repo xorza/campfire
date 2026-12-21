@@ -5,15 +5,14 @@ use campfire_common::{EnumAll, PlayerSlot};
 use campfire_declarations::{
     Declarations, EntityParts, InstallCx, KindVisitor, Module, ModuleSystems, SetPlace,
 };
-use campfire_sim::{Breach, Capability, Either, SimEdgeSystems, SimSystems, StableId};
-use campfire_units::{LoweredSamples, MapBook, PlayArea, UnitEntity, UnitsWorld};
-use campfire_values::{Relations, ResourceId, Team};
+use campfire_sim::{Capability, Either, SimEdgeSystems, SimSystems, StableId};
+use campfire_units::{MatchEntity, UnitEntity, UnitsWorld};
+use campfire_values::{ResourceId, Team};
 
 use crate::bot_plays::BotPlays;
 use crate::commanded_units::CommandedUnits;
 use crate::held_at_start::{HeldAtStart, PlayerSlotHolder, StartingPlayerSlot};
 use crate::held_out::HeldOut;
-use crate::match_entity::MatchEntity;
 use crate::mode_plays::ModePlays;
 use crate::out_of_play::OutOfPlay;
 use crate::player::Player;
@@ -63,7 +62,6 @@ impl Module for Players {
         d.book::<ResourceBook>(ResourceBook::build);
         d.names::<ResourceId>(ResourceBook::name_table);
         Self::kinds(d);
-        d.component::<MatchEntity>();
         d.component::<Player>();
         d.component::<HeldOut>();
         d.component::<ModePlays>();
@@ -78,16 +76,6 @@ impl Module for Players {
         d.call_extension::<PlayersCall>();
         d.require::<Player, Team>();
         d.host::<Team, Either<UnitEntity, Player>>();
-        d.host::<Relations, MatchEntity>();
-        d.host::<LoweredSamples, MatchEntity>();
-        d.host::<PlayArea, MatchEntity>();
-        // The match holds the samples its buildings lowered (04-capabilities/00-overview.md, A
-        // building flattens the ground under it).
-        d.part::<MatchEntity, LoweredSamples>(|_| Some(LoweredSamples::default()));
-        d.part::<MatchEntity, PlayArea>(|at| {
-            Some(PlayArea::start(at.world().resource::<MapBook>()))
-        });
-        d.check::<MatchEntity>(Self::match_spawned);
         d.part::<Player, PlayerResources>(|at| {
             Some(PlayerResources::new(at.world().declared_resources()))
         });
@@ -103,18 +91,10 @@ impl Module for Players {
 }
 
 impl Players {
-    /// Visits the kinds of the players' and the match's entities, which state types name as
-    /// their host.
+    /// Visits the kinds of the players' entities, which state types name as their host.
     fn kinds<V: KindVisitor>(v: &mut V) {
-        v.kind::<MatchEntity>();
         v.kind::<Player>();
         v.state::<Player, OutOfPlay>();
-    }
-
-    /// Whether the match's entity stands, as every match that started spawns it, so no system
-    /// finds it missing.
-    fn match_spawned(world: &World) -> Result<(), Breach> {
-        Breach::of_match(world.match_entity().is_some())
     }
 
     /// Spawns the match's entity, then each player's, in player slot order, `player_slots` giving

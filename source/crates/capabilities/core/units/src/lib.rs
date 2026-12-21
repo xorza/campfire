@@ -94,6 +94,7 @@ pub use crate::kind::entity_filters::{Acting, Casting, NotCasting, Sighted, Unit
 pub use crate::kind::entity_kinds::EntityKinds;
 pub use crate::kind::firing_rider::FiringRider;
 pub use crate::kind::leader::Leader;
+pub use crate::kind::match_entity::MatchEntity;
 pub use crate::kind::owner::Owner;
 pub use crate::kind::seeing_rider::SeeingRider;
 pub use crate::kind::tie_driver::TieDriver;

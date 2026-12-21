@@ -4,9 +4,9 @@ use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
 use campfire_common::DeclaredName;
-use campfire_players::MatchEntity;
 use campfire_sim::SimComponent;
 use campfire_states::{Replication, SentOnChange};
+use campfire_units::MatchEntity;
 use campfire_visibility::DataKind;
 use serde::{Deserialize, Serialize};
 

@@ -24,11 +24,21 @@ pub struct PlayersCall {
     /// play, made at the first call.
     players: Option<QueryState<PlayerParts>>,
     resources: Vec<PlayerResources>,
-    held: Vec<bool>,
-    bots: Vec<bool>,
-    outs: Vec<bool>,
-    played: Vec<bool>,
+    facts: Vec<PlayerFacts>,
     written: bool,
+}
+
+/// What a batch's calls read of a player as the batch begins, which only a call's effects change.
+#[derive(Debug, Clone, Copy, Default)]
+struct PlayerFacts {
+    /// Whether a player or a bot held its player slot as the match started.
+    held: bool,
+    /// Whether a bot plays it.
+    bot: bool,
+    /// Whether it is out of play.
+    out: bool,
+    /// Whether the mode plays it.
+    played: bool,
 }
 
 /// The parts of a player the call reads.
@@ -58,25 +68,29 @@ impl PlayersCall {
     /// Whether a player or a bot held `player_slot` as the match started; `None` for a player the
     /// session lacks, or in a match with no mode.
     pub fn is_held(&self, player_slot: PlayerSlot) -> Option<bool> {
-        self.held.get(player_slot.index()).copied()
+        self.facts(player_slot).map(|facts| facts.held)
     }
 
     /// Whether a bot plays `player_slot`, as `BotPlays` marks it; `None` for a player the session
     /// lacks, or in a match with no mode.
     pub fn is_bot(&self, player_slot: PlayerSlot) -> Option<bool> {
-        self.bots.get(player_slot.index()).copied()
+        self.facts(player_slot).map(|facts| facts.bot)
     }
 
     /// Whether player `player_slot` is out of play, as the last tick's end derived it; `None` for a
     /// player the session lacks, or in a match with no mode.
     pub fn is_out(&self, player_slot: PlayerSlot) -> Option<bool> {
-        self.outs.get(player_slot.index()).copied()
+        self.facts(player_slot).map(|facts| facts.out)
     }
 
     /// Whether the mode plays player `player_slot`, as `ModePlays` marks it; `None` for a player
     /// the session lacks, or in a match with no mode.
     pub fn is_played(&self, player_slot: PlayerSlot) -> Option<bool> {
-        self.played.get(player_slot.index()).copied()
+        self.facts(player_slot).map(|facts| facts.played)
+    }
+
+    fn facts(&self, player_slot: PlayerSlot) -> Option<PlayerFacts> {
+        self.facts.get(player_slot.index()).copied()
     }
 }
 
@@ -96,31 +110,21 @@ impl CallExtension for PlayersCall {
 
     /// Reads the holders, the bots, the outs and the players the mode plays, as the batch begins.
     fn begin_batch(&mut self, world: &World) {
-        let mut held = std::mem::take(&mut self.held);
-        let mut bots = std::mem::take(&mut self.bots);
-        let mut outs = std::mem::take(&mut self.outs);
-        let mut played = std::mem::take(&mut self.played);
-        held.clear();
-        bots.clear();
-        outs.clear();
-        played.clear();
-        for (player, _, is_held, is_bot, out, is_played) in self.players(world).iter_manual(world) {
+        let mut facts = std::mem::take(&mut self.facts);
+        facts.clear();
+        for (player, _, held, bot, out, played) in self.players(world).iter_manual(world) {
             let at = player.player_slot().index();
-            if at >= held.len() {
-                held.resize(at + 1, false);
-                bots.resize(at + 1, false);
-                outs.resize(at + 1, false);
-                played.resize(at + 1, false);
+            if at >= facts.len() {
+                facts.resize(at + 1, PlayerFacts::default());
             }
-            held[at] = is_held;
-            bots[at] = is_bot;
-            outs[at] = out;
-            played[at] = is_played;
+            facts[at] = PlayerFacts {
+                held,
+                bot,
+                out,
+                played,
+            };
         }
-        self.held = held;
-        self.bots = bots;
-        self.outs = outs;
-        self.played = played;
+        self.facts = facts;
     }
 
     /// Reads the resources, which an earlier call's effects of the batch change.

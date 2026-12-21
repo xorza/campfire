@@ -37,6 +37,7 @@ use crate::index::unit_tracker::UnitTracker;
 use crate::kind::avatar::Avatar;
 use crate::kind::dead::Dead;
 use crate::kind::firing_rider::FiringRider;
+use crate::kind::match_entity::MatchEntity;
 use crate::kind::owner::Owner;
 use crate::kind::seeing_rider::SeeingRider;
 use crate::kind::unit_entity::UnitEntity;
@@ -74,6 +75,7 @@ use crate::types::unit_type_book::UnitTypeBook;
 use crate::types::unit_type_core::{TypeParamsData, TypeStateData, TypeTagsData};
 use crate::types::unit_types::UnitTypes;
 use crate::unit_ticks::UnitTicks;
+use crate::units_world::UnitsWorld;
 
 /// The core's steps, the first and the last of each tick, which every module's start and end of
 /// the tick sit at.
@@ -182,6 +184,7 @@ impl Module for Units {
         d.component::<StatusTags>();
         d.component::<Team>();
         d.component::<UnitEntity>();
+        d.component::<MatchEntity>();
         d.component::<UnitType>();
         d.component::<UnitState<AudienceNone>>();
         d.component::<UnitState<AudienceOwner>>();
@@ -231,6 +234,16 @@ impl Module for Units {
         d.book::<MapBook>(MapBook::build);
         d.component::<LoweredSamples>();
         d.component::<PlayArea>();
+        d.host::<Relations, MatchEntity>();
+        d.host::<LoweredSamples, MatchEntity>();
+        d.host::<PlayArea, MatchEntity>();
+        // The match holds the samples its buildings lowered (04-capabilities/00-overview.md, A
+        // building flattens the ground under it).
+        d.part::<MatchEntity, LoweredSamples>(|_| Some(LoweredSamples::default()));
+        d.part::<MatchEntity, PlayArea>(|at| {
+            Some(PlayArea::start(at.world().resource::<MapBook>()))
+        });
+        d.check::<MatchEntity>(Self::match_spawned);
         d.cache::<MatchGround>();
         d.cache::<MatchDecks>();
         d.book::<ScriptBook>(ScriptBook::build);
@@ -318,8 +331,10 @@ impl Units {
         Ok(bodies.build())
     }
 
-    /// Visits each kind of entity of the core's units, which state types name as their host.
+    /// Visits each kind of entity of the core's units and the match's, which state types name as
+    /// their host.
     fn kinds<V: KindVisitor>(v: &mut V) {
+        v.kind::<MatchEntity>();
         v.kind::<BodyUnit>();
         v.state::<BodyUnit, Dead>();
         v.state::<BodyUnit, ForcedMove>();
@@ -330,6 +345,12 @@ impl Units {
         v.state::<BodyUnit, Orphaned>();
         v.state::<BodyUnit, Disguise>();
         v.kind::<DeliveryEntity>();
+    }
+
+    /// Whether the match's entity stands, as every match that started spawns it, so no system
+    /// finds it missing.
+    fn match_spawned(world: &World) -> Result<(), Breach> {
+        Breach::of_match(world.match_entity().is_some())
     }
 
     /// Whether every unit's team is one the mode has, as a team the mode lacks has no place in

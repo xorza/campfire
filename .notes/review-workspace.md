@@ -158,7 +158,7 @@ Each part's own decisions, with their sources, are in its section of Part 3. The
 
 The batches are those of Part 3, named `P<part>-B<n>`, in the order below. A batch keeps its part's files and items. Each batch ends as AGENTS.md's Workflow says: `cargo xtask check`, the tests of its packages, then `cargo xtask gate` before its commit. Waves go most impactful first. Within a wave, batches are independent unless an arrow says otherwise.
 
-6. **Types and one route:** P03-B4, P02-B3, P02-B4, P02-B5, P04-B3, P08-B7, P09-B2 → P09-B3, P09-B4, P12-B2, P12-B3, P12-B4, P12-B5, P13-B3, P13-B4, P13-B5, P13-B6, P14-B3, P14-B5, P06-B3, P14-B9.
+6. **Types and one route:** P02-B3, P02-B4, P02-B5, P04-B3, P08-B7, P09-B2 → P09-B3, P09-B4, P12-B2, P12-B3, P12-B4, P12-B5, P13-B3, P13-B4, P13-B5, P13-B6, P14-B3, P14-B5, P06-B3, P14-B9.
 7. **Granularity and layout:** P06-B4, P14-B4, P12-B6 → P12-B7, P12-B8, P12-B9, P12-B10, P13-B7, P13-B8, P13-B9, P13-B10, P15-B4 → P15-B5, P02-B6, P07-B6, P05-B4.
 8. **Small items:** P01-B1, P01-B2, P01-B3, P02-B7, P02-B8, P03-B5, P04-B5, P04-B6, P04-B7, P06-B5, P07-B5, P09-B5, P09-B6, P09-B7, P10-B4, P11-B4, P14-B8, P15-B6, P12-B11.
 
@@ -724,31 +724,19 @@ Scope: `source/crates/capabilities/core/{script,declarations,values,players,visi
 
 The part is in good health. The Rhai sandbox is a raw engine with every limit set explicitly, each pinned by a test, and a manifest's limits stop at the engine's ceiling. Operation counting is deterministic, and native list work is charged to the call. A bot's memory holds data alone, and a stale unit handle fails its call with `ApiError::Stale` in every build. `Declarations` has no default methods, there are no production module cycles, and errors and data are typed at the boundary. The first batches carried out the review's R1, R2 and R5, and F12, F13, F15, F16 and the enum half of F14; what remains comes from two root causes:
 
-1. **R4: some declarations live in the wrong crate.** `MatchEntity` sits in `players`, above `units`, so one part of `units` is declared by two modules.
-
 #### 2. Findings
-
-##### R4: declarations in the wrong home
-
-- **F9.** `players/src/players.rs:82-87,174` with `units/src/units.rs:232-233`.
-  - Lens: Structure (one declaration per part).
-  - Defect: `LoweredSamples` and `PlayArea` are `units`' state: `units` declares their components. Their host rule and spawn part are declared by `players`, because the `MatchEntity` kind lives in `players`, and `players` depends on `units`.
-  - One part is therefore declared by two modules. This breaks *What a module adds is declared once* (AGENTS.md Direction). A new map part on the match must edit `players`.
 
 ##### Other: interfaces, idiom, shared ownership, granularity
 
 - **F14.** `script/src/scripts/data_tree/mod.rs` (11 sites) and `script/src/scripts/script_failures.rs:55,87`.
   - Lens: Code (named conversions).
   - Defect: widening `u32 as usize`, where `usize::try_from(…).expect(…)` names the conversion. The enum indices of the review's F14 are named since the first batches.
-- **F17.** `players/src/players_call.rs:22-31,98-124`.
-  - Lens: Structure (granularity).
-  - Defect: `held`, `bots`, `outs` and `played` are four `Vec<bool>`, always cleared, resized and filled together from one query row. That is one record split in four, with four resizes each time a new slot appears. It should be one `Vec<PlayerFacts>`.
 
 `MatchNames`' vacuous team predicates before a mode sets the teams, the review's F11, are in the issue log, under Names.
 
 **Cycles.** I built the module graph from `crate::` paths, gated code excluded. Each crate in the part, and `script/src/scripts` and `scripts/view` one level down, has none. The one apparent cycle, `declarations` `section` ↔ `unit_defaults`/`unit_type_data`, comes only from `section/section_readers/tests.rs`.
 
-**Crate layering.** `players → units`, `deliveries → actions, units`, `declarations → script, states`, `names → values`, `values →(ecs) sim, states`. All are same layer or lower. F9 is a placement problem inside the core layer, not a manifest breach.
+**Crate layering.** `players → units`, `deliveries → actions, units`, `declarations → script, states`, `names → values`, `values →(ecs) sim, states`. All are same layer or lower.
 
 #### 3. Shared ownership
 
@@ -772,21 +760,6 @@ The part is in good health. The Rhai sandbox is a raw engine with every limit se
 
 ##### Data structures
 
-```rust
-// units/src/match_entity.rs  (moved from players)
-#[derive(Component, …)] pub struct MatchEntity;
-```
-
-- **Declarations.** `Units::declare` takes `kind::<MatchEntity>()`, `host::<LoweredSamples|PlayArea, MatchEntity>()`, `part::<MatchEntity, …>`, and the `match_spawned` check.
-- **Spawn.** `Players::spawn_match` keeps spawning the match's entity through `EntityParts::<MatchEntity>`, as players spawn after it.
-
-```rust
-// players/src/players_call.rs
-#[derive(Debug, Clone, Copy, Default)]
-struct PlayerFacts { held: bool, bot: bool, out: bool, played: bool }
-pub struct PlayersCall { players: Option<QueryState<PlayerParts>>, resources: Vec<PlayerResources>, facts: Vec<PlayerFacts>, written: bool }
-```
-
 These types stay unchanged: `ScriptHost`, `CallMeter`, `Ctx`, `View`, `ViewRows`, `ViewColumns`, `ScriptApi`, `ApiBuilder`, `ScriptMemory`, `ScriptLimits`, `Declarations`, `Module`, `InstallCx`, `ById`, `MatchNames`, `Names`, `Visibility`, `TickSelects`.
 
 ##### Ownership graph
@@ -801,30 +774,10 @@ Match World (sim thread)                         ownership
 ├─ non-send Ctx = shared Rc<CtxShared> (kept: Rhai tag)
 │  ├─ owns RefCell<Frame>
 │  └─ owns View = shared Rc<ViewFields> (kept: handles)
-├─ entity MatchEntity  (kind of `units`)  ─ parts LoweredSamples, PlayArea (declared by `units`)
 └─ resource MatchNames ─ shared Arc<PackageNames> (kept)
 ```
 
-##### Module layout
-
-- `units/src/match_entity.rs` is new; `players/src/match_entity.rs` goes.
-- Dependencies: `players → units` is unchanged.
-- No module cycle appears.
-
-##### Decisions
-
-- **`MatchEntity` lives in `units`, the lowest module whose parts ride on it.** Refused:
-  - the map parts moved to `players`, which puts the map's state outside the module that owns the map;
-  - `MatchEntity` in `declarations`, a layer of no kinds.
-
 #### 5. Plan
-
-##### Batch 4: declarations in their homes
-
-Files: `units/src/{match_entity.rs,units.rs,lib.rs}`, `players/src/{players.rs,match_entity.rs,lib.rs,players_world.rs}`, `docs/design/02-engine-core.md` (Modules table text, if it names where the match entity lives).
-
-- [ ] `players/src/players.rs:82-87,174`: a units part is declared by players (F9). Move `MatchEntity` and its spawn-time parts and check to `units`.
-- [ ] `players/src/players_call.rs:22-124`: four parallel vectors (F17). Make one `Vec<PlayerFacts>`.
 
 ##### Batch 5: named widenings
 

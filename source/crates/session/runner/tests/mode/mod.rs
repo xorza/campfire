@@ -18,7 +18,7 @@ use campfire_mode::{
 };
 use campfire_names::MatchNames;
 use campfire_navigation::{NavigationBook, OnPath, PathEnd, Route};
-use campfire_players::{MatchEntity, OutOfPlay, Player, PlayerResources, PlayersWorld};
+use campfire_players::{OutOfPlay, Player, PlayerResources, PlayersWorld};
 use campfire_production::{Queued, TrainQueue};
 use campfire_progression::{Experience, Points, TrackSet};
 use campfire_runner::MatchBuild;
@@ -38,7 +38,8 @@ use campfire_test_packages::{Edit, PackageTree, TestMode};
 use campfire_units::internals::Spawn;
 use campfire_units::{
     AudienceAll, AudienceNone, Body, Dead, Destination, Facing, HeldPlayerUnits, Life, Lifespan,
-    MapBook, MapPoint, MetricData, MoveStep, Owner, PlayArea, PoolId, Units, UnitsWorld,
+    MapBook, MapPoint, MatchEntity, MetricData, MoveStep, Owner, PlayArea, PoolId, Units,
+    UnitsWorld,
 };
 use campfire_values::{
     ActionId, DamageKind, ModifierId, Names, PackageIndex, PathId, Rank, Relation, Relations,

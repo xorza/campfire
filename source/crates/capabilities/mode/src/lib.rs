@@ -19,9 +19,7 @@ use campfire_declarations::{
 };
 use campfire_names::MatchNames;
 use campfire_navigation::{NavigationBook, OnPath, Walker, WalkerOnPath};
-use campfire_players::{
-    MatchEntity, Player, PlayerSlotHolder, Players, PlayersWorld, StartingPlayerSlot,
-};
+use campfire_players::{Player, PlayerSlotHolder, Players, PlayersWorld, StartingPlayerSlot};
 use campfire_production::{
     LimitBook, LimitData, ModeLimitsData, Production, ProductionSystems, TypeLimits,
 };
@@ -32,7 +30,8 @@ use campfire_script::{
 use campfire_sim::{Breach, Capability, IdAllocator, SimSystems, SimTick};
 use campfire_units::{
     AudienceAll, AudienceNone, AudienceOwner, AudienceTeam, BodyForm, Dead, LeaveCallbacks, Life,
-    MapBook, RegionBook, ScriptBook, SpawnAt, SpawnBatch, Spawner, UnitEntity, UnitsSystems,
+    MapBook, MatchEntity, RegionBook, ScriptBook, SpawnAt, SpawnBatch, Spawner, UnitEntity,
+    UnitsSystems,
 };
 use campfire_values::{Allegiance, Relations, Scalar, UnitType};
 use campfire_vision::VisionSystems;
