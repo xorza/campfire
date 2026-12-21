@@ -53,7 +53,6 @@ Each root cause shows across several parts, and the target removes each one stru
 
    **Target:** a restored part is checked by the same predicate its live counterpart relies on. Every queue, list and package-set limit states its bound, and reaching that bound is a handled case.
 3. **Order is taken from storage or arrival instead of a stated key.** Examples:
-   - A mode's order sends the first unit's resolved directive to its whole group (04).
 
    **Target:** `Ordered` everywhere the structural rule names (02-engine-core.md, Structural rules).
 4. **Threads that must not wait do wait.** Examples:
@@ -135,7 +134,6 @@ Rated as described under [Scope and method](#scope-and-method). Each part's sect
 
 | Part | Where | Defect, and what would confirm it |
 | --- | --- | --- |
-| 04 | `capabilities/src/order/order_effect.rs:103-125` | A group gets its first unit's resolved directive, so a second builder may get the first builder's place. |
 | 11 | `net-socket/src/udp_io.rs:181` | A persistent poller error spins the IO thread at full CPU. |
 | 07 | `vision/src/stealths.rs:66` | `expect` on a `StealthRider` that a rider leaving after `Lead` leaves stale. |
 | 08 | `ChainHistory`; `RelayWriter`; the relays tests' `eventually` | 32 B per input without bound when no receipts come (a server with no data directory gives none: `receipts.rs:46-58`, `lobby/mod.rs:248`); k × 5 s of delay with k dead relays; a flaky 1 s wait. |
@@ -199,7 +197,7 @@ Each part's own decisions, with their sources, are in its section of Part 3. The
 
 The batches are those of Part 3, named `P<part>-B<n>`, in the order below. A batch keeps its part's files and items. Each batch ends as AGENTS.md's Workflow says: `cargo xtask check`, the tests of its packages, then `cargo xtask gate` before its commit. Waves go most impactful first. Within a wave, batches are independent unless an arrow says otherwise.
 
-2. **Wrong results in play:** P04-B1, P14-B1, P14-B2, P12-B1, P13-B1, P13-B2.
+2. **Wrong results in play:** P14-B1, P14-B2, P12-B1, P13-B1, P13-B2.
 3. **Threads that must not wait:** P08-B1, P08-B2; P10-B3 → P08-B3; P11-B3.
 4. **Checks that prove they ran:** P15-B1, P15-B2, P15-B3, P07-B2.
 5. **Deltas instead of rebuilds:** P02-B2 → P02-B2b, P05-B2, P05-B3, P07-B3, P07-B4, P04-B4, P10-B2, P14-B6, P14-B7, P09-B1, P08-B4, P08-B5, P08-B6.
@@ -231,6 +229,8 @@ The user took these, each folded into its part with its options refused; the fir
 
 ## Changed
 
+- **P04-B1, `order_effect.rs:103-125`, the test of a mode order's groups.** The grouping is `UnitTakes::commands`, tested on the units' resolved directives: two places interleaved by id, a unit named twice, another action slot and another owner, in place of two builders at two heights, as the places they find are `BuildPlaces::nearest`'s, which its own tests hold.
+
 - **P06-B1, `grants.rs`, `grant_pass.rs` and `held_pass.rs`, the grant runs and the aura's visits in stable-id order.** Not taken: `ModifierCues::run` sorts its cues by carrier, modifier and source, and the cues are all a grant or an aura pass hands on in its order, as each unit's apply touches only its own modifiers and the due indexes, which order by tick and stable id; the sort at the one consumer covers both passes and every later source.
 
 - **P06-B1, the shuffle's test and the mines' order test.** The archetype shuffle runs in `ReplayRecord::tick`, after each tick of every scripted match and of each Zero Hour play under `--record`, so the replay of the unshuffled log names the tick an order reaches the state, in place of a test of its own; the proving match's shuffle test goes. The mines' order is tested by their spends' `on_damage_taken`, as `TestWeapon` has no `ends`.
@@ -242,6 +242,10 @@ The user took these, each folded into its part with its options refused; the fir
 - **P05-B1, `unit_order.rs:562-574`, `UnitOrder::holds_in`.** It also checks a held wander against the mode's `[wander]`, as `wandering.rs` panics on a wander a mode keeps none of, and a slot's target and an attack's aim against the bound of a place, which the action they start holds; the hunt, guard and wander checks share one function each with their parts' checks.
 
 ## Declined
+
+- **P04-B1, `bot_api.rs:232,241`, a `ScriptText` per candidate action.** `ViewNames::name` gives a clone of the view's cached text, a count of its `Rc`, not an allocation, so the compare allocates nothing.
+
+- **P04-B1, `queued_place.rs:8`, `QueuedPlace` to `QueuedGround`.** The word reaches past the type: `OrderRefs::Place`, which it fills, `LoadedPlace`, `BuildPlaces`, `PlaceSearch` and `RefMap::place` name a build's location alike, so one rename leaves the word two ways; the whole is an issue-log entry (Units).
 
 - **P03-B1, `view/unit.rs:344-346`, `Unit::read` split into `UnitFacts` and `read_admitted` (F8).** The one field past `DataKind::Unit` a handle's read reaches is `spawn`, read once and admitted first; nesting the row puts `row.facts.` before about a hundred reads of the unit's own facts in fourteen files, a cost to every reader past the one field it guards.
 
@@ -1086,9 +1090,8 @@ Both crates are in good shape where it counts most. The release's module walk is
 
 - **Knowledge of individual modules or kinds is hand-written in the glue instead of declared once.** Examples: `LoadNames::has`'s list of kinds, and the bot module's capability being stated twice in disagreeing forms. Some fixtures sit in the umbrella crate although they need no crate above their own.
 - **Computations are copied rather than shared.** Activity/stuck classification exists three times, the cost-target lookup twice, the decision to load test modifiers twice, and several test helpers are duplicated.
-- **Script-driven work pays per item.** `can_start` allocates per candidate; the income pass polls every income unit each tick.
-- **One group-key bug is plausible.** A mode's order applies the first unit's resolved directive to every unit of its group.
-- **Names and docs have drifted.** There is a bare `slot`, a world location called a place, misplaced or merged doc comments, and genre words.
+- **Script-driven work pays per item.** The income pass polls every income unit each tick.
+- **Names and docs have drifted.** There are misplaced or merged doc comments, and genre words.
 - **Tests:** they use inexact asserts in places, and per-file payload helpers sit beside `Match::step_orders`.
 
 #### 2. Findings
@@ -1131,21 +1134,12 @@ Both crates are in good shape where it counts most. The release's module walk is
 
 ##### C. Script-driven state and work without a bound or with a cost per item
 
-- `crates/capabilities/capabilities/src/bot/bot_api.rs:232` and `:241` — Resources — `ScriptText::from(names.name(held)) == *action` builds a Rhai string for every candidate action. That is one heap allocation (the `Rc` behind `ImmutableString`) per action in the unit's slots, per `can_start`/`can_start_unpaid` call. A bot that checks each of its units' actions every think pays (units × actions) allocations per think, all avoidable with a `&str` comparison.
 - `crates/capabilities/mode/src/income_clock.rs:118-170` — Resources/Direction — `IncomeClock::pay` walks every unit of an income each tick. It reads its owner to detect a capture and its clock to find a due period. Direction says "a pass visits what changed".
   - The engine already has both mechanisms: `TimedProcess` with `DueIndex` (used by `combat::Respawn`, `Decay`, `Deployment`, `PulseTimes`, `areas::Area`), and the side-change path, `UnitsWorld::change_side`, which runs `LeaveCallbacks` with `LeaveCause::Owner` (`core/units/src/units_world/mod.rs:141-148`).
   - Cost: one query item plus one 32-byte clock copy per income unit per tick. Small at Zero Hour's scale (tens of units), but it is the one per-tick poll in the mode.
 
-##### D. Group key of a mode's order
-
-- `crates/capabilities/capabilities/src/order/order_effect.rs:103-125` — Bugs — units are grouped by `(player_slot, slot)`, and each group sends `group[0].directive` to every unit. Each unit's directive was resolved separately by `UnitRefs`, and the doc says a searched build place is one "which each builder runs" (`mode_refs.rs:50-52`).
-  - `BuildPlaces::nearest` searches at the builder's own height and with its own placer (`production/src/build_places.rs:69-77`). Two builders of one owner and one slot can therefore resolve different places, and the second then builds at the first's place.
-  - PLAUSIBLE. Confirm with two builders of one player at different heights (a deck) given one `ctx.order` with a `near` place.
-
 ##### E. Names and docs
 
-- `crates/capabilities/capabilities/src/order/order_effect.rs:31` and `order/mode_refs.rs:61` — Names — a bare `slot: Option<u8>` for an action slot. 02-engine-core.md *A player slot is a session's player, an action slot a unit's* says "a bare `slot` names neither".
-- `crates/capabilities/capabilities/src/order/queued_place.rs:8` — Names — `QueuedPlace` names a world location. 02-engine-core.md *A place is a position in an ordered whole* refuses "`place` for a world location". The trait slot it fills, `OrderRefs::Place`, is the units crate's (outside).
 - `crates/capabilities/capabilities/src/match_probe/mod.rs:207` — Code (doc) — the doc of `selects` ("Whether it prints the unit `id`…") sits on top of `write_work`'s, and `selects` has none. CONFIRMED.
 - `crates/capabilities/capabilities/src/match_probe/mod.rs:332` — Code (doc) — `aimed`'s doc ("The target of an action under way…") sits on `attack_aim`, and `aimed` has none. CONFIRMED.
 - `crates/capabilities/capabilities/src/fixtures/stats.rs:21-22` — Code (doc) — the doc lists the free stats without `mana_share`, which `rules` declares (`:61`). CONFIRMED.
@@ -1193,8 +1187,7 @@ Dropped after weighing:
 1. Per-kind or per-module knowledge kept in glue.
 2. One computation in several copies.
 3. Per-tick polling.
-4. A group key that ignores the resolved directive.
-5. Drift in names and docs.
+4. Drift in names and docs.
 
 ##### Data structures
 
@@ -1276,16 +1269,6 @@ impl IncomeClock {
 - `pay` then visits only the units `DueIndex<IncomeClock>` gives for the tick. A capture is paid on the side-change path, which is the only way an owner changes (02-engine-core.md, A removal runs its callbacks on the remover's path), so the per-tick owner poll is gone.
 - Invariant: a clock's `owner` equals the unit's `Owner`, already held by `SimComponent::check`.
 
-```rust
-// crates/capabilities/capabilities/src/order/order_effect.rs
-struct UnitTakes { player_slot: PlayerSlot, action_slot: Option<u8>, id: StableId, directive: Directive }
-// grouping: sort by (player_slot, action_slot, id); within each (player_slot, action_slot) run,
-// units of equal `directive` form one group, the groups in the order of their first unit and each
-// group's units in id order; a group is found by a scan of the run's groups, as a run holds few
-```
-
-- One command is sent per (owner, action slot, exact resolved directive). Units whose searches resolved different places get separate commands, in a deterministic order: owner, then action slot, then the group's first stable id. A `chunk_by` on directive equality after the id sort is refused: it splits one directive's units wherever another's id falls between them, as two builders' places interleave by id.
-- Renames: `UnitRefs.slot` becomes `action_slot`, and `QueuedPlace` becomes `QueuedGround` (variants `At`, `Near`).
 
 ```rust
 // crates/capabilities/capabilities/src/bot/bot_call.rs
@@ -1341,11 +1324,6 @@ ModeSystems::Income: IncomeClock::pay(SimTick, ById<UnitType,TypeIncome>, DueInd
    [per tick: only due units; no alloc past warmup]
 UnitsWorld::change_side → LeaveCallbacks::run(…, LeaveCause::Owner) → IncomeClock::on_side_change(&mut World, &[Entity], LeaveCause)
 
-OrderEffect::apply(self, &mut World, &mut Frame)
-   └─ group by (player_slot, action_slot, directive) → ScriptedCommands::push per group
-
-BotApi::start_cost(&Ctx, &Unit, &ScriptText) -> Checked<Option<StartCost>>
-   └─ names.name(held) == action.as_str()     [no allocation]
 
 MatchProbe::write / ProbeState::holds / MatchVitals::units
    └─ UnitDoing::of(ActivityParts, Option<&Progress>, u32) -> UnitDoing
@@ -1381,21 +1359,11 @@ It has no cycle: the gated `release → fixtures` edge is gone.
   - the per-kind `match` in `LoadNames::has`, which the design already refuses (02-engine-core.md, A module declares the names of its ids);
   - a trait method on `Named` with a default, under which a new kind forgets in silence (02-engine-core.md, A consumer names the declarations it ignores).
 - **The income clock is a timed process plus a side-change callback.** This uses the engine's own two mechanisms for "due at a tick" and "owner changed". Refused: a per-tick poll of every income unit (Direction, *A pass visits what changed*).
-- **A mode's order groups by its resolved directive.** One command per owner and per directive. Refused: grouping by action slot alone, which assumes every unit resolves the same place.
 - **The bot call caches its converted params by the driver's key.** The driver owns the params; the call holds a key. Refused: `Arc` identity as a cache key, which shares ownership only to compare pointers.
 - **Fixtures live in the crate of what they fix.** A fixture trait goes in the umbrella only when it needs a higher crate (the crate's AGENTS.md, *Tests*). Refused: the umbrella as a general home, which made `release` and `fixtures` import each other.
 - **One activity classification.** `UnitDoing::of` is the only place that decides "walks stuck". Refused: three inline copies.
 
 #### 5. Plan
-
-##### Batch 1 — Mode order grouping and bot hot path
-
-Files: `capabilities/src/order/order_effect.rs`, `order/mode_refs.rs`, `order/queued_place.rs` → `queued_ground.rs`, `bot/bot_api.rs`, and the tests `tests/orders/`, `tests/production/`.
-
-- [ ] `order_effect.rs:103-125` — the group takes `group[0].directive` for all units — group by `(player_slot, action_slot, directive)` as the shape above says. Add a case: two builders of one player at different heights given one `near` order, each building at its own resolved place, with exact points; and three units whose ids interleave two places (ids 1 and 3 at A, 2 at B) give exactly two commands.
-- [ ] `order_effect.rs:31`, `mode_refs.rs:61` — bare `slot` — rename to `action_slot`.
-- [ ] `queued_place.rs:8` — a world location named a place — rename to `QueuedGround`.
-- [ ] `bot_api.rs:232,241` — a `ScriptText` allocated per candidate — compare `names.name(held) == action.as_str()`.
 
 ##### Batch 3 — Name checks declared once
 
@@ -1443,7 +1411,7 @@ Files: `tests/combat/{assists,streaks,mines}.rs`, `tests/interaction/{mod,pickup
 
 #### 6. Seen outside the part
 
-- `crates/capabilities/production/src/build_places.rs:69-77` — `nearest` searches at the builder's height and placer, which batch 1's grouping depends on; whether a builder's own body blocks its search is undocumented.
+- `crates/capabilities/production/src/build_places.rs:69-77` — `nearest` searches at the builder's height and placer; whether a builder's own body blocks its search is undocumented.
 - `crates/capabilities/core/units` — `OrderRefs::Place` and `RefMap::place` name a world location "place", against 02-engine-core.md *A place is a position in an ordered whole*.
 - `crates/capabilities/core/values/src/names.rs` and `names/src/filter.rs` — `Filter::NAMES` is `NameScope::Match`, yet the load treats filter names as unchecked; the scope disagrees with its use.
 - `crates/capabilities/core/script/src/scripts/script_api/api_builder.rs:59-67` — `MemberDecl::capability` defaults to the binding module's capability, but a module of `None` (`Bots`) may tag any capability, so the tag and the module can disagree unchecked.

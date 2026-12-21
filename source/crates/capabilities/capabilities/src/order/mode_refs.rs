@@ -57,8 +57,8 @@ pub(crate) struct UnitRefs<'s, 'w, 'p> {
     pub(crate) slots: Option<&'s ActionSlots>,
     /// The places of builds, when the order searches one.
     pub(crate) places: Option<&'s BuildPlaces<'w, 'p, ServerForm>>,
-    /// The slot it gave, when the order names one.
-    pub(crate) slot: Option<u8>,
+    /// The action slot it gave, when the order names one.
+    pub(crate) action_slot: Option<u8>,
 }
 
 /// Why a unit takes no queued order: it holds the order's action in no slot, or no point of its
@@ -223,7 +223,7 @@ impl RefMap<QueuedRefs, Ids> for UnitRefs<'_, '_, '_> {
     fn slot(&mut self, action: ActionId) -> Result<u8, Untaken> {
         let held = self.slots.and_then(|slots| slots.slot_of(action));
         let slot = held.ok_or(Untaken)?;
-        self.slot = Some(slot);
+        self.action_slot = Some(slot);
         Ok(slot)
     }
 
@@ -236,7 +236,7 @@ impl RefMap<QueuedRefs, Ids> for UnitRefs<'_, '_, '_> {
             QueuedPlace::At(at) => return Ok(at),
             QueuedPlace::Near { near, reach } => (near, reach),
         };
-        let slot = self.slot.ok_or(Untaken)?;
+        let slot = self.action_slot.ok_or(Untaken)?;
         let search = PlaceSearch {
             builder: self.unit,
             slot,

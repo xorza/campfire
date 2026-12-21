@@ -14,4 +14,5 @@ The issue log: every open problem of the project, under the step it waits for. T
 ## Ready
 
 - **Script.** `PendingCalls::answered` removes its answered calls from the front of a `Vec`, which moves every call that waits, at most a whole queue a tick.
+- **Units.** A build's location in the world is named a place, against 02-engine-core.md, A place is a position in an ordered whole: `OrderRefs::Place` and its `QueuedPlace`, `LoadedPlace` and `GroundLocation`, `BuildPlaces`, `PlaceSearch`, and the `place` of `RefMap`.
 
