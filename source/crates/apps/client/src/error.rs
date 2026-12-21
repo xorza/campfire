@@ -8,10 +8,12 @@ use campfire_net_socket::BindError;
 use campfire_package::LoadError;
 use campfire_package_format::ContentError;
 use campfire_runner::TermsError;
-use campfire_session::{HostedServerError, LocalServerError};
+use campfire_session::LocalServerError;
 use campfire_store::DataDirError;
 use campfire_values::{PackagePath, Scalar};
 use thiserror::Error;
+
+use crate::hosted_server::error::HostedServerError;
 
 use crate::command_line::error::{ArgsError, UnknownTeam};
 use crate::layout_bind_error::LayoutBindError;

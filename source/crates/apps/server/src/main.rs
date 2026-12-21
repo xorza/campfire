@@ -14,6 +14,7 @@
 
 use std::env;
 use std::net::SocketAddr;
+use std::num::NonZeroUsize;
 use std::path::Path;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -37,6 +38,7 @@ use campfire_package_disk::PackageDir;
 use campfire_platform::StopSignals;
 use campfire_process_vitals::ProcessVitals;
 use campfire_protocol::{ListingFields, ListingPhase};
+use campfire_relays::RelayWriter;
 use campfire_session::{
     LobbyOpenError, ServerAppSetup, ServerRun, SessionLister, SessionOpening, UdpLinks,
 };
@@ -169,7 +171,7 @@ fn run(tap: &LogTap, process: Option<Box<dyn ProcessReader>>) -> Result<ExitCode
     .build();
     if let Some(lister) = lister {
         app.insert_resource(lister);
-        app.add_systems(Last, SessionLister::list);
+        app.add_systems(Last, SessionLister::<RelayWriter>::list);
     }
     let exit = session.in_scope(|| app.run());
     // The endpoint closes each link before the mapping goes, whose delete can wait a UPnP request's
@@ -222,7 +224,7 @@ fn lister(
     opening: &Opening,
     local: SocketAddr,
     tls_key: TlsKey,
-) -> Result<SessionLister, LaunchError> {
+) -> Result<SessionLister<RelayWriter>, LaunchError> {
     let address = (listing.address)
         .or_else(|| (!local.ip().is_unspecified()).then_some(local))
         .ok_or(LaunchError::ListedAddress { listening: local })?;
@@ -241,7 +243,8 @@ fn lister(
         phase: ListingPhase::Waiting,
         roster: Vec::new(),
     };
-    Ok(SessionLister::new(listing.relays, fields, opening.server()))
+    let writer = RelayWriter::start(listing.relays, NonZeroUsize::MIN);
+    Ok(SessionLister::new(writer, fields, opening.server()))
 }
 
 /// What the server logs once its transport listens for the session `opening` starts: how a

@@ -6,14 +6,14 @@ use bevy::app::App;
 use bevy::ecs::entity::Entity;
 use campfire_common::PlayerSlot;
 use campfire_host::{ClientDir, Hosting, JoinRole, LogSeen, Os, Pace, PlayerSlotBotArg, ServerPin};
-use campfire_net_endpoint::Endpoint;
+use campfire_net_endpoint::{Endpoint, EndpointPlugin};
 use campfire_net_port_map::PortMap;
-use campfire_net_socket::{BindError, ClientSocket};
+use campfire_net_socket::{BindError, ClientSocket, UdpIo};
 use campfire_package::ModePackages;
 use campfire_platform::DefaultGateway;
 use campfire_session::{
-    HostedServer, HostedServerSetup, LocalLobby, LocalPacePlugin, LocalReplay, LocalServer,
-    LocalServerError, LocalServerSetup, LocalSession, UdpLinks,
+    LocalLobby, LocalPacePlugin, LocalReplay, LocalServer, LocalServerError, LocalServerSetup,
+    LocalSession, UdpLinks,
 };
 use campfire_store::DataDirError;
 use campfire_threads::{JoinOutcome, WorkerWatch};
@@ -21,6 +21,7 @@ use campfire_threads::{JoinOutcome, WorkerWatch};
 use crate::client_module::WindowKeeps;
 use crate::command_line::{OwnServerArgs, PlayedServer};
 use crate::error::ClientLaunchError;
+use crate::hosted_server::{HostedServer, HostedServerSetup};
 use crate::player_settings;
 
 /// The server the client plays on, once it is open, with the client's data directory: a remote
@@ -265,9 +266,7 @@ impl Connection {
                 Self::link_udp(app, client, server.pin(), server.joined_at())?;
             }
             Self::Local { server, pace, .. } => {
-                app.world_mut()
-                    .entity_mut(client)
-                    .insert(server.take_link());
+                server.take_link().link(app, client);
                 app.add_plugins(LocalPacePlugin {
                     pace: Arc::clone(pace),
                 });
@@ -277,7 +276,8 @@ impl Connection {
     }
 
     /// Links `client`, the client entity of `app`, to the server `pin` names at `address`, over
-    /// the stack's sealed UDP, which takes only the pin's TLS key.
+    /// the stack's sealed UDP, which takes only the pin's TLS key, and whose plugin it adds
+    /// (11-net-stack/api.md, An IO is added by the crate that names it).
     fn link_udp(
         app: &mut App,
         client: Entity,
@@ -285,6 +285,7 @@ impl Connection {
         address: SocketAddr,
     ) -> Result<(), BindError> {
         let socket = ClientSocket::bind(address, UdpLinks::client(pin.tls_key))?;
+        app.add_plugins(EndpointPlugin::<UdpIo>::default());
         app.world_mut()
             .entity_mut(client)
             .insert(Endpoint::from(socket.endpoint()));

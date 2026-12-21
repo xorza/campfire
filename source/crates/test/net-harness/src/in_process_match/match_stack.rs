@@ -8,6 +8,8 @@ use campfire_app_threads::OneThreadPlugins;
 use campfire_host::internals::TickHashes;
 use campfire_host::{Hosting, JoinRole, Os, Pace, ServerPin, UnixClock};
 use campfire_math::TickRate;
+use campfire_net_endpoint::EndpointPlugin;
+use campfire_net_packets::EmulatedWires;
 use campfire_net_prediction::{PredictionSetup, RollbackMode};
 use campfire_net_stepper::StackLayer;
 use campfire_net_sync::LocalTimelineSync;
@@ -45,8 +47,11 @@ pub(crate) enum Joiner {
 }
 
 impl StackLayer for MatchStack {
-    /// None: each end's plugins hold what both run.
-    fn shared(&self, _: &mut App, _: TickRate) {}
+    /// The emulated wires' endpoints, which the stepper links each end over; each end's plugins
+    /// hold the rest of what both run.
+    fn shared(&self, app: &mut App, _: TickRate) {
+        app.add_plugins(EndpointPlugin::<EmulatedWires>::default());
+    }
 
     /// The client of `client`'s joiner, at the packages' default rate, following the pace and
     /// reading the clock.

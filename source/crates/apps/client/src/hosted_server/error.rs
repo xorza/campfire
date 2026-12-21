@@ -1,11 +1,10 @@
 use campfire_net_socket::BindError;
+use campfire_session::LocalServerError;
 use thiserror::Error;
-
-use crate::local::local_server::error::LocalServerError;
 
 /// Why a hosted server does not start.
 #[derive(Debug, Error)]
-pub enum HostedServerError {
+pub(crate) enum HostedServerError {
     /// Its data directory, its key or its session does not open, as a local server's.
     #[error(transparent)]
     Open(#[from] LocalServerError),

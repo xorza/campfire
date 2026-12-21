@@ -1,18 +1,42 @@
-use std::thread;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::mem;
+use std::sync::Mutex;
 
 use bevy_app::{App, Update};
 use campfire_common::{PackageFingerprint, Version};
 use campfire_host::{Os, SessionTimes};
 use campfire_net_core::TlsKey;
 use campfire_protocol::internals::TestKey;
-use campfire_protocol::{Entropy, ListedSlot, MainKey, SessionId, SlotHolder};
-use campfire_relays::internals::TestRelay;
+use campfire_protocol::{Entropy, ListedSlot, MainKey, NostrEvent, SessionId, SlotHolder};
+use thiserror::Error;
 
 use super::*;
 
-/// What a listing on the relay says: its phase, its open player slots, how many it names the
-/// holder of, and when it was signed.
+/// A relay's refusal, which a writer holds until it is taken.
+#[derive(Debug, Error, PartialEq, Eq)]
+#[error("a relay refused")]
+struct Refused;
+
+/// A writer that keeps every event it is given, in order, and the refusal it is told to hold.
+#[derive(Debug, Default)]
+struct KeptWriter {
+    given: Mutex<Vec<NostrEvent>>,
+    failure: Mutex<Option<Refused>>,
+}
+
+impl NostrWriter for KeptWriter {
+    type Failure = Refused;
+
+    fn give(&self, event: NostrEvent) {
+        self.given.lock().unwrap().push(event);
+    }
+
+    fn take_failure(&self) -> Option<Refused> {
+        self.failure.lock().unwrap().take()
+    }
+}
+
+/// What a listing says: its phase, its open player slots, how many it names the holder of, and
+/// when it was signed.
 #[derive(Debug, PartialEq, Eq)]
 struct Listed {
     phase: ListingPhase,
@@ -21,41 +45,27 @@ struct Listed {
     at: u64,
 }
 
-/// The relay's listings, once it holds one signed at `created_at`, waiting at most a second.
-fn listed(relay: &TestRelay, created_at: u64) -> Vec<Listed> {
-    let until = Instant::now() + Duration::from_secs(1);
-    loop {
-        let listings: Vec<ServerListing> = (relay.events().into_iter())
-            .map(|event| ServerListing::from_event(event).unwrap())
-            .collect();
-        if listings
-            .iter()
-            .any(|listing| listing.event().created_at() == created_at)
-            || Instant::now() >= until
-        {
-            return (listings.iter())
-                .map(|listing| {
-                    let fields = listing.fields();
-                    Listed {
-                        phase: fields.phase,
-                        open: fields.open,
-                        held: fields.roster.len(),
-                        at: listing.event().created_at(),
-                    }
-                })
-                .collect();
-        }
-        thread::sleep(Duration::from_millis(2));
-    }
+/// The listings `app`'s lister gave its writer since the last call, in order.
+fn listed(app: &App) -> Vec<Listed> {
+    let lister = app.world().resource::<SessionLister<KeptWriter>>();
+    let given = mem::take(&mut *lister.writer.given.lock().unwrap());
+    (given.into_iter())
+        .map(|event| {
+            let listing = ServerListing::from_event(event).unwrap();
+            let fields = listing.fields();
+            Listed {
+                phase: fields.phase,
+                open: fields.open,
+                held: fields.roster.len(),
+                at: listing.event().created_at(),
+            }
+        })
+        .collect()
 }
 
 #[test]
 fn a_lister_signs_at_the_open_at_each_change_of_its_standing_and_before_its_listing_expires() {
-    // The relay refuses a listing that expired by its own clock.
-    let now = (SystemTime::now().duration_since(UNIX_EPOCH))
-        .unwrap()
-        .as_secs();
-    let relay = TestRelay::start();
+    let now = 1_700_000_000;
     let clock = UnixClock::manual(now);
     let server = ServerSetup {
         signer: Arc::new(TestKey::server_signer()),
@@ -84,12 +94,8 @@ fn a_lister_signs_at_the_open_at_each_change_of_its_standing_and_before_its_list
         open: 2,
         roster: Vec::new(),
     });
-    app.insert_resource(SessionLister::new(
-        vec![relay.url().clone()],
-        fields,
-        &server,
-    ));
-    app.add_systems(Update, SessionLister::list);
+    app.insert_resource(SessionLister::new(KeptWriter::default(), fields, &server));
+    app.add_systems(Update, SessionLister::<KeptWriter>::list);
     let waiting = |open, held, at| Listed {
         phase: ListingPhase::Waiting,
         open,
@@ -97,10 +103,11 @@ fn a_lister_signs_at_the_open_at_each_change_of_its_standing_and_before_its_list
         at,
     };
     app.update();
-    assert_eq!(listed(&relay, now), [waiting(2, 0, now)]);
+    assert_eq!(listed(&app), [waiting(2, 0, now)]);
     // A frame that changes nothing signs nothing; a player who joins in the same second is
-    // listed in the next, with their slot, which the relay keeps in the last one's place.
+    // listed in the next, with their slot.
     app.update();
+    assert_eq!(listed(&app), []);
     let joined = ListedSlot {
         player_slot: 0,
         holder: SlotHolder::Player {
@@ -112,15 +119,24 @@ fn a_lister_signs_at_the_open_at_each_change_of_its_standing_and_before_its_list
     standing.open = 1;
     standing.roster = vec![joined];
     app.update();
+    assert_eq!(listed(&app), []);
     clock.set(now + 1);
     app.update();
-    assert_eq!(listed(&relay, now + 1), [waiting(1, 1, now + 1)]);
-    // Half the listing's lifetime later, the lister signs it again, unchanged.
+    assert_eq!(listed(&app), [waiting(1, 1, now + 1)]);
+    // Half the listing's lifetime, 600 / 2 seconds, later, the lister signs it again, unchanged,
+    // and not a second before.
     clock.set(now + 1 + 299);
     app.update();
+    assert_eq!(listed(&app), []);
     clock.set(now + 1 + 300);
     app.update();
-    assert_eq!(listed(&relay, now + 301), [waiting(1, 1, now + 301)]);
+    assert_eq!(listed(&app), [waiting(1, 1, now + 301)]);
+    // A failure its writer holds is taken once, by the next frame.
+    let lister = app.world().resource::<SessionLister<KeptWriter>>();
+    *lister.writer.failure.lock().unwrap() = Some(Refused);
+    app.update();
+    let lister = app.world().resource::<SessionLister<KeptWriter>>();
+    assert_eq!(*lister.writer.failure.lock().unwrap(), None);
     // The match's start, then its end in the same second, which takes the next at once.
     app.world_mut().resource_mut::<SessionStanding>().phase = ListingPhase::Playing;
     clock.set(now + 302);
@@ -131,7 +147,7 @@ fn a_lister_signs_at_the_open_at_each_change_of_its_standing_and_before_its_list
         held: 1,
         at: now + 302,
     };
-    assert_eq!(listed(&relay, now + 302), [playing]);
+    assert_eq!(listed(&app), [playing]);
     *app.world_mut().resource_mut::<SessionStanding>() = SessionStanding {
         phase: ListingPhase::Ended,
         open: 0,
@@ -144,5 +160,5 @@ fn a_lister_signs_at_the_open_at_each_change_of_its_standing_and_before_its_list
         held: 0,
         at: now + 303,
     };
-    assert_eq!(listed(&relay, now + 303), [ended]);
+    assert_eq!(listed(&app), [ended]);
 }

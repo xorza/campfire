@@ -80,7 +80,7 @@ campfire-logging.workspace = true
 campfire-math.workspace = true
 campfire-mode.workspace = true
 campfire-navigation.workspace = true
-campfire-session = { workspace = true, features = ["hosting"] }
+campfire-session.workspace = true
 campfire-net-connection.workspace = true
 campfire-net-core.workspace = true
 campfire-net-endpoint.workspace = true

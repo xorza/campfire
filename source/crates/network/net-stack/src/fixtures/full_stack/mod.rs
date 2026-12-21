@@ -5,7 +5,9 @@ use bevy_app::PluginGroupBuilder;
 use campfire_app_threads::OneThreadPlugins;
 use campfire_math::TickRate;
 use campfire_net_connection::Client;
+use campfire_net_endpoint::EndpointPlugin;
 use campfire_net_link::LinkOf;
+use campfire_net_packets::EmulatedWires;
 use campfire_net_prediction::PredictionSetup;
 use campfire_net_prediction::internals::PredictionStack;
 use campfire_net_replication::{
@@ -19,7 +21,8 @@ use crate::layers;
 use crate::server_plugins::ServerPlugins;
 
 /// Every layer as the stack's plugin groups list them, at production's pace, with every layer's
-/// test protocol (11-net-stack/testing.md, The full stack's home is `net-stack`).
+/// test protocol, linked over the emulated wires (11-net-stack/testing.md, The full stack's home
+/// is `net-stack`).
 #[derive(Debug, Clone, Copy, Default)]
 pub struct FullStack;
 
@@ -33,6 +36,7 @@ impl StackLayer for FullStack {
             .insert_resource(StaticTransformOptimizations::Disabled);
         let group = PluginGroupBuilder::start::<ClientPlugins>();
         app.add_plugins(layers::shared(group, tick_rate));
+        app.add_plugins(EndpointPlugin::<EmulatedWires>::default());
     }
 
     fn client(&self, app: &mut App, _: usize) {

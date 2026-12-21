@@ -1,26 +1,27 @@
-use std::num::NonZeroUsize;
 use std::sync::Arc;
 
 use bevy_app::AppExit;
 use bevy_ecs::change_detection::DetectChanges;
 use bevy_ecs::message::MessageReader;
+use bevy_ecs::query::Changed;
 use bevy_ecs::resource::Resource;
-use bevy_ecs::system::{Res, ResMut};
+use bevy_ecs::schedule::SystemCondition;
+use bevy_ecs::system::{IntoSystem, Local, Query, Res, ResMut};
 use campfire_common::ErrorReport;
 use campfire_host::{ServerSetup, UnixClock};
-use campfire_protocol::{ListingFields, ListingPhase, RelayUrl, ServerListing, Signer};
-use campfire_relays::RelayWriter;
+use campfire_protocol::{ListingFields, ListingPhase, NostrWriter, ServerListing, Signer};
 use tracing::warn;
 
+use crate::sim_server::seat::Seat;
 use crate::sim_server::session_standing::SessionStanding;
 
-/// Lists the server's session on its relays: signs its listing as the session opens, each time
-/// its standing changes, and again before the last one expires, and hands each to a writer of its
-/// own, which publishes the newest (08-sessions.md, A session is listed by its server;
-/// 05-protocol-spec.md, A listing expires).
+/// Lists the server's session: signs its listing as the session opens, each time its standing
+/// changes, and again before the last one expires, and hands each to its writer, which publishes
+/// the newest, as the relays' writer an app starts (08-sessions.md, A session is listed by its
+/// server; 05-protocol-spec.md, A listing expires).
 #[derive(Resource, Debug)]
-pub struct SessionLister {
-    writer: RelayWriter,
+pub struct SessionLister<W: NostrWriter> {
+    writer: W,
     signer: Arc<Signer>,
     clock: UnixClock,
     /// The session's listing as it was last signed, or as it opens.
@@ -31,16 +32,16 @@ pub struct SessionLister {
     changed: bool,
 }
 
-impl SessionLister {
+impl<W: NostrWriter> SessionLister<W> {
     /// How long after a listing the lister signs it again, in seconds: half its lifetime, so one
     /// lost does not unlist the session.
     const RENEW_S: u64 = ServerListing::LIFETIME_S / 2;
 
-    /// A lister of the session `fields` names, the standing in them the one it opens with, on
-    /// `relays`, signed by the key of `server` at its clock.
-    pub fn new(relays: Vec<RelayUrl>, fields: ListingFields, server: &ServerSetup) -> Self {
+    /// A lister of the session `fields` names, the standing in them the one it opens with, through
+    /// `writer`, signed by the key of `server` at its clock.
+    pub fn new(writer: W, fields: ListingFields, server: &ServerSetup) -> Self {
         Self {
-            writer: RelayWriter::start(relays, NonZeroUsize::MIN),
+            writer,
             signer: Arc::clone(&server.signer),
             clock: server.os.clock.clone(),
             fields,
@@ -84,7 +85,7 @@ impl SessionLister {
     /// exits before the session ended, as a hosted session's host leaves, unless it listed
     /// nothing or already its end; its writer then sends it within its close's wait as the app
     /// drops (08-sessions.md, The host's server runs in the client).
-    pub(crate) fn close(mut lister: ResMut<'_, Self>, mut exits: MessageReader<'_, '_, AppExit>) {
+    pub fn close(mut lister: ResMut<'_, Self>, mut exits: MessageReader<'_, '_, AppExit>) {
         if exits.read().next().is_none() {
             return;
         }
@@ -94,6 +95,25 @@ impl SessionLister {
             let now = lister.clock.unix_now();
             lister.publish(now);
         }
+    }
+
+    /// Whether a client took a seat, the first to, from then on through the session's end: a
+    /// hosted server lists its session from then, as its host's client is the first, and no other
+    /// has the listing yet.
+    pub fn seated() -> impl SystemCondition<()> {
+        IntoSystem::into_system(
+            |mut seated: Local<'_, bool>, seats: Query<'_, '_, &Seat, Changed<Seat>>| {
+                if !*seated {
+                    *seated = (seats.iter()).any(|seat| {
+                        matches!(
+                            seat,
+                            Seat::Lobby(_) | Seat::Player { .. } | Seat::Spectator(_)
+                        )
+                    });
+                }
+                *seated
+            },
+        )
     }
 
     /// Signs the listing of its fields at `now`, or a second after the last listing, when that

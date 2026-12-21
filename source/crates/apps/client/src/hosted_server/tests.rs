@@ -5,23 +5,23 @@
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use bevy_app::App;
-use bevy_state::app::StatesPlugin;
-use bevy_time::TimePlugin;
+use bevy::app::App;
+use bevy::state::app::StatesPlugin;
+use bevy::time::TimePlugin;
 use campfire_app_threads::OneThreadPlugins;
 use campfire_bots::OrderScript;
 use campfire_host::{BotPlan, Hosting, JoinRole, JoinState, PlannedBot, UnixClock};
 use campfire_net_connection::Connect;
-use campfire_net_socket::ClientSocket;
+use campfire_net_endpoint::EndpointPlugin;
+use campfire_net_socket::{ClientSocket, UdpIo};
 use campfire_protocol::internals::TestKey;
 use campfire_protocol::{Entropy, ListedSlot, MainKey, ServerListing, SlotHolder};
 use campfire_relays::internals::TestRelay;
+use campfire_session::{LocalServerError, SimClientSetup};
 use campfire_store::internals::TestDir;
 use campfire_test_packages::TestMode;
 
 use super::*;
-use crate::local::local_server::error::LocalServerError;
-use crate::sim_client::SimClientSetup;
 
 /// How long the clients get to join and play.
 const DEADLINE: Duration = Duration::from_secs(10);
@@ -51,13 +51,14 @@ fn client(player_slot: u32, pin: ServerPin, address: SocketAddr, clock: &UnixClo
         bot: None,
     }
     .install(&mut app);
-    app.finish();
-    app.cleanup();
+    app.add_plugins(EndpointPlugin::<UdpIo>::default());
     let entity = SimClientSetup::spawn(app.world_mut());
     let socket = ClientSocket::bind(address, UdpLinks::client(pin.tls_key)).unwrap();
     app.world_mut()
         .entity_mut(entity)
         .insert(Endpoint::from(socket.endpoint()));
+    app.finish();
+    app.cleanup();
     app.world_mut().trigger(Connect { entity });
     app
 }

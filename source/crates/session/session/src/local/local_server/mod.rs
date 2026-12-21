@@ -225,7 +225,7 @@ impl LocalLobby {
     /// (campaign.md, A map declares its players); an error when a wait
     /// names a player slot the mode does not have or a bot's, or when a bot or the session does
     /// not open.
-    pub(crate) fn open(
+    pub fn open(
         self,
         waits: &[PlayerSlot],
         packages: &Arc<ModePackages>,

@@ -22,8 +22,9 @@ use campfire_client_files::SettingsFile;
 use campfire_common::{ErrorReport, PackageFingerprint};
 use campfire_host::{ClientLayout, UnixClock};
 use campfire_protocol::{
-    ChatText, ListingPhase, ListingTag, LobbyLine, LobbyPresence, MainKey, NostrEvent, PlayerName,
-    PresenceFields, PresenceState, RelayUrl, ServerListing, Signer, SlotHolder, TrimmedTextError,
+    ChatText, ListingPhase, ListingTag, LobbyLine, LobbyPresence, MainKey, NostrEvent, NostrWriter,
+    PlayerName, PresenceFields, PresenceState, RelayUrl, ServerListing, Signer, SlotHolder,
+    TrimmedTextError,
 };
 use campfire_relays::{NostrFilter, RelayReader, RelayWriter, TagFilter};
 use tracing::warn;

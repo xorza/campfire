@@ -2,7 +2,6 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use bevy_app::{App, AppExit, First, Last, Update};
-use bevy_ecs::bundle::Bundle;
 use bevy_ecs::lifecycle::Add;
 use bevy_ecs::observer::On;
 use bevy_ecs::query::With;
@@ -20,7 +19,9 @@ use campfire_host::ServerDir;
 use campfire_host::{ConsoleStdio, LogSeen, MatchConsole, VitalsSampler};
 use campfire_log::LogEvent;
 use campfire_net_connection::Start;
+use campfire_net_endpoint::{Endpoint, EndpointPlugin};
 use campfire_net_link::{Linked, Server};
+use campfire_net_packets::DatagramIo;
 use campfire_platform::StopSignals;
 use campfire_sim::MatchRate;
 use campfire_vitals::ProcessReader;
@@ -35,12 +36,13 @@ use crate::sim_server::sim_server_plugins::SimServerPlugins;
 use crate::sim_server::sim_server_world::{SessionOpening, SimServerWorld, StopRequest};
 
 /// What a server's app is built from: the session it opens, its data directory, which it holds
-/// locked, its end `endpoint` of its transport, which starts with the app, and how it runs.
+/// locked, its `endpoint` of its IO, whose plugin the app adds and which starts with the app, and
+/// how it runs (11-net-stack/api.md, An IO is added by the crate that names it).
 #[derive(Debug)]
-pub struct ServerAppSetup<E> {
+pub struct ServerAppSetup<Io: DatagramIo> {
     pub opening: SessionOpening,
     pub data: ServerDir,
-    pub endpoint: E,
+    pub endpoint: Endpoint<Io>,
     pub run: ServerRun,
 }
 
@@ -83,7 +85,7 @@ pub enum ServerRun {
 #[derive(Resource, Debug)]
 struct ClientStop(Arc<AtomicBool>);
 
-impl<E: Bundle> ServerAppSetup<E> {
+impl<Io: DatagramIo> ServerAppSetup<Io> {
     /// The server's app: its plugins at the rate of its session, from the session's packages,
     /// that session open, and its server started on its endpoint.
     pub fn build(self) -> App {
@@ -106,6 +108,7 @@ impl<E: Bundle> ServerAppSetup<E> {
                 hosting,
             },
             PacedRunnerPlugin,
+            EndpointPlugin::<Io>::default(),
         ));
         // A dedicated or hosted server's pace stays at the session's speed, which its load caps.
         let pace = match &run {

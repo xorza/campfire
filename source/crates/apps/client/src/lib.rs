@@ -61,6 +61,7 @@ mod end_screens;
 mod engine_text;
 mod error;
 mod gather_click;
+mod hosted_server;
 mod hud;
 mod input_map;
 mod input_mode;

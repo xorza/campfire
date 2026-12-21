@@ -16,7 +16,7 @@ campfire-host.workspace = true
 campfire-log.workspace = true
 campfire-logging.workspace = true
 campfire-mode.workspace = true
-campfire-session = { workspace = true, features = ["hosting"] }
+campfire-session.workspace = true
 campfire-net-core.workspace = true
 campfire-net-endpoint.workspace = true
 campfire-net-port-map.workspace = true
@@ -26,6 +26,7 @@ campfire-package-disk.workspace = true
 campfire-platform.workspace = true
 campfire-process-vitals.workspace = true
 campfire-protocol.workspace = true
+campfire-relays.workspace = true
 campfire-runner.workspace = true
 campfire-store.workspace = true
 campfire-visibility.workspace = true

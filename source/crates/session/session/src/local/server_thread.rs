@@ -9,7 +9,7 @@ use campfire_threads::{Job, JoinOutcome, Worker, WorkerWatch};
 /// asks it to stop and waits a bound for its exit, in a `stop` or as it drops, so a disk that
 /// does not answer the server holds neither a player's closed window nor a drop.
 #[derive(Debug)]
-pub(crate) struct ServerThread {
+pub struct ServerThread {
     stop: Arc<AtomicBool>,
     worker: Worker,
 }
@@ -22,11 +22,7 @@ impl ServerThread {
 
     /// Starts the thread of `job`, which runs `run`, a server's app that exits once `stop` is
     /// set.
-    pub(crate) fn start(
-        job: Job,
-        stop: Arc<AtomicBool>,
-        run: impl FnOnce() + Send + 'static,
-    ) -> Self {
+    pub fn start(job: Job, stop: Arc<AtomicBool>, run: impl FnOnce() + Send + 'static) -> Self {
         Self {
             stop,
             worker: Worker::start(job, run),
@@ -34,13 +30,13 @@ impl ServerThread {
     }
 
     /// A watch of the thread's end, which the server's client reads as it plays.
-    pub(crate) fn watch(&self) -> WorkerWatch {
+    pub fn watch(&self) -> WorkerWatch {
         self.worker.watch()
     }
 
     /// Asks the server to stop, and waits `STOP_WAIT` at most for its thread: joined, it wrote
     /// what its exit writes; left, it is still at its exit, and ends with the process.
-    pub(crate) fn stop(mut self) -> JoinOutcome {
+    pub fn stop(mut self) -> JoinOutcome {
         self.close()
     }
 

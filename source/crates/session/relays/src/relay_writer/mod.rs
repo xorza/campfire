@@ -1,7 +1,7 @@
 use std::num::NonZeroUsize;
 use std::time::{Duration, Instant};
 
-use campfire_protocol::{NostrEvent, RelayUrl};
+use campfire_protocol::{NostrEvent, NostrWriter, RelayUrl};
 use campfire_threads::{CloseWait, Job, LatestWriter, WriterKeeps};
 
 use crate::error::{PublishCause, RelayFailure, RelayPublishError};
@@ -53,17 +53,6 @@ impl RelayWriter {
             },
         );
         Self { writer }
-    }
-
-    /// Hands `event` to the worker, after those it has not sent yet; past the most it keeps, in
-    /// place of the oldest.
-    pub fn give(&self, event: NostrEvent) {
-        self.writer.give(event);
-    }
-
-    /// Why the last event that failed since the last call did not reach every relay.
-    pub fn take_failure(&self) -> Option<RelayPublishError> {
-        self.writer.take_failure()
     }
 
     /// Sends `event` to each of `relays`, opening a link where one has none, and waits for each
@@ -119,6 +108,21 @@ impl RelayWriter {
                 _ => {}
             }
         }
+    }
+}
+
+impl NostrWriter for RelayWriter {
+    type Failure = RelayPublishError;
+
+    /// Hands `event` to the worker, after those it has not sent yet; past the most it keeps, in
+    /// place of the oldest.
+    fn give(&self, event: NostrEvent) {
+        self.writer.give(event);
+    }
+
+    /// Why the last event that failed since the last call did not reach every relay.
+    fn take_failure(&self) -> Option<RelayPublishError> {
+        self.writer.take_failure()
     }
 }
 

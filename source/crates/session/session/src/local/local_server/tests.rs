@@ -120,13 +120,10 @@ fn a_client_plays_a_local_server_which_publishes_the_log_as_it_drops() {
     assert_eq!(at_20.check(), Err(TermsError::TickRate(elsewhere.tick_hz)));
     setup.install(&mut client);
     client.add_plugins(LocalPacePlugin { pace });
+    let entity = SimClientSetup::spawn(client.world_mut());
+    server.take_link().link(&mut client, entity);
     client.finish();
     client.cleanup();
-    let entity = SimClientSetup::spawn(client.world_mut());
-    client
-        .world_mut()
-        .entity_mut(entity)
-        .insert(server.take_link());
     client.world_mut().trigger(Connect { entity });
     let start = Instant::now();
     let frame = |client: &mut App, waits: &str| {
@@ -310,13 +307,10 @@ fn a_client_plays_a_local_server_which_publishes_the_log_as_it_drops() {
     watcher.add_plugins(LocalPacePlugin {
         pace: Arc::clone(&pace),
     });
+    let entity = SimClientSetup::spawn(watcher.world_mut());
+    server.take_link().link(&mut watcher, entity);
     watcher.finish();
     watcher.cleanup();
-    let entity = SimClientSetup::spawn(watcher.world_mut());
-    watcher
-        .world_mut()
-        .entity_mut(entity)
-        .insert(server.take_link());
     watcher.world_mut().trigger(Connect { entity });
     let clock = loop {
         frame(&mut watcher, "the watch");

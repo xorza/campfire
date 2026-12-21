@@ -4,28 +4,25 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
-use bevy_app::{AppExit, Last};
-use bevy_ecs::query::Changed;
-use bevy_ecs::schedule::IntoScheduleConfigs;
-use bevy_ecs::system::{Local, Query};
+use std::num::NonZeroUsize;
+
+use bevy::app::{AppExit, Last};
+use bevy::ecs::schedule::IntoScheduleConfigs;
 use campfire_common::PlayerSlot;
 use campfire_host::{Os, ServerPin};
 use campfire_net_endpoint::Endpoint;
 use campfire_net_socket::ServerSocket;
 use campfire_package::ModePackages;
 use campfire_protocol::{ListingFields, ListingPhase, RelayUrl};
+use campfire_relays::RelayWriter;
+use campfire_session::{
+    LocalLobby, OpenedServer, ServerAppSetup, ServerRun, ServerThread, SessionLister,
+    SessionOpening, UdpLinks,
+};
 use campfire_threads::{Job, JoinOutcome, WorkerWatch};
 use tracing::error;
 
-use crate::local::hosted_server::error::HostedServerError;
-use crate::local::local_server::LocalLobby;
-use crate::local::local_server::opened_server::OpenedServer;
-use crate::local::server_thread::ServerThread;
-use crate::session_lister::SessionLister;
-use crate::sim_server::seat::Seat;
-use crate::sim_server::server_app_setup::{ServerAppSetup, ServerRun};
-use crate::sim_server::sim_server_world::SessionOpening;
-use crate::udp_links::UdpLinks;
+use crate::hosted_server::error::HostedServerError;
 
 pub(crate) mod error;
 
@@ -34,9 +31,11 @@ pub(crate) mod error;
 /// relays once the host's client joined, so the host takes the first player slot (08-sessions.md,
 /// The host's server runs in the client). Its data directory holds what a local server's does, and
 /// each start opens a new session. Stopped or dropped, it ends the session as a stop does and
-/// lists its end, and its thread ends, which its holder waits a bound for.
+/// lists its end, and its thread ends, which its holder waits a bound for. The client composes it
+/// as the dedicated server's binary composes its own, as it binds the socket and starts the
+/// relays' writer (11-net-stack/api.md, An IO is added by the crate that names it).
 #[derive(Debug)]
-pub struct HostedServer {
+pub(crate) struct HostedServer {
     pin: ServerPin,
     /// The address its socket is bound to.
     local: SocketAddr,
@@ -45,29 +44,29 @@ pub struct HostedServer {
 
 /// What a hosted server starts with.
 #[derive(Debug)]
-pub struct HostedServerSetup {
-    pub packages: Arc<ModePackages>,
+pub(crate) struct HostedServerSetup {
+    pub(crate) packages: Arc<ModePackages>,
     /// Its data directory, which it holds locked while it runs.
-    pub data: PathBuf,
-    pub lobby: LocalLobby,
+    pub(crate) data: PathBuf,
+    pub(crate) lobby: LocalLobby,
     /// The player slots past the host's whose players the match waits for.
-    pub waits: Vec<PlayerSlot>,
-    pub os: Os,
+    pub(crate) waits: Vec<PlayerSlot>,
+    pub(crate) os: Os,
     /// The address its socket binds to: every interface, as a LAN's players reach it, its port
     /// the OS's choice when 0.
-    pub address: SocketAddr,
+    pub(crate) address: SocketAddr,
     /// The host's address its listing names, at its socket's port, which players join by
     /// (08-sessions.md, A hosted session lists its LAN address).
-    pub listed: IpAddr,
+    pub(crate) listed: IpAddr,
     /// The relays it lists its session on.
-    pub relays: Vec<RelayUrl>,
+    pub(crate) relays: Vec<RelayUrl>,
 }
 
 impl HostedServer {
     /// Opens the hosted server's data directory, binds its socket and opens its session, and
     /// starts its thread. An error when the directory, its key or the session does not open, or
     /// the socket does not bind.
-    pub fn start(setup: HostedServerSetup) -> Result<Self, HostedServerError> {
+    pub(crate) fn start(setup: HostedServerSetup) -> Result<Self, HostedServerError> {
         let HostedServerSetup {
             packages,
             data,
@@ -106,7 +105,11 @@ impl HostedServer {
             phase: ListingPhase::Waiting,
             roster: Vec::new(),
         };
-        let lister = SessionLister::new(relays, fields, &server);
+        let lister = SessionLister::new(
+            RelayWriter::start(relays, NonZeroUsize::MIN),
+            fields,
+            &server,
+        );
         let pin = ServerPin {
             key: server.signer.public_key(),
             tls_key,
@@ -131,8 +134,9 @@ impl HostedServer {
             app.add_systems(
                 Last,
                 (
-                    SessionLister::list.run_if(Self::host_joined),
-                    SessionLister::close,
+                    SessionLister::<RelayWriter>::list
+                        .run_if(SessionLister::<RelayWriter>::seated()),
+                    SessionLister::<RelayWriter>::close,
                 )
                     .chain(),
             );
@@ -143,47 +147,30 @@ impl HostedServer {
         Ok(Self { pin, local, thread })
     }
 
-    /// Whether the host's client joined, the first to, as no other client has the listing yet;
-    /// from then on, through the session's end.
-    fn host_joined(
-        mut joined: Local<'_, bool>,
-        seats: Query<'_, '_, &Seat, Changed<Seat>>,
-    ) -> bool {
-        if !*joined {
-            *joined = (seats.iter()).any(|seat| {
-                matches!(
-                    seat,
-                    Seat::Lobby(_) | Seat::Player { .. } | Seat::Spectator(_)
-                )
-            });
-        }
-        *joined
-    }
-
     /// What its clients pin: the server's key, its TLS key and its tick rate.
-    pub const fn pin(&self) -> ServerPin {
+    pub(crate) const fn pin(&self) -> ServerPin {
         self.pin
     }
 
     /// The address its socket is bound to, which a port map forwards.
-    pub const fn local_address(&self) -> SocketAddr {
+    pub(crate) const fn local_address(&self) -> SocketAddr {
         self.local
     }
 
     /// The address its host's client joins by: the loopback, at its socket's port.
-    pub const fn joined_at(&self) -> SocketAddr {
+    pub(crate) const fn joined_at(&self) -> SocketAddr {
         SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), self.local.port())
     }
 
     /// A watch of the server's thread, which ends before a stop only as the server fails or its
     /// session ends by itself.
-    pub fn watch(&self) -> WorkerWatch {
+    pub(crate) fn watch(&self) -> WorkerWatch {
         self.thread.watch()
     }
 
     /// Asks the server to stop, as a drop does, and waits for its thread as `ServerThread::stop`
     /// does: joined, its session's log is published or its failure logged.
-    pub fn stop(self) -> JoinOutcome {
+    pub(crate) fn stop(self) -> JoinOutcome {
         self.thread.stop()
     }
 }

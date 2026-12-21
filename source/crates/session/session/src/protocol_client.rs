@@ -10,7 +10,7 @@ use campfire_host::Listening;
 use campfire_host::SessionOffer;
 use campfire_math::TickRate;
 use campfire_net_connection::{Client, Connect};
-use campfire_net_endpoint::Endpoint;
+use campfire_net_endpoint::{Endpoint, EndpointPlugin};
 use campfire_net_link::{Link, Linked, Unlinked};
 use campfire_net_messages::MessageReceiver;
 use campfire_net_packets::DatagramIo;
@@ -54,7 +54,7 @@ impl Offered {
 
 impl ProtocolClient {
     /// A client of the protocol of a mode of `capabilities`, at the rate of the server
-    /// `listening` names, which connects through `endpoint`.
+    /// `listening` names, which connects through `endpoint`, whose IO's plugin it adds.
     pub fn connect<Io: DatagramIo>(
         endpoint: Endpoint<Io>,
         listening: &Listening,
@@ -64,7 +64,10 @@ impl ProtocolClient {
         let mut app = App::new();
         app.add_plugins((OneThreadPlugins, TimePlugin, StatesPlugin));
         app.add_plugins(ClientPlugins { tick_rate });
-        app.add_plugins(NetProtocolPlugin { capabilities });
+        app.add_plugins((
+            NetProtocolPlugin { capabilities },
+            EndpointPlugin::<Io>::default(),
+        ));
         app.init_resource::<Offered>()
             .add_systems(Update, Offered::read);
         app.finish();

@@ -10,20 +10,16 @@ use crate::local::local_server::error::LocalServerError;
 /// its server with the directory's key, read or made, and a session an earlier start left ended
 /// aborted, its log published, so each start opens a new one.
 #[derive(Debug)]
-pub(crate) struct OpenedServer {
-    pub(crate) dir: ServerDir,
-    pub(crate) server: ServerSetup,
+pub struct OpenedServer {
+    pub dir: ServerDir,
+    pub server: ServerSetup,
 }
 
 impl OpenedServer {
     /// The server of the data directory `data`, of the mode `packages` holds, on `os`; an error
     /// when the directory does not open, its key does not read or write, or a session an earlier
     /// start left does not end.
-    pub(crate) fn open(
-        data: &Path,
-        packages: &ModePackages,
-        os: Os,
-    ) -> Result<Self, LocalServerError> {
+    pub fn open(data: &Path, packages: &ModePackages, os: Os) -> Result<Self, LocalServerError> {
         let dir = ServerDir::open(data).map_err(LocalServerError::Data)?;
         let signer = KeyFile::read_or_create(&dir.layout().key_file(), os.entropy)
             .map_err(LocalServerError::Key)?;

@@ -6,8 +6,8 @@ use campfire_common::{PackageFingerprint, Version};
 use campfire_net_core::TlsKey;
 use campfire_protocol::internals::TestKey;
 use campfire_protocol::{
-    ChatText, ListingFields, ListingPhase, ListingTag, LobbyLine, NostrEvent, ServerListing,
-    SessionId, Signer,
+    ChatText, ListingFields, ListingPhase, ListingTag, LobbyLine, NostrEvent, NostrWriter,
+    ServerListing, SessionId, Signer,
 };
 
 use crate::nostr_filter::{NostrFilter, TagFilter};
