@@ -24,8 +24,14 @@ impl FaceGoals {
         self.0.push(FaceGoal { unit, way });
     }
 
-    /// The goals asked, in the order they were, out of the list.
+    /// The goals asked, by unit, out of the list; a unit asked twice in one tick breaks the
+    /// askers' contract, as the pass would turn it twice.
     pub(crate) fn drain(&mut self) -> impl Iterator<Item = FaceGoal> {
+        self.0.sort_unstable_by_key(|goal| goal.unit);
+        let twice = self.0.windows(2).find(|pair| pair[0].unit == pair[1].unit);
+        if let Some(pair) = twice {
+            panic!("unit {} is asked to face twice in one tick", pair[0].unit);
+        }
         self.0.drain(..)
     }
 }
@@ -39,3 +45,6 @@ impl Scratch for FaceGoals {
         self.0.is_empty()
     }
 }
+
+#[cfg(test)]
+mod tests;

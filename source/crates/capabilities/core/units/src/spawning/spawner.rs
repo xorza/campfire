@@ -46,7 +46,7 @@ impl Spawner {
     /// them, in the order they spawned: a map's placed units, of which each body that stands
     /// then costs one update of what tracks them, not one a body.
     pub fn spawn_all<R>(world: &mut World, fill: impl FnOnce(&mut SpawnBatch<'_>) -> R) -> R {
-        debug_assert!(
+        assert!(
             world.resource::<MatchFacts>().role.computes_state(),
             "only a match that computes its state spawns a unit"
         );
@@ -66,7 +66,7 @@ impl Spawner {
         at: SpawnAt,
         parts: impl Bundle<Effect: NoBundleEffect>,
     ) -> Entity {
-        debug_assert!(
+        assert!(
             world.resource::<MatchFacts>().role.computes_state(),
             "only a match that computes its state spawns a unit"
         );

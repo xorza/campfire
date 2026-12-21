@@ -158,7 +158,7 @@ Each part's own decisions, with their sources, are in its section of Part 3. The
 
 The batches are those of Part 3, named `P<part>-B<n>`, in the order below. A batch keeps its part's files and items. Each batch ends as AGENTS.md's Workflow says: `cargo xtask check`, the tests of its packages, then `cargo xtask gate` before its commit. Waves go most impactful first. Within a wave, batches are independent unless an arrow says otherwise.
 
-6. **Types and one route:** P02-B3, P02-B4, P02-B5, P04-B3, P08-B7, P09-B2 → P09-B3, P09-B4, P12-B2, P12-B3, P12-B4, P12-B5, P13-B3, P13-B4, P13-B5, P13-B6, P14-B3, P14-B5, P06-B3, P14-B9.
+6. **Types and one route:** P02-B4, P02-B5, P04-B3, P08-B7, P09-B2 → P09-B3, P09-B4, P12-B2, P12-B3, P12-B4, P12-B5, P13-B3, P13-B4, P13-B5, P13-B6, P14-B3, P14-B5, P06-B3, P14-B9.
 7. **Granularity and layout:** P06-B4, P14-B4, P12-B6 → P12-B7, P12-B8, P12-B9, P12-B10, P13-B7, P13-B8, P13-B9, P13-B10, P15-B4 → P15-B5, P02-B6, P07-B6, P05-B4.
 8. **Small items:** P01-B1, P01-B2, P01-B3, P02-B7, P02-B8, P03-B5, P04-B5, P04-B6, P04-B7, P06-B5, P07-B5, P09-B5, P09-B6, P09-B7, P10-B4, P11-B4, P14-B8, P15-B6, P12-B11.
 
@@ -466,18 +466,12 @@ Scope: `source/crates/capabilities/core/actions` (~12.5k lines, 106 files) and `
 Both crates are in good health on the Direction's main axes: each module is one `Module` entry with no default methods, every part is declared once in `declare`, a unit spawns in one write (`units/spawning/spawn_at.rs:56-122`), removals and side changes have one path (`units/units_world/mod.rs:116-150`), per-tick systems keep their buffers in `Local`s and walk due indexes. No `unsafe`, no `Rc`/`RefCell`/`Mutex`/`static`; every `Arc` is an immutable book or name table. Module graphs have no production cycle (the one `units` cycle goes through the `internals`-gated `spawning/spawn.rs` → `units`), and both crates sit in the `capabilities/core/` layer.
 
 Root causes of what remains:
-2. **Public preconditions held by `debug_assert!` alone** — `kill`/`spawn` misuse passes silently in release.
-3. **One concept, two shapes** — two `lives` predicates of different meaning, duplicated `revived` observers, asymmetric callback tables, `bool` mode flags.
-4. **`actions` has no internal layout** — 91 root modules, beside `units`' domain grouping; `Units`' impls in two files.
-5. **Comments and the design overstate the change scans** — "visits only what changed" is false for Bevy's `Changed`, and the change-scan budget's table lacks three of this part's passes.
-6. **Hand-built `Action`/`RankValues` literals in tests and fixtures** (7 copies across the workspace).
+1. **One concept, two shapes** — two `lives` predicates of different meaning, duplicated `revived` observers, asymmetric callback tables, `bool` mode flags.
+2. **`actions` has no internal layout** — 91 root modules, beside `units`' domain grouping; `Units`' impls in two files.
+3. **Comments and the design overstate the change scans** — "visits only what changed" is false for Bevy's `Changed`, and the change-scan budget's table lacks three of this part's passes.
+4. **Hand-built `Action`/`RankValues` literals in tests and fixtures** (7 copies across the workspace).
 
 #### 2. Findings
-
-##### RC2 — Public preconditions held by convention
-
-- **F4** `units/units_world/mod.rs:106-109` (`kill`: "a unit of life dies by its damage"), `units/spawning/spawner.rs:49-52, 70-73` (`spawn_all`, `spawn`: "only a match that computes its state spawns") — Correctness (asserts). Both are public operations other crates call (`navigation/src/deck_walking.rs:65-69`, `production/src/kept_spawns.rs:198`), and their preconditions are `debug_assert!` only: in release, `kill` of a unit of life marks it `Dead` with life above 0 and records a death no damage made; a client's spawn makes a unit the server never sent. Rust rule: public-API misuse fails the same way in every build; each check is one comparison. CONFIRMED (debug-only); the misuse itself is not seen today.
-- **F5** `units/contracts/face_goals.rs:10-11, 21-24`; `units/contracts/facings.rs:35-48` — Correctness (negative space). "At most one a unit a capability asks for a tick" is not asserted; two asks for one unit turn it twice its turn step in one tick (`facing/mod.rs:92-100` clamps each ask, not the sum). Only combat asks today (`combat/src/attacks/starts.rs:243`). PLAUSIBLE once a second capability asks.
 
 ##### RC3 — One concept, two shapes
 
@@ -568,14 +562,6 @@ impl SpawnCallbacks {
     pub(crate) fn run(world: &mut World, entities: &[Entity]);
 }
 // `register(&mut self, capability, callback: SpawnCallback)`.
-
-// units/src/contracts/face_goals.rs
-impl FaceGoals {
-    /// Asks `unit` to turn toward `way` this tick; a unit is asked once a tick.
-    pub fn ask(&mut self, unit: Entity, way: Facing);   // unchanged: a push
-}
-// units/src/contracts/facings.rs: the turn pass sorts the goals by unit, then
-// `assert!`s no two adjacent goals name one unit, in every build, before it turns any.
 ```
 
 // units/src/map/region_book.rs
@@ -660,8 +646,6 @@ The group graph must keep the crate rule "no sibling modules import each other i
 
 - **Incremental ground, whole rebuild only off the monotone path.** The ground follows its lowered samples by lowering in place the new ones and recomputing the coarse cells that hold them; a list that is not a superset of the applied one rebuilds whole. Refused: the whole rebuild at every change (now), which spikes the placing frame with O(grid) work; a dirty flag rebuilt next tick, which leaves the tick's later readers on a stale ground (the current code's own reason for applying at once). Zero Hour lowers one sample at a time (`W3DTerrainVisual::setRawMapHeight`, cited in 00-overview.md, A building flattens the ground under it); the monotone `min` makes the in-place result equal the whole rebuild, which the batch's cross-check test holds.
 - **The base map shared by `Arc` with its book.** `MapBook::space` becomes `Arc<MapSpace>` and `MatchGround` keeps a clone of the pointer for a restore's or a clear's rebuild, as `Cache::clear` takes no world. Refused: a copy (now, one grid of RAM); `Cache::clear(&mut self, &World)`, a change to every cache of the declarations crate for one reader. Verdict per the user's rule: an immutable value too costly to copy, kept by `Arc`.
-- **Public preconditions assert in every build.** `kill`'s "no life" and the spawner's "computes its state" become `assert!`. Refused: `debug_assert!` (now), as the Rust rules keep it for internal contracts. Source: the user's Rust rules, Errors and asserts.
-- **A face goal's "once a tick" is asserted by the turn pass.** The pass sorts the tick's goals by unit and asserts in every build that none repeats, O(n log n) once a tick. Refused: a `debug_assert!` in `ask`, which this part's own rule above refuses for a public precondition; an `assert!` in `ask`, which scans the goals on every ask, O(n²) a tick. My own reasoning.
 - **`BarChange` for bar/allow.** Refused: `barred: bool` (now). Source: [Rust API Guidelines, C-CUSTOM-TYPE](https://rust-lang.github.io/api-guidelines/type-safety.html#c-custom-type).
 - **One `lives`, a second predicate under its own name.** `UnitLife::lives` becomes `holds_living_life`, as it asks another question. Refused: one predicate for both, which would change what one of the two caller sets means.
 - **One generic revival observer.** `Dead::revived::<T: DueWhileLiving>` in `units`, which owns `Dead`. Refused: `sim` owning it, as `sim` does not know `Dead`; six hand copies (now).
@@ -671,12 +655,6 @@ The group graph must keep the crate rule "no sibling modules import each other i
 #### 5. Plan
 
 Batches, most impactful first; each leaves `cargo xtask check` and the touched packages' tests green.
-
-##### Batch 3 — public preconditions (units)
-Files: `units/units_world/mod.rs`, `units/spawning/spawner.rs`, `units/contracts/face_goals.rs`.
-- [ ] `units/units_world/mod.rs:106-109` — `debug_assert!` — `assert!`.
-- [ ] `units/spawning/spawner.rs:49-52, 70-73` — `debug_assert!` — `assert!`.
-- [ ] `units/contracts/facings.rs:35-48` — two asks for one unit turn it twice — the turn pass sorts the goals by unit and `assert!`s none repeats. Test: two asks for one unit in one tick panic, naming the unit.
 
 ##### Batch 4 — one shape per concept (units, actions)
 Files: `units/contracts/life.rs`, `units/kind/dead.rs`, `units/contracts/lifespan.rs`, `units/contracts/timed_death.rs`, `units/units.rs`, `units/spawning/spawn_callbacks.rs`, `actions/player_bars.rs`, `actions/actions_effect.rs`, `actions/actions_api.rs`, the 6 `UnitLife::lives` callers, `orders/src/unit_orders.rs:229`.
@@ -713,7 +691,7 @@ Files: `units/index/unit_tracker.rs`, `actions/holds.rs`, `docs/research/change-
 
 - `crates/capabilities/orders/src/priority_effect.rs:48` — clones `TagBook`'s `Arc` only to hold `PrioritySets` mutably beside it.
 - `crates/capabilities/combat/src/pulse_times.rs:301`, `combat/src/turret/aiming.rs:25`, `orders/src/next_turn.rs:104`, `production/src/train_queue.rs:79` — four more hand-written `Remove<Dead>` revival observers (F7).
-- `crates/capabilities/navigation/src/deck_walking.rs:65-69` — chooses `drain_life` or `kill` by whether the unit holds a life, the precondition F4 leaves to `debug_assert!`.
+- `crates/capabilities/navigation/src/deck_walking.rs:65-69` — chooses `drain_life` or `kill` by whether the unit holds a life, the precondition `kill` asserts.
 - `crates/capabilities/combat/src/pulse_times.rs` — another hand-built full `RankValues` literal (F13).
 
 ### Part 03: the rest of capability core (script, declarations, values, players, visibility, names, deliveries, states)

@@ -102,7 +102,7 @@ impl UnitsWorld for World {
         let Some(entity) = self.queried_entity_of(unit) else {
             return;
         };
-        debug_assert!(
+        assert!(
             self.get::<Life>(entity).is_none(),
             "a unit of life dies by its damage"
         );
