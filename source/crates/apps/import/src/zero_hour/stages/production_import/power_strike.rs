@@ -1,7 +1,7 @@
 use std::num::NonZeroU8;
 
 use campfire_abilities::CastData;
-use campfire_actions::ActionKeys;
+use campfire_actions::{ActionKeys, ListHook};
 use campfire_airfields::{DropActionData, RunEdge, RunEnd, RunOpenData};
 use campfire_codec::{TomlTable, TomlValue};
 use campfire_combat::DeathActionData;
@@ -242,7 +242,7 @@ impl PowerStrike {
             .map(|level| (&level.tag, StrikeRun::list(&level.then)))
             .collect();
         let on_resolve = power_level::on_resolve(&StrikeRun::list(&self.runs), &levels);
-        table.insert("on_resolve".to_owned(), on_resolve);
+        ListHook::OnResolve.insert(&mut table, on_resolve);
         table
     }
 }
@@ -364,7 +364,7 @@ impl StrikeMissile {
         };
         let mut table = keys.table_delivering(&DropActionData {}, &delivery);
         let detonation = Detonation::of(&self.weapon, false);
-        table.insert("on_end".to_owned(), TomlValue::of(&[detonation]));
+        ListHook::OnEnd.insert(&mut table, TomlValue::of(&[detonation]));
         table
     }
 }
@@ -375,7 +375,7 @@ impl StrafeShot {
     pub(crate) fn table(&self, keys: &ActionKeys) -> TomlTable {
         let mut table = keys.table(&DropActionData {});
         let detonation = Detonation::of(&self.weapon, false);
-        table.insert("on_resolve".to_owned(), TomlValue::of(&[detonation]));
+        ListHook::OnResolve.insert(&mut table, TomlValue::of(&[detonation]));
         table
     }
 }
@@ -394,7 +394,7 @@ impl StrikeParadrop {
             },
             to: "source",
         };
-        table.insert("on_resolve".to_owned(), TomlValue::of(&[spawn]));
+        ListHook::OnResolve.insert(&mut table, TomlValue::of(&[spawn]));
         table
     }
 }

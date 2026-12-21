@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::num::{NonZeroU8, NonZeroU32, NonZeroU64};
@@ -496,33 +497,24 @@ impl ModeImport<'_> {
         if combat_patch != ModeCombatPatch::default() {
             writer.patch::<ModeCombatData>(&combat_patch);
         }
-        let weapons = combat
-            .actions
-            .iter()
-            .map(|(id, weapon)| (id, weapon.table()));
-        let trains = production
-            .actions
-            .iter()
-            .map(|(id, train)| (id, train.table()));
-        let gathers = production
-            .supply
-            .gathers
-            .iter()
-            .map(|(id, gather)| (id, gather.table()));
+        // The stages' own tables merge by a borrow, and the tables made here by value.
+        let made = |(id, table)| (id, Cow::Owned(table));
+        let kept = |(id, table)| (id, Cow::Borrowed(table));
+        let weapons = (combat.actions.iter()).map(|(id, weapon)| made((id, weapon.table())));
+        let trains = (production.actions.iter()).map(|(id, train)| made((id, train.table())));
+        let gathers =
+            (production.supply.gathers.iter()).map(|(id, gather)| made((id, gather.table())));
         let hacks = production.supply.hacks.iter().map(|(id, hack)| {
-            (
-                id,
-                TomlValue::of(hack).read().expect("the keys write a table"),
-            )
+            let table = TomlValue::of(hack).read().expect("the keys write a table");
+            made((id, table))
         });
-        let entries = contains.entry_tables();
-        let crates = crates.actions.iter().map(|(id, table)| (id, table.clone()));
-        let crush = crush.actions.iter().map(|(id, table)| (id, table.clone()));
-        let modifier_actions =
-            (combat.modifier_actions.iter()).map(|(id, table)| (id, table.clone()));
-        let deaths = (combat.deaths.iter()).map(|(id, table)| (id, table.clone()));
-        let starts = (upgrades.starts.iter()).map(|(id, table)| (id, table.clone()));
-        let releases = (drones.deaths.iter()).map(|(id, table)| (id, table.clone()));
+        let entries = contains.entry_tables().map(made);
+        let crates = crates.actions.iter().map(kept);
+        let crush = crush.actions.iter().map(kept);
+        let modifier_actions = combat.modifier_actions.iter().map(kept);
+        let deaths = combat.deaths.iter().map(kept);
+        let starts = (upgrades.starts.iter()).map(|(id, start)| made((id, start.table())));
+        let releases = drones.deaths.iter().map(kept);
         let actions = merged_actions(
             weapons
                 .chain(trains)
@@ -579,8 +571,8 @@ impl ModeImport<'_> {
 /// two of one id are a stage's fault, which no build lets one replace the other by
 /// (09-zero-hour.md, Actions merge by one checked insert).
 fn merged_actions<'a>(
-    sources: impl IntoIterator<Item = (&'a DeclaredName, TomlTable)>,
-) -> BTreeMap<&'a DeclaredName, TomlTable> {
+    sources: impl IntoIterator<Item = (&'a DeclaredName, Cow<'a, TomlTable>)>,
+) -> BTreeMap<&'a DeclaredName, Cow<'a, TomlTable>> {
     let mut actions = BTreeMap::new();
     for (id, table) in sources {
         let taken = actions.insert(id, table);

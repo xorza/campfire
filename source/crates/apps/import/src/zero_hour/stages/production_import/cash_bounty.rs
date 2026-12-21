@@ -1,6 +1,6 @@
 use std::num::NonZeroU32;
 
-use campfire_actions::{ActionKeys, Targeting};
+use campfire_actions::{ActionKeys, ListHook, Targeting};
 use campfire_codec::{TomlTable, TomlValue};
 use campfire_common::DeclaredName;
 use campfire_stats::{StartActionData, UpgradeData};
@@ -49,7 +49,7 @@ impl CashBounty {
         let raised = Raised {
             bounty_share: Raise { share: self.share },
         };
-        table.insert("on_resolve".to_owned(), TomlValue::of(&[raised]));
+        ListHook::OnResolve.insert(&mut table, TomlValue::of(&[raised]));
         table
     }
 

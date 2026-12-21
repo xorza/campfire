@@ -1,5 +1,7 @@
 use campfire_abilities::CastData;
-use campfire_actions::{ActionKeys, ActionRange, ChannelData, RangeField, Targeting, TetheredEnd};
+use campfire_actions::{
+    ActionKeys, ActionRange, ChannelData, ListHook, RangeField, Targeting, TetheredEnd,
+};
 use campfire_codec::{TomlTable, TomlValue};
 use campfire_common::DeclaredName;
 use campfire_interaction::UseActionData;
@@ -365,7 +367,7 @@ impl AbilityCast {
         };
         let mut list = self.effect.list();
         if self.persists.is_some() && !list.is_empty() {
-            table.insert("on_channel_tick".to_owned(), TomlValue::of(&list));
+            ListHook::OnChannelTick.insert(&mut table, TomlValue::of(&list));
         }
         if let Some(distance) = self.withdraw {
             list.push(Listed {
@@ -380,7 +382,7 @@ impl AbilityCast {
             });
         }
         if !list.is_empty() {
-            table.insert("on_resolve".to_owned(), TomlValue::of(&list));
+            ListHook::OnResolve.insert(&mut table, TomlValue::of(&list));
         }
         table
     }

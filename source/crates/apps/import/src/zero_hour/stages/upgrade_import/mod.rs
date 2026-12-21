@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU32;
 
-use campfire_actions::{ActionKeys, Targeting, TetheredEnd};
+use campfire_actions::{ActionKeys, ListHook, Targeting, TetheredEnd};
 use campfire_codec::{TomlTable, TomlValue};
 use campfire_common::DeclaredName;
 use campfire_stats::{HeldSources, StartActionData, UpgradeData};
@@ -32,7 +32,7 @@ use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::stages::combat_import::CombatImport;
-use crate::zero_hour::stages::drone_import::DroneImport;
+use crate::zero_hour::stages::drone_import::{DroneImport, DroneSpawn};
 use crate::zero_hour::stages::laid_field::LaidField;
 use crate::zero_hour::stages::production_import::ProductionImport;
 use crate::zero_hour::stages::science_import::ScienceImport;
@@ -60,7 +60,7 @@ use crate::zero_hour::types::upgrade_tag;
 /// whose perks the sciences' stage gives the mode.
 #[derive(Debug, Default, PartialEq)]
 pub(crate) struct UpgradeImport {
-    pub(crate) starts: BTreeMap<DeclaredName, TomlTable>,
+    pub(crate) starts: BTreeMap<DeclaredName, StartAction>,
     pub(crate) sciences: BTreeSet<String>,
 }
 
@@ -78,11 +78,26 @@ struct ConvertedModule {
     spies: Vec<SpyData>,
 }
 
-/// A start action's table, by its id.
+/// A start action, by its id.
 #[derive(Debug)]
 struct NamedStart {
     id: DeclaredName,
-    table: TomlTable,
+    start: StartAction,
+}
+
+/// A start action of its effects, at the unit it starts on: two of one id are compared by their
+/// effects, and the mode's data takes its table.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct StartAction(Vec<StartEffect>);
+
+impl StartAction {
+    /// Its action's table, at the unit it starts on.
+    pub(crate) fn table(&self) -> TomlTable {
+        let keys = ActionKeys::new(Targeting::Unit(vec![FilterData::all()]));
+        let mut table = keys.table(&StartActionData {});
+        ListHook::OnResolve.insert(&mut table, TomlValue::of(&self.0));
+        table
+    }
 }
 
 /// The entries a module converts to, one but for an upgradable field's two, and why the import
@@ -97,14 +112,14 @@ struct ConvertedModules {
 /// of a field it replaces, or the spawn of its own; of a science's grant, its perk; of an
 /// unpause, the recharge of its power's action; of a removal, the purge of an upgrade's modifier;
 /// of a replace, its type's spawn in its object's place; of a plant's rods, a modifier.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 enum StartEffect {
     EndTethered {
         unit_type: DeclaredName,
         end: TetheredEnd,
     },
-    Spawn(LaidField),
+    Spawn(StartSpawn),
     Perk(DeclaredName),
     Recharge {
         actions: Vec<DeclaredName>,
@@ -116,8 +131,16 @@ enum StartEffect {
     Modifier(AppliedModifier),
 }
 
+/// What a start spawns: a minefield, or a drone.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(untagged)]
+enum StartSpawn {
+    Field(LaidField),
+    Drone(DroneSpawn),
+}
+
 /// A modifier a start applies, `modifier = { id, duration_ms }`.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 struct AppliedModifier {
     id: DeclaredName,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -125,17 +148,17 @@ struct AppliedModifier {
 }
 
 /// A purge's modifier, `purge = { modifier }`.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 struct PurgedModifier {
     modifier: DeclaredName,
 }
 
 /// The field an `Upgradable` minefield lays in place of its own: the upgrade it holds by, and
-/// the table of the start action that lays it.
+/// the start action that lays it.
 #[derive(Debug)]
 struct UpgradedField {
     trigger: DeclaredName,
-    start: TomlTable,
+    start: StartAction,
 }
 
 /// What the upgrades' conversion reads: the rules, the researches production converted, the
@@ -273,13 +296,13 @@ impl UpgradeImport {
                     let clash = starting().any(|start| {
                         starts
                             .get(&start.id)
-                            .is_some_and(|held| held != &start.table)
+                            .is_some_and(|held| held != &start.start)
                     });
                     if clash {
                         return Err(UpgradeDropCause::FieldClash);
                     }
                     for start in starting() {
-                        (starts.entry(start.id.clone())).or_insert_with(|| start.table.clone());
+                        (starts.entry(start.id.clone())).or_insert_with(|| start.start.clone());
                     }
                     Ok(converted)
                 });
@@ -725,7 +748,7 @@ impl UpgradeImport {
                 })
             });
             let effects: Vec<StartEffect> = purges.chain(own).collect();
-            (!effects.is_empty()).then(|| Self::start(&effects))
+            (!effects.is_empty()).then_some(StartAction(effects))
         };
         let started = |effect: ImportedModifier| ImportedModifier {
             start_action: Some(name.clone()),
@@ -753,7 +776,8 @@ impl UpgradeImport {
                 )
             }
             (_, Some(drone)) => {
-                let start = DroneImport::start(drone, types)?;
+                let spawn = DroneImport::start(drone, types)?;
+                let start = StartAction(vec![StartEffect::Spawn(StartSpawn::Drone(spawn))]);
                 if !removed.is_empty() {
                     upgrade_dropped = Some(UpgradeDropCause::Removes);
                 }
@@ -817,9 +841,9 @@ impl UpgradeImport {
             }
             _ => (triggers, module.all, conflicts),
         };
-        let own_start = |table| NamedStart {
+        let own_start = |start| NamedStart {
             id: name.clone(),
-            table,
+            start,
         };
         let mut starts: Vec<NamedStart> = start.map(own_start).into_iter().collect();
         let mut modifiers: Vec<NamedModifier> = player.into_iter().collect();
@@ -883,7 +907,7 @@ impl UpgradeImport {
             upgrades: vec![upgrade.clone()],
             starts: vec![NamedStart {
                 id: replacing,
-                table: replaced,
+                start: replaced,
             }],
             modifiers: Vec::new(),
             spies: Vec::new(),
@@ -1106,7 +1130,7 @@ impl UpgradeImport {
         field: &IniMinefieldMaker,
         mine: &str,
         replaces: Option<&str>,
-    ) -> Result<TomlTable, UpgradeDropCause> {
+    ) -> Result<StartAction, UpgradeDropCause> {
         let ModuleSources {
             rules,
             types,
@@ -1131,17 +1155,9 @@ impl UpgradeImport {
             end: TetheredEnd::Leaves,
         });
         laid.tethered = Some(Tether::Orphans);
-        let laid = StartEffect::Spawn(laid);
+        let laid = StartEffect::Spawn(StartSpawn::Field(laid));
         let effects: Vec<_> = ended.into_iter().chain([laid]).collect();
-        Ok(Self::start(&effects))
-    }
-
-    /// The table of a start action of `effects`, at the unit it starts on.
-    fn start(effects: &[StartEffect]) -> TomlTable {
-        let keys = ActionKeys::new(Targeting::Unit(vec![FilterData::all()]));
-        let mut table = keys.table(&StartActionData {});
-        table.insert("on_resolve".to_owned(), TomlValue::of(effects));
-        table
+        Ok(StartAction(effects))
     }
 
     /// Whether the import lays the minefield `field`: as its object's upgrade, in circles about

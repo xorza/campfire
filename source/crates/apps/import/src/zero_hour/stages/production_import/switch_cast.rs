@@ -1,5 +1,5 @@
 use campfire_abilities::CastData;
-use campfire_actions::{ActionKeys, Targeting};
+use campfire_actions::{ActionKeys, ListHook, Targeting};
 use campfire_codec::{TomlTable, TomlValue};
 use campfire_common::DeclaredName;
 use campfire_values::{Number, TagFilterData, TextId};
@@ -94,7 +94,7 @@ impl SwitchCast {
             })
             .collect();
         let mut table = keys.table(&CastData {});
-        table.insert("on_resolve".to_owned(), TomlValue::of(&on_resolve));
+        ListHook::OnResolve.insert(&mut table, TomlValue::of(&on_resolve));
         table
     }
 }

@@ -1,4 +1,4 @@
-use campfire_actions::{ActionKeys, Targeting};
+use campfire_actions::{ActionKeys, ListHook, Targeting};
 use campfire_codec::{TomlTable, TomlValue};
 use campfire_combat::DeathActionData;
 use campfire_common::DeclaredName;
@@ -77,7 +77,7 @@ impl HoleDeath {
             },
             to: "source",
         };
-        table.insert("on_resolve".to_owned(), TomlValue::of(&[leaves]));
+        ListHook::OnResolve.insert(&mut table, TomlValue::of(&[leaves]));
         table
     }
 }

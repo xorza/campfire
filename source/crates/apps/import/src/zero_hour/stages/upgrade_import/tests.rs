@@ -282,7 +282,7 @@ fn a_module_converts_by_its_triggers_effect_and_life_change_or_drops_by_the_firs
     );
     let head = "kind = \"start\"\ntargeting = \"all\"\n\n[[on_resolve]]\n\n[on_resolve.modifier]\n";
     let starts: Vec<_> = (starts.iter())
-        .map(|start| (start.id.clone(), Toml::write(&start.table)))
+        .map(|start| (start.id.clone(), Toml::write(&start.start.table())))
         .collect();
     assert_eq!(
         starts,
@@ -381,7 +381,7 @@ fn a_module_converts_by_its_triggers_effect_and_life_change_or_drops_by_the_firs
         }
     );
     let starts: Vec<_> = (second.starts.iter())
-        .map(|start| (start.id.clone(), Toml::write(&start.table)))
+        .map(|start| (start.id.clone(), Toml::write(&start.start.table())))
         .collect();
     assert_eq!(
         starts,
@@ -773,7 +773,7 @@ fn a_minefield_lays_its_planned_mine_in_rings_about_its_built_unit_as_its_modifi
     let head = "kind = \"start\"\ntargeting = \"all\"\n\n";
     let start = |id, effects: String| {
         assert_eq!(
-            Toml::write(&upgrades.starts[id]),
+            Toml::write(&upgrades.starts[id].table()),
             format!("{head}{effects}")
         );
     };
@@ -1206,7 +1206,7 @@ fn a_scalar_adds_to_the_scale_a_grant_starts_its_perk_an_unpause_its_recharge_an
         }
     );
     assert_eq!(
-        Toml::write(&upgrades.starts[&declared(moab)]),
+        Toml::write(&upgrades.starts[&declared(moab)].table()),
         "kind = \"start\"\ntargeting = \"all\"\n\n[[on_resolve]]\nperk = \"science_moab\"\n"
     );
     assert_eq!(upgrades.sciences, ["SCIENCE_MOAB".to_owned()].into());
@@ -1222,7 +1222,7 @@ fn a_scalar_adds_to_the_scale_a_grant_starts_its_perk_an_unpause_its_recharge_an
         }
     );
     assert_eq!(
-        Toml::write(&upgrades.starts[&declared(unpause)]),
+        Toml::write(&upgrades.starts[&declared(unpause)].table()),
         "kind = \"start\"\ntargeting = \"all\"\n\n[[on_resolve]]\n\n[on_resolve.recharge]\n\
          actions = [\"capture_ranger\"]\n"
     );
@@ -1369,7 +1369,7 @@ fn a_removal_purges_its_upgrades_first_and_a_replace_spawns_its_object_in_its_pl
     // The fake set's start purges the real set's upgrade, and none no file defines; the real
     // set's purges both, the fake's first, as the module lists them.
     let started = |modifier: &str| stores.modifiers.of(modifier).start_action.clone();
-    let start = |modifier: &str| Toml::write(&upgrades.starts[&declared(modifier)]);
+    let start = |modifier: &str| Toml::write(&upgrades.starts[&declared(modifier)].table());
     let purges = |modifiers: &[&str]| {
         let purges = modifiers.iter().map(|modifier| {
             format!("\n[[on_resolve]]\n\n[on_resolve.purge]\nmodifier = \"{modifier}\"\n")

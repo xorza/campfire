@@ -10,6 +10,7 @@ use crate::action_kind::ActionKind;
 use crate::cooldown_holder::CooldownHolder;
 use crate::delivery_section::DeliverySection;
 use crate::kind_section::KindSection;
+use crate::list_hook::ListHook;
 use crate::range_field::RangeField;
 use crate::targeting::Targeting;
 
@@ -103,9 +104,6 @@ const fn is_off(flag: &bool) -> bool {
 }
 
 impl ActionKeys {
-    /// The keys of its table's effect lists, which read with the release's readers.
-    pub const LISTS: [&'static str; 4] = ["on_resolve", "on_hit", "on_end", "on_channel_tick"];
-
     /// The key of its table's delivery, whose form its module reads.
     pub const DELIVERY: &'static str = "delivery";
 
@@ -116,7 +114,8 @@ impl ActionKeys {
     /// them; its kind's section reads the rest.
     pub fn pipeline_keys() -> impl Iterator<Item = &'static str> {
         let keys = StructFields::of::<Self>().iter().copied();
-        keys.chain(Self::LISTS).chain([Self::DELIVERY, Self::KIND])
+        let lists = ListHook::ALL.map(ListHook::name);
+        keys.chain(lists).chain([Self::DELIVERY, Self::KIND])
     }
 
     /// The keys of an action that targets as `targeting`, and gives no other key.

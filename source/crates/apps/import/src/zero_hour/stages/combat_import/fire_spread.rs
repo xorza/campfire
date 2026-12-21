@@ -1,4 +1,4 @@
-use campfire_actions::{ActionKeys, Targeting};
+use campfire_actions::{ActionKeys, ListHook, Targeting};
 use campfire_codec::{TomlTable, TomlValue};
 use campfire_common::DeclaredName;
 use campfire_math::Num;
@@ -133,7 +133,7 @@ impl FireSpread {
         let table = |effect: SpreadEffect<'_>| {
             let keys = ActionKeys::new(Targeting::Unit(vec![FilterData::all()]));
             let mut table = keys.table(&StartActionData {});
-            table.insert("on_resolve".to_owned(), TomlValue::of(&[effect]));
+            ListHook::OnResolve.insert(&mut table, TomlValue::of(&[effect]));
             table
         };
         [

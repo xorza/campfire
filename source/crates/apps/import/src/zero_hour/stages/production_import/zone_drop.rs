@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU32;
 
-use campfire_actions::{ActionKeys, Targeting};
+use campfire_actions::{ActionKeys, ListHook, Targeting};
 use campfire_airfields::RunEdge;
 use campfire_codec::TomlTable;
 use campfire_common::DeclaredName;
@@ -60,7 +60,7 @@ impl ZoneDrop {
     /// unit it reached.
     pub(super) fn table(&self, keys: &ActionKeys) -> TomlTable {
         let mut table = keys.table(&IntervalActionData {});
-        table.insert("on_resolve".to_owned(), StrikeRun::list(&self.runs));
+        ListHook::OnResolve.insert(&mut table, StrikeRun::list(&self.runs));
         table
     }
 

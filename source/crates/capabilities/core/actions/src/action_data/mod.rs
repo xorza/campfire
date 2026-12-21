@@ -504,7 +504,8 @@ impl ActionData {
                 .take_value(key)
                 .map_or(Ok(Vec::new()), |list| EffectData::read_list(list, readers))
         };
-        let [on_resolve, on_hit, on_end, on_channel_tick] = ActionKeys::LISTS.map(&mut list);
+        let lists = ListHook::ALL.map(ListHook::name);
+        let [on_resolve, on_hit, on_end, on_channel_tick] = lists.map(&mut list);
         let delivery = table.take_value(ActionKeys::DELIVERY);
         let delivery = delivery.map(|delivery| Self::read_delivery(delivery, readers));
         let kind = table

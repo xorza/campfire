@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use campfire_actions::{ActionKeys, Targeting};
+use campfire_actions::{ActionKeys, ListHook, Targeting};
 use campfire_codec::{TomlTable, TomlValue};
 use campfire_combat::DeathActionData;
 use campfire_common::DeclaredName;
@@ -363,7 +363,7 @@ impl CratePlan<'_> {
             let action = ImportName::object(object).id("pickup")?;
             let keys = ActionKeys::new(Targeting::Unit(vec![FilterData::all()]));
             let mut table = keys.table(&PickupActionData {});
-            table.insert("on_resolve".to_owned(), TomlValue::of(&on_resolve));
+            ListHook::OnResolve.insert(&mut table, TomlValue::of(&on_resolve));
             import.actions.insert(action.clone(), table);
             stores.additions.type_mut(&planned.name).pickup = Some(PickupData {
                 action,
@@ -544,7 +544,7 @@ impl CratePlan<'_> {
         };
         let mut table = keys.table(&DeathActionData::default());
         let on_resolve = [CrateEffect::on_source(spawn)];
-        table.insert("on_resolve".to_owned(), TomlValue::of(&on_resolve));
+        ListHook::OnResolve.insert(&mut table, TomlValue::of(&on_resolve));
         let action = ImportName::latin(name).id("crate")?;
         import.actions.insert(action.clone(), table);
         Ok(Ok(action))

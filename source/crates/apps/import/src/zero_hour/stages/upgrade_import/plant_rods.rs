@@ -2,7 +2,7 @@ use campfire_values::Number;
 
 use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
 use crate::zero_hour::stages::upgrade_import::{
-    AppliedModifier, NamedModifier, NamedStart, StartEffect, UpgradeImport,
+    AppliedModifier, NamedModifier, NamedStart, StartAction, StartEffect,
 };
 use crate::zero_hour::types::upgrade_tag;
 
@@ -38,7 +38,7 @@ impl PlantRods {
         };
         NamedStart {
             id: upgrade_tag::extended(),
-            table: UpgradeImport::start(&[StartEffect::Modifier(extended)]),
+            start: StartAction(vec![StartEffect::Modifier(extended)]),
         }
     }
 

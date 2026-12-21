@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use campfire_actions::{ActionKeys, Targeting};
+use campfire_actions::{ActionKeys, ListHook, Targeting};
 use campfire_codec::{TomlTable, TomlValue};
 use campfire_combat::DeathActionData;
 use campfire_common::DeclaredName;
@@ -8,7 +8,6 @@ use campfire_math::{Distance, Num};
 use campfire_production::{
     FollowData, FollowGuardData, FollowMendData, FollowReachData, RepairData,
 };
-use campfire_stats::StartActionData;
 use campfire_units::Tether;
 use campfire_values::{FilterData, RelationSet, Share};
 use serde::Serialize;
@@ -46,15 +45,11 @@ pub(crate) struct DroneImport {
     pub(crate) deaths: BTreeMap<DeclaredName, TomlTable>,
 }
 
-/// A drone's spawn as data writes it, `{ spawn = { unit_type, tethered } }`.
-#[derive(Debug, Serialize)]
-struct DroneLaunch<'a> {
-    spawn: DroneLaunchSpawn<'a>,
-}
-
-#[derive(Debug, Serialize)]
-struct DroneLaunchSpawn<'a> {
-    unit_type: &'a DeclaredName,
+/// A drone's spawn as a start writes it, `spawn = { unit_type, tethered }`: the drone of its
+/// type, tied to the unit it starts on to die with it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub(crate) struct DroneSpawn {
+    unit_type: DeclaredName,
     tethered: Tether,
 }
 
@@ -126,26 +121,20 @@ impl DroneImport {
             .filter(|drone| drone.slaved().is_some())
     }
 
-    /// The table of the start action of an upgrade that makes the drone of the type `name`: at
+    /// The spawn of the start action of an upgrade that makes the drone of the type `name`: at
     /// the unit it starts on, the drone, tied to that unit to die with it (09-zero-hour.md, A
     /// drone is its upgrade's spawn); `NoSlave` for a drone of no type of `types`.
     pub(crate) fn start(
         name: &TypeName,
         types: &ProjectileNames<'_>,
-    ) -> Result<TomlTable, UpgradeDropCause> {
+    ) -> Result<DroneSpawn, UpgradeDropCause> {
         if !types.has(name) {
             return Err(UpgradeDropCause::NoSlave);
         }
-        let keys = ActionKeys::new(Targeting::Unit(vec![FilterData::all()]));
-        let mut table = keys.table(&StartActionData {});
-        let launch = DroneLaunch {
-            spawn: DroneLaunchSpawn {
-                unit_type: name.declared(),
-                tethered: Tether::Dies,
-            },
-        };
-        table.insert("on_resolve".to_owned(), TomlValue::of(&[launch]));
-        Ok(table)
+        Ok(DroneSpawn {
+            unit_type: name.declared().clone(),
+            tethered: Tether::Dies,
+        })
     }
 
     /// Converts the slaves and the upgrade deaths of the types of `names`, the objects of
@@ -322,7 +311,7 @@ impl DroneImport {
             purge: FreedPurge { modifier: upgrade },
             to: "maker",
         };
-        table.insert("on_resolve".to_owned(), TomlValue::of(&[release]));
+        ListHook::OnResolve.insert(&mut table, TomlValue::of(&[release]));
         table
     }
 }

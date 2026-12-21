@@ -1,4 +1,4 @@
-use campfire_actions::{ActionKeys, ActionRange, RangeField, Targeting};
+use campfire_actions::{ActionKeys, ActionRange, ListHook, RangeField, Targeting};
 use campfire_codec::{TomlTable, TomlValue};
 use campfire_common::DeclaredName;
 use campfire_interaction::{UseActionData, UseData};
@@ -127,7 +127,7 @@ impl PilotEntry {
             CrateEffect::on_source(CrateOutcome::Remove {}),
         ];
         let mut table = keys.table(&UseActionData {});
-        table.insert("on_resolve".to_owned(), TomlValue::of(&on_resolve));
+        ListHook::OnResolve.insert(&mut table, TomlValue::of(&on_resolve));
         table
     }
 }

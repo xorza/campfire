@@ -1,7 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use campfire_actions::{
-    ActionKeys, ActionKind, ActionRange, CooldownHolder, RangeField, Targeting, UnitCommand,
+    ActionKeys, ActionKind, ActionRange, CooldownHolder, ListHook, RangeField, Targeting,
+    UnitCommand,
 };
 use campfire_airfields::AirfieldData;
 use campfire_client_files::{ActionDoor, DoorDrive};
@@ -220,7 +221,7 @@ impl ImportedAction {
                 let applied = Applied {
                     modifier: Modifier { id: modifier },
                 };
-                table.insert("on_resolve".to_owned(), TomlValue::of(&[applied]));
+                ListHook::OnResolve.insert(&mut table, TomlValue::of(&[applied]));
                 table
             }
             MadeSection::Field(field) => field.death_table(&self.keys),
@@ -241,7 +242,7 @@ impl ImportedAction {
                     spawn: Spawned { unit_type },
                     to: "source",
                 };
-                table.insert("on_resolve".to_owned(), TomlValue::of(&[becomes]));
+                ListHook::OnResolve.insert(&mut table, TomlValue::of(&[becomes]));
                 table
             }
         }

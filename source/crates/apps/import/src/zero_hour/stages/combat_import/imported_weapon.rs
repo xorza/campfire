@@ -1,6 +1,6 @@
 use std::num::NonZeroU32;
 
-use campfire_actions::ActionKeys;
+use campfire_actions::{ActionKeys, ListHook};
 use campfire_codec::{TomlTable, TomlValue};
 use campfire_combat::AttackData;
 use campfire_common::DeclaredName;
@@ -183,7 +183,7 @@ impl ImportedWeapon {
             .chain(neutron)
             .collect();
         if !on_hit.is_empty() {
-            table.insert("on_hit".to_owned(), TomlValue::of(&on_hit));
+            ListHook::OnHit.insert(&mut table, TomlValue::of(&on_hit));
         }
         let spawns = self.spawns.iter().map(|spawn| End::Spawn(spawn.effect()));
         let detonates = self.detonates.iter().map(|weapon| End::Detonate {
@@ -191,7 +191,7 @@ impl ImportedWeapon {
         });
         let on_end: Vec<End<'_>> = spawns.chain(detonates).collect();
         if !on_end.is_empty() {
-            table.insert("on_end".to_owned(), TomlValue::of(&on_end));
+            ListHook::OnEnd.insert(&mut table, TomlValue::of(&on_end));
         }
         table
     }

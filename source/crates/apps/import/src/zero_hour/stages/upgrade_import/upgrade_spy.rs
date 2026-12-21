@@ -10,7 +10,7 @@ use crate::zero_hour::rules::game_time;
 use crate::zero_hour::rules::import_name::ImportName;
 use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::stages::upgrade_import::{
-    AppliedModifier, NamedModifier, NamedStart, StartEffect, UpgradeImport,
+    AppliedModifier, NamedModifier, NamedStart, StartAction, StartEffect,
 };
 use crate::zero_hour::types::spy_filters;
 
@@ -103,11 +103,11 @@ impl UpgradeSpy {
         vec![
             NamedStart {
                 id: self.off.clone(),
-                table: UpgradeImport::start(&[off]),
+                start: StartAction(vec![off]),
             },
             NamedStart {
                 id: self.on.clone(),
-                table: UpgradeImport::start(&[self.turn_on(times)]),
+                start: StartAction(vec![self.turn_on(times)]),
             },
         ]
     }

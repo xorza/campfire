@@ -158,7 +158,7 @@ Each part's own decisions, with their sources, are in its section of Part 3. The
 
 The batches are those of Part 3, named `P<part>-B<n>`, in the order below. A batch keeps its part's files and items. Each batch ends as AGENTS.md's Workflow says: `cargo xtask check`, the tests of its packages, then `cargo xtask gate` before its commit. Waves go most impactful first. Within a wave, batches are independent unless an arrow says otherwise.
 
-6. **Types and one route:** P12-B3, P12-B4, P12-B5, P13-B3, P13-B4, P13-B5, P13-B6, P14-B3, P14-B5, P06-B3, P14-B9.
+6. **Types and one route:** P12-B4, P12-B5, P13-B3, P13-B4, P13-B5, P13-B6, P14-B3, P14-B5, P06-B3, P14-B9.
 7. **Granularity and layout:** P06-B4, P14-B4, P12-B6 → P12-B7, P12-B8, P12-B9, P12-B10, P13-B7, P13-B8, P13-B9, P13-B10, P15-B4 → P15-B5, P02-B6, P07-B6, P05-B4.
 8. **Small items:** P01-B1, P01-B2, P01-B3, P02-B7, P02-B8, P03-B5, P04-B5, P04-B6, P04-B7, P06-B5, P07-B5, P09-B5, P09-B6, P09-B7, P10-B4, P11-B4, P14-B8, P15-B6, P12-B11.
 
@@ -185,6 +185,7 @@ The user took these, each folded into its part with its options refused; the fir
 
 ## Changed
 
+- **P12-B3, typed effect lists and moved tables.** The actions' `ListHook`, already the enum of an action's lists, is the one list, `ActionKeys::LISTS` and the launch lists' keys derived from it, and each list goes into its table by `ListHook::insert`, as half the sites build their table with its delivery or add a list only when it holds effects, where one `table_with` would take every list at once; the merge borrows the stages' tables as `Cow`s, which needs no stage's result moved; and a start action is `StartAction`, its effects compared as data, a drone's spawn among them.
 - **P12-B2, losses through the lent log.** The map import writes each of its own drops to the lent log by the map's name as it meets it; the scripts' conversion keeps its sets of dropped parts, which its tests read, and the map import drains them at once by a destructure of every field, so a set it adds and no loss names fails to build; and the cue import's caption loss takes the map as its field too, the item no single part owned.
 - **P09-B3, units in the client files' keys.** A sink's and a collapse's delay and a sink's rate carry their unit in their types since P09-B2, `SpanS` and `Speed`, so only the step, the wreck's gravity and rest and the press's three numbers gained a suffix; the test packages hold no client file, so only the tests' texts were rewritten.
 - **P09-B2, one route to a checked client file.** The route kept is the hand `Deserialize` that calls the type's `new`, the crate's 44 impls, and the three `#[serde(try_from)]` types join it, as `try_from` adds a `TryFrom` beside `new`, a second way in; wrecks, rides and treads keep their zero, a value of no effect, as their `Default`, left out of the file, and only tracks and shakes, whose zero their rules refuse, became an `Option`; a sink's rate is a `Speed`, and a spiral's spin change an `Option<SpinChange>`, of the game's delay of 0; and refusals are asserted by variant through each type's `new`, which the colors and effects files already did, a decode beside it checking the message reaches the read.
@@ -1914,24 +1915,7 @@ Dropped after weighing:
 
 ##### Data structures
 
-```rust
-// crates/capabilities/core/actions/src/effect_list.rs   (outside the part: the one home of the keys)
-/// An action's list of effects, by the key its table names it with.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, EnumAll)]   // campfire_common's derive gives `ALL`
-pub enum EffectList { OnResolve, OnHit, OnEnd, OnChannelTick }
-impl EffectList {
-    pub const fn key(self) -> &'static str;
-}
-// ActionKeys::LISTS becomes `EffectList::ALL.map(EffectList::key)`, so one list remains.
-impl ActionKeys {
-    /// `table(section)` with each list of `lists`; debug-asserts each list once.
-    pub fn table_with<K: KindSection + Serialize>(
-        &self, section: &K, lists: impl IntoIterator<Item = (EffectList, TomlValue)>,
-    ) -> TomlTable;
-}
-```
-
-Invariant: no importer site spells a list key; `table_with` is the only way to put one in a table.
+The effect lists' one list is the actions' `ListHook` since Batch 3.
 
 ```rust
 // import/zero_hour/rules/game_layouts.rs   (new; fields leave ZeroHourRules)
@@ -2139,7 +2123,7 @@ ZeroHour::write(&self, &Path) -> Result<Imported, ZeroHourError>
 │  ├─ GameWrite::write_models / TextureWrite::write_rest                       [I/O]
 │  └─ GameWrite::write_mode(ModeImport (owned tables), &WrittenUnits, ModeTexts) [I/O]
 │     ├─ ModeImport::data(self) -> String
-│     │  └─ merged_actions(impl IntoIterator<Item = (DeclaredName, TomlTable)>)  (moved, no clone)
+│     │  └─ merged_actions(impl IntoIterator<Item = (&DeclaredName, Cow<TomlTable>)>)  (borrowed, no clone)
 │     └─ rules_package::mode_text(&ModeTexts) -> String
 ├─ ModeRead::found(&WrittenPackages, game, &[rules]) -> Result<ModeRead, StoreError>   (always; error → Load{map: None})
 └─ ModeRead::on(Some(map)) for each map -> Result<ModePackages, LoadError>     (error → Load{map: Some})
@@ -2200,12 +2184,6 @@ The module graph after the change:
 #### 5. Plan
 
 Each batch leaves `cargo xtask check` and `cargo xtask test --in campfire-import` green. A batch that moves the fixture fingerprint re-blesses it, with `OUTPUT_VERSION` raised where the output changes.
-
-##### Batch 3: typed effect lists and moved tables
-Files: `crates/capabilities/core/actions/src/{effect_list.rs, action_keys.rs, lib.rs}` (other part), the 23 importer files that spell a list key, `import/zero_hour/write/rules_package/mod.rs`, `import/zero_hour/stages/upgrade_import/mod.rs`
-- [ ] 39 literal list keys. Each becomes `ActionKeys::table_with(section, [(EffectList::…, value)])`.
-- [ ] `rules_package/mod.rs:519-525` — every table is cloned into the merge. `ModeImport` takes the action maps by value (`std::mem::take` from each stage's result at `game_write/mod.rs:417`), and `merged_actions` takes `(DeclaredName, TomlTable)`.
-- [ ] `upgrade_import/mod.rs:271-277` — starts are compared as tables. Compare the start's typed effect, keeping the `TomlTable` only for the write.
 
 ##### Batch 4: `ModeTexts`
 Files: `import/zero_hour/types/mode_texts.rs` (new), `import/zero_hour/stages/{production_import/mod.rs, panel_import/mod.rs, layout_import/mod.rs, shell_import/setup_import.rs}`, `import/zero_hour/client/cue_import/mod.rs` (other part), `import/zero_hour/write/{game_write/mod.rs, rules_package/mod.rs}`

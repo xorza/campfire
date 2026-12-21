@@ -1,4 +1,4 @@
-use campfire_actions::{ActionKeys, Targeting};
+use campfire_actions::{ActionKeys, ListHook, Targeting};
 use campfire_codec::TomlTable;
 use campfire_common::DeclaredName;
 use campfire_math::Num;
@@ -95,7 +95,7 @@ impl WeaponPoison {
         let mut table = keys.table(&IntervalActionData {});
         let amount = Number::Value(Scalar::Decimal(self.amount));
         let effect = DamageEffect::new(amount, DamageType::Poison, self.death);
-        table.insert("on_resolve".to_owned(), effect.list());
+        ListHook::OnResolve.insert(&mut table, effect.list());
         table
     }
 }

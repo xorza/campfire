@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::num::NonZeroU8;
 
 use campfire_abilities::CastData;
-use campfire_actions::{ActionKeys, ActionRange, CooldownHolder, RangeField, Targeting};
+use campfire_actions::{ActionKeys, ActionRange, CooldownHolder, ListHook, RangeField, Targeting};
 use campfire_areas::AreaDeliveryData;
 use campfire_codec::{TomlTable, TomlValue};
 use campfire_common::DeclaredName;
@@ -332,7 +332,7 @@ impl PowerCast {
                         tethered: None,
                     },
                 }];
-                table.insert("on_end".to_owned(), TomlValue::of(&on_end));
+                ListHook::OnEnd.insert(&mut table, TomlValue::of(&on_end));
                 return table;
             }
             Self::Beam { beam, life_ms } => {
@@ -346,22 +346,22 @@ impl PowerCast {
                         tethered: Some(Tether::Leaves),
                     },
                 }];
-                table.insert("on_resolve".to_owned(), TomlValue::of(&on_resolve));
+                ListHook::OnResolve.insert(&mut table, TomlValue::of(&on_resolve));
                 return table;
             }
             Self::Landing(landing) => {
                 let mut table = keys.table(&CastData {});
-                table.insert("on_resolve".to_owned(), landing.on_resolve());
+                ListHook::OnResolve.insert(&mut table, landing.on_resolve());
                 return table;
             }
             Self::Spawn(spawn) => {
                 let mut table = keys.table(&CastData {});
-                table.insert("on_resolve".to_owned(), spawn.on_resolve());
+                ListHook::OnResolve.insert(&mut table, spawn.on_resolve());
                 return table;
             }
             Self::Steal { steal, .. } => {
                 let mut table = keys.table(&CastData {});
-                table.insert("on_resolve".to_owned(), steal.on_resolve());
+                ListHook::OnResolve.insert(&mut table, steal.on_resolve());
                 return table;
             }
             Self::Spy { modifier } => {
@@ -370,7 +370,7 @@ impl PowerCast {
                     modifier: Modifier { id: modifier },
                     to: "source",
                 }];
-                table.insert("on_resolve".to_owned(), TomlValue::of(&on_resolve));
+                ListHook::OnResolve.insert(&mut table, TomlValue::of(&on_resolve));
                 return table;
             }
             Self::Sweep(sweep) => {
@@ -380,7 +380,7 @@ impl PowerCast {
                 }
                 let mut table = keys.table(&CastData {});
                 let on_resolve = [OnSweep { sweep }];
-                table.insert("on_resolve".to_owned(), TomlValue::of(&on_resolve));
+                ListHook::OnResolve.insert(&mut table, TomlValue::of(&on_resolve));
                 return table;
             }
             Self::Attack { modifier, shots } => {
@@ -391,7 +391,7 @@ impl PowerCast {
                         shots: *shots,
                     },
                 }];
-                table.insert("on_resolve".to_owned(), TomlValue::of(&on_resolve));
+                ListHook::OnResolve.insert(&mut table, TomlValue::of(&on_resolve));
                 return table;
             }
         };
@@ -406,7 +406,7 @@ impl PowerCast {
         let on_hit = [OnHit {
             heal: Heal { amount: &amount },
         }];
-        table.insert("on_hit".to_owned(), TomlValue::of(&on_hit));
+        ListHook::OnHit.insert(&mut table, TomlValue::of(&on_hit));
         table
     }
 }

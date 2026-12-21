@@ -8,6 +8,7 @@ use campfire_values::Number;
 use serde::Deserialize;
 use serde::de::Error;
 
+use crate::list_hook::ListHook;
 use crate::listed_effect::error::{EffectError, EffectRule};
 use crate::listed_effect::listed_spec::{EffectTo, ListedSpec};
 use crate::listed_effect::{EffectResolveCx, EffectRuleCx, ListedEffect, ListedEffects};
@@ -96,7 +97,7 @@ pub struct LaunchLists {
 
 impl LaunchLists {
     /// The keys of the lists in an effect's table.
-    pub const KEYS: [&'static str; 2] = ["on_hit", "on_end"];
+    const KEYS: [&'static str; 2] = [ListHook::OnHit.name(), ListHook::OnEnd.name()];
 
     /// The effects of its lists, `on_hit`'s and then `on_end`'s.
     pub fn effects(&self) -> impl Iterator<Item = &EffectData> {

@@ -1,4 +1,4 @@
-use campfire_actions::{ActionKeys, Targeting};
+use campfire_actions::{ActionKeys, ListHook, Targeting};
 use campfire_codec::{TomlTable, TomlValue};
 use campfire_combat::ResponseData;
 use campfire_common::DeclaredName;
@@ -178,7 +178,7 @@ impl ObjectFire {
             }
             (None, None) => return None,
         };
-        table.insert("on_resolve".to_owned(), list);
+        ListHook::OnResolve.insert(&mut table, list);
         Some((id, table))
     }
 

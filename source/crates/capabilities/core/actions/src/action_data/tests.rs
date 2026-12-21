@@ -90,7 +90,7 @@ fn the_pipeline_fields_are_the_keys_of_every_kind_but_the_name_the_targeting_and
         .filter(|&key| key != "name" && key != "targeting" && key != "when")
         .collect();
     keys.push(ActionKeys::DELIVERY);
-    keys.extend(ActionKeys::LISTS);
+    keys.extend(ListHook::ALL.map(ListHook::name));
     let mut fields = PipelineField::NAMES.to_vec();
     keys.sort_unstable();
     fields.sort_unstable();

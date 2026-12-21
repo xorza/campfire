@@ -1,6 +1,6 @@
 use std::num::NonZeroU32;
 
-use campfire_actions::{ActionKeys, Targeting};
+use campfire_actions::{ActionKeys, ListHook, Targeting};
 use campfire_codec::{TomlTable, TomlValue};
 use campfire_combat::ClipRefill;
 use campfire_common::DeclaredName;
@@ -145,7 +145,7 @@ impl FireTouch {
                 weapon: &self.weapon,
             },
         };
-        table.insert("on_resolve".to_owned(), TomlValue::of(&[effect]));
+        ListHook::OnResolve.insert(&mut table, TomlValue::of(&[effect]));
         (self.scorch.clone(), table)
     }
 }

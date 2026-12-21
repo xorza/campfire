@@ -131,8 +131,14 @@ fn an_upgrade_spawns_its_drone_which_follows_mends_and_frees_the_upgrade_as_it_d
              tethered = \"dies\"\nunit_type = \"{drone}\"\n"
         )
     };
-    assert_eq!(Toml::write(&upgrades.starts[&battle]), spawn("battle"));
-    assert_eq!(Toml::write(&upgrades.starts[&scout]), spawn("scout"));
+    assert_eq!(
+        Toml::write(&upgrades.starts[&battle].table()),
+        spawn("battle")
+    );
+    assert_eq!(
+        Toml::write(&upgrades.starts[&scout].table()),
+        spawn("scout")
+    );
     let entries = stores.additions.get(&TypeName::named("humvee")).unwrap();
     let modifiers: Vec<_> = (entries.upgrades.as_ref().unwrap().0.iter())
         .map(|entry| &entry.modifier)

@@ -1,4 +1,4 @@
-use campfire_actions::ActionKeys;
+use campfire_actions::{ActionKeys, ListHook};
 use campfire_codec::{TomlTable, TomlValue};
 use campfire_combat::DeathActionData;
 use campfire_common::DeclaredName;
@@ -89,7 +89,7 @@ impl LaidField {
             spawn: self,
             to: "source",
         };
-        table.insert("on_resolve".to_owned(), TomlValue::of(&[spawn]));
+        ListHook::OnResolve.insert(&mut table, TomlValue::of(&[spawn]));
         table
     }
 }

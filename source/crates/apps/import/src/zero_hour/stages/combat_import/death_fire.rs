@@ -1,4 +1,4 @@
-use campfire_actions::{ActionKeys, Targeting};
+use campfire_actions::{ActionKeys, ListHook, Targeting};
 use campfire_codec::{TomlTable, TomlValue};
 use campfire_combat::DeathActionData;
 use campfire_common::DeclaredName;
@@ -73,7 +73,7 @@ impl DeathFire {
         for spawn in &self.spawns {
             listed.push(TomlValue::of(&Self::at_source(spawn.effect())));
         }
-        table.insert("on_resolve".to_owned(), TomlValue::of(&listed));
+        ListHook::OnResolve.insert(&mut table, TomlValue::of(&listed));
         table
     }
 
