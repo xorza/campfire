@@ -188,7 +188,7 @@ fn effects_write_and_read_back_and_a_name_of_no_system_is_refused() {
     assert!(EffectsFile::decode(SMOKE.replacen(pong, round, 1).as_bytes()).is_ok());
     // A file names how its wrecks meet the ground, none when it does not; one whose gravity
     // pulls up, or whose share passes 1, is refused.
-    assert!(file.wrecks().is_none());
+    assert_eq!(file.wrecks(), WreckGround::default());
     let ground = "step = 0.033333335\nwrecks = { gravity = -64.0, stiffness = 0.8, friction = 0.15, rest = 15.0 }";
     let falls = SMOKE.replacen("step = 0.033333335", ground, 1);
     let falls = EffectsFile::decode(falls.as_bytes()).unwrap();
@@ -208,7 +208,7 @@ fn effects_write_and_read_back_and_a_name_of_no_system_is_refused() {
     assert!(past.contains("ground"), "{past}");
     // A file names how its chassis ride, none when it does not; one whose share passes 1, or
     // whose lift falls up, is refused.
-    assert!(file.rides().is_none());
+    assert_eq!(file.rides(), RidePhysics::default());
     let rides = "step = 0.033333335\nrides = { overlap_share = 0.8, rough = 5.0, rough_most = 0.5, ramp_end = 0.5, ramp_rise = 0.2, leave_kick = 0.025, lift_fall = 0.2, still_climb = 0.001, wheel_spring = 0.9, wheel_steer = 0.1 }";
     let ridden = SMOKE.replacen("step = 0.033333335", rides, 1);
     let ridden = EffectsFile::decode(ridden.as_bytes()).unwrap();
@@ -237,7 +237,8 @@ fn effects_write_and_read_back_and_a_name_of_no_system_is_refused() {
     assert!(up.contains("ride"), "{up}");
     // A file names how its treads throw their dust and lay their tracks, none when it does not;
     // a scale below 0, a track of one edge or more opaque edges than all are refused.
-    assert!(file.treads().is_none() && file.tracks().is_none());
+    assert_eq!(file.treads(), TreadDust::default());
+    assert_eq!(file.tracks(), None);
     let treads = "step = 0.033333335\n\
                   treads = { moving = 0.1, across = { base = 0.1, per_speed = 0.0167, most = 1.0 }, \
                   rise = { base = 0.1, per_speed = 0.0333, most = 1.0 }, \
@@ -261,14 +262,14 @@ fn effects_write_and_read_back_and_a_name_of_no_system_is_refused() {
     );
     assert_eq!(
         driven.tracks(),
-        TrackMarks {
+        Some(TrackMarks {
             spacing: 10.0,
             lift: 2.0,
             edges: 100,
             opaque: 25,
             fade: 300.0,
             tracks: 100,
-        }
+        })
     );
     assert_eq!(EffectsFile::decode(&driven.encode()).unwrap(), driven);
     // At 16 m a second, 0.125 + 16/32 = 0.625; at 64, 2.125, past its most of 1.
@@ -323,12 +324,12 @@ fn a_list_shakes_pulses_scorches_and_shoots_tracers_and_one_that_does_not_hold_i
     let file = EffectsFile::decode(text.as_bytes()).unwrap();
     assert_eq!(
         file.shakes(),
-        ShakeCarry {
+        Some(ShakeCarry {
             range: 150.0,
             most: 10.0,
             keep: 0.75,
             still: 0.01,
-        }
+        })
     );
     assert_eq!(file.pulses(), 20);
     let hit = &file.lists()[&declared("tank_hit")];
@@ -386,7 +387,7 @@ fn a_list_shakes_pulses_scorches_and_shoots_tracers_and_one_that_does_not_hold_i
     assert_eq!(EffectsFile::decode(&file.encode()).unwrap(), file);
     // A file of none leaves them out as it writes, and reads back as none.
     let plain = EffectsFile::decode(SMOKE.as_bytes()).unwrap();
-    assert_eq!(plain.shakes(), ShakeCarry::NONE);
+    assert_eq!(plain.shakes(), None);
     assert_eq!(plain.pulses(), 0);
     assert_eq!(plain.scorches(), None);
     let written = String::from_utf8(plain.encode()).unwrap();
@@ -402,15 +403,15 @@ fn a_list_shakes_pulses_scorches_and_shoots_tracers_and_one_that_does_not_hold_i
     };
     // A carry of no range, of a share kept of 1 or of a still at its most.
     assert_eq!(
-        refused(|fields| fields.shakes.range = 0.0),
+        refused(|fields| fields.shakes.as_mut().unwrap().range = 0.0),
         EffectsError::Shakes
     );
     assert_eq!(
-        refused(|fields| fields.shakes.keep = 1.0),
+        refused(|fields| fields.shakes.as_mut().unwrap().keep = 1.0),
         EffectsError::Shakes
     );
     assert_eq!(
-        refused(|fields| fields.shakes.still = 10.0),
+        refused(|fields| fields.shakes.as_mut().unwrap().still = 10.0),
         EffectsError::Shakes
     );
     // A shake of none or of no finite strength, a pulse of no radius or of a channel past 1.
@@ -564,7 +565,7 @@ fn a_list_plays_its_sounds_and_a_sound_that_does_not_hold_or_is_not_held_is_refu
     assert_eq!(EffectsFile::decode(&file.encode()).unwrap(), file);
     // The one way in refuses each part that does not hold, a writer's as a read's: a step of no
     // time, a list of a system or a sound the file lacks, a sound of no file, a wreck that falls
-    // up, dust thrown by no speed, and tracks of one edge.
+    // up, dust thrown by no speed, tracks of one edge and a shake that never stills.
     let fields = || Toml::parse::<EffectsFields>(&text).unwrap();
     assert_eq!(EffectsFile::new(fields()), Ok(file));
     let refused = |change: fn(&mut EffectsFields)| {
@@ -602,10 +603,27 @@ fn a_list_plays_its_sounds_and_a_sound_that_does_not_hold_or_is_not_held_is_refu
         refused(|fields| fields.treads.moving = -1.0),
         EffectsError::Treads
     );
-    assert_eq!(
-        refused(|fields| fields.tracks.edges = 1),
-        EffectsError::Tracks
-    );
+    let tracks = |fields: &mut EffectsFields| {
+        fields.tracks = Some(TrackMarks {
+            spacing: 10.0,
+            lift: 2.0,
+            edges: 1,
+            opaque: 0,
+            fade: 300.0,
+            tracks: 1,
+        });
+    };
+    assert_eq!(refused(tracks), EffectsError::Tracks);
+    // A shake that keeps all its strength never stills.
+    let shakes = |fields: &mut EffectsFields| {
+        fields.shakes = Some(ShakeCarry {
+            range: 150.0,
+            most: 10.0,
+            keep: 1.0,
+            still: 0.01,
+        });
+    };
+    assert_eq!(refused(shakes), EffectsError::Shakes);
 
     // A list's sound the file lacks, a sound of no file, a delay out of order, a volume past 1, a
     // pitch out of order or of no rate, a range whose silence is not past its full volume, a low

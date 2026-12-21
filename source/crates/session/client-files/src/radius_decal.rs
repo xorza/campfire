@@ -2,7 +2,8 @@ use std::num::NonZeroU32;
 
 use campfire_math::{Distance, Num};
 use campfire_values::PackagePath;
-use serde::{Deserialize, Serialize};
+use serde::de::Error;
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::error::RadiusDecalError;
 
@@ -11,11 +12,10 @@ use crate::error::RadiusDecalError;
 /// its owner's; and its opacity, which throbs from its low to its high and back along a sine of
 /// its period, as `RadiusDecal::update` throbs it. A file's decal of an opacity past 0 to 1 fails
 /// to read.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(try_from = "RadiusDecalFields")]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct RadiusDecal {
     texture: PackagePath,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     color: Option<[u8; 3]>,
     opacity: [Num; 2],
     throb_ms: NonZeroU32,
@@ -81,11 +81,10 @@ impl RadiusDecal {
     }
 }
 
-impl TryFrom<RadiusDecalFields> for RadiusDecal {
-    type Error = RadiusDecalError;
-
-    fn try_from(fields: RadiusDecalFields) -> Result<Self, RadiusDecalError> {
-        Self::new(fields)
+/// A package's file is untrusted, so a decal `new` refuses fails to read.
+impl<'de> Deserialize<'de> for RadiusDecal {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Self::new(RadiusDecalFields::deserialize(deserializer)?).map_err(D::Error::custom)
     }
 }
 

@@ -66,7 +66,7 @@ fn the_cues_shake_the_view_where_they_say_or_where_it_looks() {
     let mut app = test_app::view();
     test_app::at_rate(&mut app, 30);
     app.add_plugins(ViewClockPlugin);
-    app.insert_resource(ViewShake::new(carry, 7));
+    app.insert_resource(ViewShake::new(Some(carry), 7));
     app.init_resource::<ViewTremor>();
     let pivot = Vec2::new(50.0, 0.0);
     app.insert_resource(CameraRig::new(CameraRig::DEFAULT, pivot, None));
@@ -74,7 +74,7 @@ fn the_cues_shake_the_view_where_they_say_or_where_it_looks() {
     let entity = app.world_mut().spawn(MatchCues::default()).id();
     app.update();
     let mut given = |cue| {
-        app.insert_resource(ViewShake::new(carry, 7));
+        app.insert_resource(ViewShake::new(Some(carry), 7));
         let mut cues = app.world_mut().get_mut::<MatchCues>(entity).unwrap();
         cues.hold(cue, Tick::new(0));
         app.update();

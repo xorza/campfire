@@ -36,15 +36,21 @@ pub(crate) struct Sinking {
 }
 
 /// A collapse: down at a speed growing by `gravity` metres a second each second from `delay`
-/// seconds, shuddering within `shudder` metres on each ground axis to a place drawn anew each
-/// `every` seconds, of the dice of `seed`.
+/// seconds, shuddering, when it does, of the dice of `seed`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Collapsing {
     pub(crate) delay: f32,
     pub(crate) gravity: f32,
-    pub(crate) shudder: f32,
-    pub(crate) every: f32,
+    pub(crate) shudder: Option<ShudderPlay>,
     pub(crate) seed: u64,
+}
+
+/// A shudder: within `distance` metres on each ground axis, to a place drawn anew each `every`
+/// seconds, both above 0.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct ShudderPlay {
+    pub(crate) every: f32,
+    pub(crate) distance: f32,
 }
 
 /// A fall: about the level `axis`, by its curve's angle, then a sink.
@@ -105,19 +111,17 @@ impl Collapsing {
     fn offset(self, age: f32) -> Vec3 {
         let fallen = (age - self.delay).max(0.0);
         let drop = 0.5 * self.gravity * fallen * fallen;
-        let [x, z] = if self.every > 0.0 && self.shudder > 0.0 {
+        let [x, z] = self.shudder.map_or([0.0; 2], |shudder| {
             // A period's count, whole and at least 0, as an age of seconds never passes 2⁶⁴.
             #[expect(
                 clippy::cast_possible_truncation,
                 clippy::cast_sign_loss,
                 reason = "a period's count of a finite age at least 0, which fits a u64"
             )]
-            let period = (age / self.every) as u64;
+            let period = (age / shudder.every) as u64;
             let mut dice = ViewDice::new(self.seed ^ period.wrapping_mul(SPREAD));
-            [(); 2].map(|()| dice.between(-self.shudder, self.shudder))
-        } else {
-            [0.0; 2]
-        };
+            [(); 2].map(|()| dice.between(-shudder.distance, shudder.distance))
+        });
         Vec3::new(x, -drop, z)
     }
 }

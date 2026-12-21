@@ -78,6 +78,7 @@ mod shell_campaign;
 mod shell_file;
 mod sound_event;
 mod sound_file;
+mod span_s;
 mod spread;
 mod state_animation;
 mod state_set;
@@ -123,8 +124,8 @@ pub use crate::condition_test::{
 pub use crate::damage_look::{
     DamageLook, DamageStage, NodeSpread, StageEffect, StagePlace, StagePlay, StageWhen, TagWhen,
 };
-pub use crate::death_fall::{DeathFall, FallStage, GroundDeath, SelfSpin, Spiral};
-pub use crate::death_motion::{Collapse, DeathMotion};
+pub use crate::death_fall::{DeathFall, FallStage, GroundDeath, SelfSpin, SpinChange, Spiral};
+pub use crate::death_motion::{Collapse, DeathMotion, Shudder};
 pub use crate::death_wrecks::DeathWrecks;
 pub use crate::die_look::DieLook;
 pub use crate::effect_list::{EffectList, ListedSystem};
@@ -132,9 +133,10 @@ pub use crate::effects_file::{EffectsFields, EffectsFile};
 pub use crate::end_file::{Banners, EndFile, ScoreCell, ScoreRow, ScoreScreen};
 pub use crate::error::{
     ClientFileError, ColorsFileError, CrowdedPlace, EffectsError, EmptyUpgrade, EndFileError,
-    FogFileError, LayoutError, LobbyMenuError, MapPreviewError, MapWeatherError, OptionsMenuError,
-    RadiusDecalError, SettingsFileError, SetupMenuError, ShellFileError, SoundFileError,
-    SwayLookError, TerrainFileError, TextureLevelsError, UntestedCondition,
+    FogFileError, LayoutError, LobbyMenuError, MapPreviewError, MapWeatherError, NotPositive,
+    OptionsMenuError, RadiusDecalError, SettingsFileError, SetupMenuError, ShellFileError,
+    SoundFileError, SpanError, SwayLookError, TerrainFileError, TextureLevelsError,
+    UntestedCondition,
 };
 pub use crate::fire_sound::FireSound;
 pub use crate::fog_file::{FogFile, FogLevel};
@@ -211,6 +213,7 @@ pub use crate::sound_event::{
     Hearers, SoundClass, SoundCull, SoundEvent, SoundLimit, SoundLoops, SoundPick, SoundRange,
 };
 pub use crate::sound_file::{Listener, ModeMusic, Music, SoundFile, SoundVolumes, ZoomBoost};
+pub use crate::span_s::SpanS;
 pub use crate::spread::Spread;
 pub use crate::state_animation::{
     AnimationMode, SpeedRange, StartFrame, StateAnimation, StateClip, StatePlay,

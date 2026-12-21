@@ -368,12 +368,12 @@ End
     // The shakes reach the game's 150, at most its 10, keeping 3/4 a step to 0.01; 20 pulses.
     assert_eq!(
         file.shakes(),
-        ShakeCarry {
+        Some(ShakeCarry {
             range: 150.0,
             most: 10.0,
             keep: 0.75,
             still: 0.01,
-        }
+        })
     );
     assert_eq!(file.pulses(), 20);
     // The dark and the unfired lists, of nothing left, go.

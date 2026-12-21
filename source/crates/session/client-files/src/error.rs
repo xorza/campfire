@@ -234,6 +234,22 @@ pub enum ColorsFileError {
     TooMany(usize),
 }
 
+/// Why a pair of times is no span a client draws a time from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum SpanError {
+    /// Its least is below 0.
+    #[error("its least is below 0")]
+    Negative,
+    /// Its least passes its most.
+    #[error("its least passes its most")]
+    Inverted,
+}
+
+/// A shudder or a spin's change whose period, or a shudder whose distance, is none or less.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+#[error("its period or its distance is none or less")]
+pub struct NotPositive;
+
 /// An upgrade's panel that places no button.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 #[error("an upgrade's panel places no button")]

@@ -1,7 +1,8 @@
 use campfire_common::MapName;
 use campfire_math::Num;
 use campfire_values::PackagePath;
-use serde::{Deserialize, Serialize};
+use serde::de::Error;
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::client_file::{ClientFile, ClientFormat};
 use crate::client_path;
@@ -17,8 +18,7 @@ use crate::error::MapWeatherError;
 /// A file of a side, spacing or speed of none or less, a sway or a size below 0, least pixels
 /// below 0 or past most, or past `MapWeather::HALF_COLUMNS` columns each way of its middle fails
 /// to read.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(try_from = "MapWeatherFields")]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct MapWeather {
     texture: PackagePath,
     side_m: Num,
@@ -136,11 +136,10 @@ impl MapWeather {
     }
 }
 
-impl TryFrom<MapWeatherFields> for MapWeather {
-    type Error = MapWeatherError;
-
-    fn try_from(fields: MapWeatherFields) -> Result<Self, Self::Error> {
-        Self::new(fields)
+/// A package's file is untrusted, so a weather `new` refuses fails to read.
+impl<'de> Deserialize<'de> for MapWeather {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Self::new(MapWeatherFields::deserialize(deserializer)?).map_err(D::Error::custom)
     }
 }
 

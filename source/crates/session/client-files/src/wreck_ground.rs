@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 /// the gravity it falls by, in metres a second squared, none above 0; the share of its speed down
 /// the ground takes as it lands, its stiffness; the share of its speed along the ground and of its
 /// spin each step on the ground takes, its friction; and the speed, in metres a second, below which
-/// a wreck on the ground rests.
+/// a wreck on the ground rests. Its default, of every number 0, lets no wreck fall.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WreckGround {
@@ -15,14 +15,6 @@ pub struct WreckGround {
 }
 
 impl WreckGround {
-    /// No wreck falls.
-    pub const NONE: Self = Self {
-        gravity: 0.0,
-        stiffness: 0.0,
-        friction: 0.0,
-        rest: 0.0,
-    };
-
     /// Whether it holds: a gravity of no pull up, shares of 0 to 1, a rest of no speed below 0,
     /// each finite.
     pub fn holds(&self) -> bool {
@@ -33,9 +25,5 @@ impl WreckGround {
             && share(self.friction)
             && self.rest >= 0.0
             && self.rest.is_finite()
-    }
-
-    pub fn is_none(&self) -> bool {
-        *self == Self::NONE
     }
 }

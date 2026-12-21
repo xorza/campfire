@@ -20,8 +20,7 @@ const SPIRAL: SpiralPlay = SpiralPlay {
     spin: SpinPlay {
         least: 0.0,
         most: 0.0,
-        change: 0.0,
-        every: 0.0,
+        change: None,
     },
 };
 
@@ -174,8 +173,10 @@ fn a_spirals_spin_swings_between_its_least_and_its_most() {
     let spin = SpinPlay {
         least: 1.0,
         most: 2.0,
-        change: 0.5,
-        every: 3.0 / 32.0,
+        change: Some(SpinChangePlay {
+            by: 0.5,
+            every: 3.0 / 32.0,
+        }),
     };
     let mut orbit = Orbit {
         way: 0.0,
@@ -193,13 +194,19 @@ fn a_spirals_spin_swings_between_its_least_and_its_most() {
     assert_eq!(changes, [1.5, 2.0, 2.0, 1.5, 1.0, 1.0]);
     assert_eq!(rates[3], 1.5);
     assert!(orbit.rising);
-    // A spin of no wait between its changes changes never.
+    // A spin of no change changes never.
     let mut fixed = Orbit {
         spin: 1.0,
         since: u32::MAX,
         ..orbit
     };
-    fixed.spin_on(SpinPlay { every: 0.0, ..spin }, STEP);
+    fixed.spin_on(
+        SpinPlay {
+            change: None,
+            ..spin
+        },
+        STEP,
+    );
     assert_eq!(fixed.spin, 1.0);
     // A fall spins its facing at its rate: at a steady 1 rad/s, 8 steps turn it 8/32 rad.
     let steady = play(
@@ -207,8 +214,7 @@ fn a_spirals_spin_swings_between_its_least_and_its_most() {
             spin: SpinPlay {
                 least: 1.0,
                 most: 1.0,
-                change: 0.0,
-                every: 0.0,
+                change: None,
             },
             ..SPIRAL
         }),

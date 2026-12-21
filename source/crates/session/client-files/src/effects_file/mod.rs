@@ -32,16 +32,16 @@ use crate::wreck_ground::WreckGround;
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct EffectsFile {
     step: f32,
-    #[serde(skip_serializing_if = "WreckGround::is_none")]
+    #[serde(skip_serializing_if = "is_default")]
     wrecks: WreckGround,
-    #[serde(skip_serializing_if = "RidePhysics::is_none")]
+    #[serde(skip_serializing_if = "is_default")]
     rides: RidePhysics,
-    #[serde(skip_serializing_if = "TreadDust::is_none")]
+    #[serde(skip_serializing_if = "is_default")]
     treads: TreadDust,
-    #[serde(skip_serializing_if = "TrackMarks::is_none")]
-    tracks: TrackMarks,
-    #[serde(skip_serializing_if = "ShakeCarry::is_none")]
-    shakes: ShakeCarry,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tracks: Option<TrackMarks>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    shakes: Option<ShakeCarry>,
     #[serde(skip_serializing_if = "is_zero")]
     pulses: u16,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -66,9 +66,9 @@ pub struct EffectsFields {
     #[serde(default)]
     pub treads: TreadDust,
     #[serde(default)]
-    pub tracks: TrackMarks,
+    pub tracks: Option<TrackMarks>,
     #[serde(default)]
-    pub shakes: ShakeCarry,
+    pub shakes: Option<ShakeCarry>,
     #[serde(default)]
     pub pulses: u16,
     #[serde(default)]
@@ -85,14 +85,14 @@ pub struct EffectsFields {
 impl EffectsFields {
     /// The fields of a file of steps of `step` seconds and at most `cap` particles, which names
     /// nothing and meets no ground.
-    pub const fn new(step: f32, cap: u32) -> Self {
+    pub fn new(step: f32, cap: u32) -> Self {
         Self {
             step,
-            wrecks: WreckGround::NONE,
-            rides: RidePhysics::NONE,
-            treads: TreadDust::NONE,
-            tracks: TrackMarks::NONE,
-            shakes: ShakeCarry::NONE,
+            wrecks: WreckGround::default(),
+            rides: RidePhysics::default(),
+            treads: TreadDust::default(),
+            tracks: None,
+            shakes: None,
             pulses: 0,
             scorches: None,
             cap,
@@ -165,10 +165,10 @@ impl EffectsFile {
         if !treads.holds() {
             return Err(EffectsError::Treads);
         }
-        if !tracks.holds() {
+        if tracks.is_some_and(|tracks| !tracks.holds()) {
             return Err(EffectsError::Tracks);
         }
-        if !shakes.holds() {
+        if shakes.is_some_and(|shakes| !shakes.holds()) {
             return Err(EffectsError::Shakes);
         }
         if scorches.as_ref().is_some_and(|scorches| !scorches.holds()) {
@@ -205,13 +205,13 @@ impl EffectsFile {
         self.treads
     }
 
-    /// How a tread lays its track.
-    pub const fn tracks(&self) -> TrackMarks {
+    /// How a tread lays its track; none when no tread lays one.
+    pub const fn tracks(&self) -> Option<TrackMarks> {
         self.tracks
     }
 
-    /// How a shake of the view carries.
-    pub const fn shakes(&self) -> ShakeCarry {
+    /// How a shake of the view carries; none when no effect shakes the view.
+    pub const fn shakes(&self) -> Option<ShakeCarry> {
         self.shakes
     }
 
@@ -264,6 +264,11 @@ impl ClientFile for EffectsFile {
 )]
 const fn is_zero(count: &u16) -> bool {
     *count == 0
+}
+
+/// Whether `part` is its default, which the file leaves out.
+fn is_default<T: Default + PartialEq>(part: &T) -> bool {
+    *part == T::default()
 }
 
 /// A package's file is untrusted, so one `new` refuses fails to read.

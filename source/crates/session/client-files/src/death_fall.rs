@@ -1,7 +1,9 @@
 use campfire_common::DeclaredName;
 use campfire_math::Num;
-use serde::{Deserialize, Serialize};
+use serde::de::Error;
+use serde::{Deserialize, Deserializer, Serialize};
 
+use crate::error::NotPositive;
 use crate::wreck::WreckList;
 
 /// An aircraft's death, which falls as a wreck: its drawing leaves its unit, plays `start` and
@@ -54,16 +56,55 @@ pub struct Spiral {
     pub spin: SelfSpin,
 }
 
-/// A spiral's own spin, in radians a second: it starts at `least` and changes by `change` each
-/// time more than `every` seconds passed since its last change, toward `most`, then back toward
-/// `least` once it reaches it, and on.
+/// A spiral's own spin, in radians a second: it starts at `least`, and, when it changes, changes
+/// as `change` says toward `most`, then back toward `least` once it reaches it, and on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SelfSpin {
     pub least: Num,
     pub most: Num,
-    pub change: Num,
-    pub every: Num,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub change: Option<SpinChange>,
+}
+
+/// How a spin changes: by `by` radians a second each time more than `every` seconds, above 0,
+/// passed since its last change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct SpinChange {
+    by: Num,
+    every: Num,
+}
+
+impl SpinChange {
+    /// A change by `by` each `every` seconds; an error for a period of none or less.
+    pub fn new(by: Num, every: Num) -> Result<Self, NotPositive> {
+        if every <= Num::ZERO {
+            return Err(NotPositive);
+        }
+        Ok(Self { by, every })
+    }
+
+    pub const fn by(self) -> Num {
+        self.by
+    }
+
+    pub const fn every(self) -> Num {
+        self.every
+    }
+}
+
+/// A package's file is untrusted, so a change `new` refuses fails to read.
+impl<'de> Deserialize<'de> for SpinChange {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Fields {
+            by: Num,
+            every: Num,
+        }
+        let Fields { by, every } = Fields::deserialize(deserializer)?;
+        Self::new(by, every).map_err(D::Error::custom)
+    }
 }
 
 /// What a moment of a fall plays: its effects, of which it plays one drawn at random, each by its
@@ -80,5 +121,19 @@ pub struct FallStage {
 impl FallStage {
     pub const fn is_empty(&self) -> bool {
         self.effects.is_empty() && self.wrecks.is_empty()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_spin_changes_only_by_a_period_above_0() {
+        let num = |text: &str| text.parse::<Num>().unwrap();
+        let change = SpinChange::new(num("-0.25"), num("0.1")).unwrap();
+        assert_eq!([change.by(), change.every()], [num("-0.25"), num("0.1")]);
+        assert_eq!(SpinChange::new(num("0.25"), num("0")), Err(NotPositive));
+        assert_eq!(SpinChange::new(num("0.25"), num("-0.1")), Err(NotPositive));
     }
 }

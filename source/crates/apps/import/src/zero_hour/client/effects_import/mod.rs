@@ -393,7 +393,7 @@ impl EffectsImport {
             systems: self.systems,
             sounds,
             lists: self.lists,
-            shakes: self.shakes,
+            shakes: Some(self.shakes),
             pulses: Self::MOST_PULSES,
             scorches: self.scorches,
             ..EffectsFields::new(game_frames::SECONDS, self.cap)

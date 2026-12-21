@@ -79,8 +79,10 @@ fn a_dying_drawing_sinks_collapses_or_falls_from_its_start() {
     let collapse = Collapsing {
         delay: 0.5,
         gravity: 64.0,
-        shudder: 0.25,
-        every: 0.125,
+        shudder: Some(ShudderPlay {
+            every: 0.125,
+            distance: 0.25,
+        }),
         seed: 7,
     };
     let collapses = DyingDrawing {
@@ -98,7 +100,7 @@ fn a_dying_drawing_sinks_collapses_or_falls_from_its_start() {
     let drawn = [(); 2].map(|()| dice.between(-0.25, 0.25));
     assert_eq!([first.x, first.z], drawn);
     let still = Collapsing {
-        shudder: 0.0,
+        shudder: None,
         ..collapse
     };
     let no_shudder = at(

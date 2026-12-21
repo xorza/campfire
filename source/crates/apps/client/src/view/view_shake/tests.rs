@@ -9,7 +9,7 @@ const CARRY: ShakeCarry = ShakeCarry {
 
 #[test]
 fn a_shake_falls_off_with_distance_keeps_its_share_each_step_turns_and_stills() {
-    let mut shake = ViewShake::new(CARRY, 7);
+    let mut shake = ViewShake::new(Some(CARRY), 7);
     // A still view stays still.
     shake.step();
     assert_eq!(shake.offset(), Vec2::ZERO);
@@ -37,7 +37,7 @@ fn a_shake_falls_off_with_distance_keeps_its_share_each_step_turns_and_stills() 
 
 #[test]
 fn a_shake_past_the_range_adds_nothing_and_the_strength_stops_at_the_most() {
-    let mut shake = ViewShake::new(CARRY, 7);
+    let mut shake = ViewShake::new(Some(CARRY), 7);
     // At 151 of 150 a shake adds nothing, but draws its way, as the game's does.
     shake.add(10.0, Vec2::new(0.0, 151.0), Vec2::ZERO);
     assert_eq!(shake.strength, 0.0);
@@ -50,7 +50,12 @@ fn a_shake_past_the_range_adds_nothing_and_the_strength_stops_at_the_most() {
     shake.add(7.5, Vec2::new(4.0, 3.0), Vec2::new(4.0, 3.0));
     assert_eq!(shake.strength, 10.0);
     // The pivot matters: from a pivot 150 away the same shake adds nothing.
-    let mut far = ViewShake::new(CARRY, 7);
+    let mut far = ViewShake::new(Some(CARRY), 7);
     far.add(7.5, Vec2::new(4.0, 3.0), Vec2::new(4.0, 153.0));
     assert_eq!(far.strength, 0.0);
+    // A view of no carry, of a file whose effects shake nothing, shakes never.
+    let mut none = ViewShake::new(None, 7);
+    none.add(7.5, Vec2::new(4.0, 3.0), Vec2::new(4.0, 3.0));
+    none.step();
+    assert_eq!((none.strength, none.offset()), (0.0, Vec2::ZERO));
 }

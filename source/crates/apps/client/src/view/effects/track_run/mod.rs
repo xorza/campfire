@@ -10,10 +10,11 @@ use crate::view::effects::particle_quads::GroupQuads;
 
 /// The tracks the match's treads lay (12-client.md, A tread lays track marks): each a strip of
 /// edges its drawing left behind it as it moved, laid, faded and dropped as the effects file's
-/// marks say, as `W3DTerrainTracks` lays them, and the quads of each of their textures' groups.
+/// marks say, as `W3DTerrainTracks` lays them, and the quads of each of their textures' groups;
+/// none of a file of no marks.
 #[derive(Resource, Debug)]
 pub(crate) struct TrackRun {
-    marks: TrackMarks,
+    marks: Option<TrackMarks>,
     tracks: Vec<Track>,
     groups: Vec<GroupQuads>,
 }
@@ -43,8 +44,9 @@ struct Edge {
 }
 
 impl TrackRun {
-    /// No track yet, of the marks `marks`, in `groups` groups of textures.
-    pub(crate) fn new(marks: TrackMarks, groups: usize) -> Self {
+    /// No track yet, of the marks `marks`, none when no tread lays one, in `groups` groups of
+    /// textures.
+    pub(crate) fn new(marks: Option<TrackMarks>, groups: usize) -> Self {
         Self {
             marks,
             tracks: Vec::new(),
@@ -53,9 +55,13 @@ impl TrackRun {
     }
 
     /// Binds a track of the group `group`, `width` wide, to the drawing `root`, unless as many
-    /// tracks as the marks hold are laid, as `bindTrack` binds none from an empty store.
+    /// tracks as the marks hold are laid, as `bindTrack` binds none from an empty store; none of no
+    /// marks.
     pub(crate) fn bind(&mut self, root: Entity, group: usize, width: f32) {
-        if self.tracks.len() >= usize::from(self.marks.tracks) {
+        let Some(marks) = self.marks else {
+            return;
+        };
+        if self.tracks.len() >= usize::from(marks.tracks) {
             return;
         }
         self.tracks.push(Track {
@@ -65,7 +71,7 @@ impl TrackRun {
             anchor: None,
             restarts: true,
             laid: 0,
-            edges: VecDeque::with_capacity(usize::from(self.marks.edges)),
+            edges: VecDeque::with_capacity(usize::from(marks.edges)),
         });
     }
 
@@ -79,7 +85,9 @@ impl TrackRun {
         ground: &impl Fn(f32, f32) -> f32,
         place: impl Fn(Entity) -> Option<Vec3>,
     ) {
-        let marks = self.marks;
+        let Some(marks) = self.marks else {
+            return;
+        };
         let fade = Duration::from_secs_f32(marks.fade);
         for track in &mut self.tracks {
             if let Some(root) = track.root {
@@ -114,7 +122,9 @@ impl TrackRun {
         for group in &mut self.groups {
             group.clear();
         }
-        let marks = self.marks;
+        let Some(marks) = self.marks else {
+            return;
+        };
         let fading = f32::from(marks.edges - marks.opaque);
         for track in &self.tracks {
             let count = track.edges.len();

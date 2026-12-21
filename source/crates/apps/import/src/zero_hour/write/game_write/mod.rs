@@ -1540,19 +1540,15 @@ impl<'r> GameWrite<'r> {
     /// The tracks a tread lays, when the game makes track marks: an edge each cell of 10 it moves,
     /// 0.2 of a cell above the ground, up to `GlobalData`'s 100 edges, of which the newest 25 stay
     /// opaque, each fading over 300 s (`W3DModelDraw`, `W3DTerrainTracks.cpp`).
-    fn track_marks(game: &ZeroHourRules) -> TrackMarks {
-        if game.game_data.track_marks {
-            TrackMarks {
-                spacing: 10.0,
-                lift: 0.2 * 10.0,
-                edges: 100,
-                opaque: 25,
-                fade: 300.0,
-                tracks: game.game_data.most_tracks,
-            }
-        } else {
-            TrackMarks::NONE
-        }
+    fn track_marks(game: &ZeroHourRules) -> Option<TrackMarks> {
+        game.game_data.track_marks.then_some(TrackMarks {
+            spacing: 10.0,
+            lift: 0.2 * 10.0,
+            edges: 100,
+            opaque: 25,
+            fade: 300.0,
+            tracks: game.game_data.most_tracks,
+        })
     }
 
     /// Writes the models and the animations of `converted` that `looks` name, each once, the

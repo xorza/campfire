@@ -21,11 +21,15 @@ fn a_track_lays_its_edges_across_its_move_fades_them_and_drops_them() {
         fade: 8.0,
         tracks: 1,
     };
-    let mut run = TrackRun::new(marks, 1);
+    let mut run = TrackRun::new(Some(marks), 1);
     let [tank, other] = [1, 2].map(|raw| Entity::from_raw_u32(raw).unwrap());
     run.bind(tank, 0, 4.0);
     run.bind(other, 0, 4.0);
     assert_eq!(run.tracks.len(), 1);
+    // A run of no marks, of a file whose treads lay none, binds no track.
+    let mut bare = TrackRun::new(None, 1);
+    bare.bind(tank, 0, 4.0);
+    assert!(bare.tracks.is_empty());
     let lay = |run: &mut TrackRun, millis, x: Option<f32>| {
         run.lay(seconds(millis), &slope, |_| {
             x.map(|x| Vec3::new(x, 0.0, 0.0))

@@ -1,10 +1,10 @@
 use std::time::Duration;
 
 use bevy::ecs::entity::Entity;
-use campfire_client_files::{Collapse, DeathMotion, ModelSink, ToppleLook};
+use campfire_client_files::{Collapse, DeathMotion, ModelSink, SpanS, ToppleLook};
 
 use crate::view::dying::topple_curve::ToppleCurve;
-use crate::view::dying::{Collapsing, DyingDrawing, DyingMotion, Sinking, Toppling};
+use crate::view::dying::{Collapsing, DyingDrawing, DyingMotion, ShudderPlay, Sinking, Toppling};
 use crate::view::float_num::FloatNum;
 use crate::view::view_dice::ViewDice;
 
@@ -23,14 +23,13 @@ pub(crate) struct SinkPlay {
     rate: f32,
 }
 
-/// A collapse's delay, its least and most seconds, its gravity in metres a second squared, its
-/// shudder in metres, and the seconds between its shudder's draws.
+/// A collapse's delay, its least and most seconds, its gravity in metres a second squared, and
+/// its shudder, when it shudders.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct CollapsePlay {
     delay: [f32; 2],
     gravity: f32,
-    shudder: f32,
-    every: f32,
+    shudder: Option<ShudderPlay>,
 }
 
 /// How a type's felled drawing falls, as its look gives it in floats: its speed and its
@@ -54,14 +53,20 @@ impl DyingPlay {
                 delay,
                 gravity,
                 shudder,
-                every,
             }) => Self::Collapse(CollapsePlay {
-                delay: delay.map(FloatNum::float),
+                delay: Self::seconds(delay),
                 gravity: gravity.float(),
-                shudder: shudder.float(),
-                every: every.float(),
+                shudder: shudder.map(|shudder| ShudderPlay {
+                    every: shudder.every().float(),
+                    distance: shudder.distance().float(),
+                }),
             }),
         }
+    }
+
+    /// The least and the most seconds of `span`.
+    fn seconds(span: SpanS) -> [f32; 2] {
+        [span.least(), span.most()].map(FloatNum::float)
     }
 
     /// The drawing `root`'s dying from `since`, each delay drawn by the dice of the root.
@@ -74,7 +79,6 @@ impl DyingPlay {
                 delay: dice.between(collapse.delay[0], collapse.delay[1]),
                 gravity: collapse.gravity,
                 shudder: collapse.shudder,
-                every: collapse.every,
                 seed,
             }),
         };
@@ -85,8 +89,8 @@ impl DyingPlay {
 impl SinkPlay {
     fn of(sink: ModelSink) -> Self {
         Self {
-            delay: sink.delay.map(FloatNum::float),
-            rate: sink.rate.float(),
+            delay: DyingPlay::seconds(sink.delay),
+            rate: sink.rate.get().float(),
         }
     }
 

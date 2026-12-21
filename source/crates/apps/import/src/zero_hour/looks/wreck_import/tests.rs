@@ -327,8 +327,7 @@ fn a_death_throws_its_lists_hulks_and_debris_and_an_aircraft_falls() {
                 spin: SelfSpin {
                     least: num(100.0_f32.to_radians()),
                     most: num(300.0_f32.to_radians()),
-                    change: num(10.0_f32.to_radians()),
-                    every: num(100.0 / 1000.0),
+                    change: Some(SpinChange::new(num(10.0_f32.to_radians()), num(0.1)).unwrap()),
                 },
             }),
             start: stage(Vec::new()),
@@ -558,18 +557,17 @@ End
     assert_eq!(effects(losses), []);
     let look = |name: &str| &looks[&declared(name)];
     let sink = DeathMotion::Sink(ModelSink {
-        delay: [num(1.5), num(2.0)],
-        rate: num(0.5),
+        delay: SpanS::new(num(1.5), num(2.0)).unwrap(),
+        rate: Speed::new(num(0.5)).unwrap(),
     });
     let motion = |name: &str| look(name).death.ways[0].motion;
     assert_eq!(motion("corpse"), Some(sink));
     // Its drop's speed grows by 64 × (1 − 0.25) = 48 a second each second, from 0.5 s to 1 s,
     // its shudder of 0.6 drawn each frame.
     let collapse = DeathMotion::Collapse(Collapse {
-        delay: [num(0.5), num(1.0)],
+        delay: SpanS::new(num(0.5), num(1.0)).unwrap(),
         gravity: num(48.0),
-        shudder: num(0.6),
-        every: num(1.0 / 30.0),
+        shudder: Some(Shudder::new(num(1.0 / 30.0), num(0.6)).unwrap()),
     });
     assert_eq!(motion("house"), Some(collapse));
     assert_eq!(motion("husk"), None);
@@ -583,15 +581,15 @@ End
         rest: num(0.01 * 30.0),
         angle: num(FRAC_PI_2 - PI / 64.0),
         sink: Some(ModelSink {
-            delay: [num(14.0); 2],
-            rate: num(2.0),
+            delay: SpanS::new(num(14.0), num(14.0)).unwrap(),
+            rate: Speed::new(num(2.0)).unwrap(),
         }),
     };
     assert_eq!(look("tree").topple, Some(topple));
     // Its way of `TOPPLED` sinks as its topple's does.
     let sinks = DeathMotion::Sink(ModelSink {
-        delay: [num(14.0); 2],
-        rate: num(2.0),
+        delay: SpanS::new(num(14.0), num(14.0)).unwrap(),
+        rate: Speed::new(num(2.0)).unwrap(),
     });
     assert_eq!(motion("tree"), Some(sinks));
     assert_eq!(look("post").death.ways, []);

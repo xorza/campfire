@@ -128,7 +128,7 @@ fn the_camera_homes_once_over_the_own_players_first_unit_and_is_placed_as_the_ri
         keep: 0.75,
         still: 0.01,
     };
-    let mut shake = ViewShake::new(carry, 7);
+    let mut shake = ViewShake::new(Some(carry), 7);
     let pivot = Vec2::from(zoomed.pose().pivot);
     shake.add(2.0, pivot, pivot);
     shake.step();
@@ -139,7 +139,7 @@ fn the_camera_homes_once_over_the_own_players_first_unit_and_is_placed_as_the_ri
     let mut shaken = zoomed.transform(0.0);
     shaken.translation += Vec3::new(offset.x, 0.0, offset.y);
     assert_eq!(camera(&mut app).0, shaken);
-    app.insert_resource(ViewShake::new(carry, 7));
+    app.insert_resource(ViewShake::new(Some(carry), 7));
     app.update();
     assert_eq!(camera(&mut app).0, zoomed.transform(0.0));
 }

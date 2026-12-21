@@ -55,13 +55,19 @@ pub(crate) struct SpiralPlay {
     pub(crate) spin: SpinPlay,
 }
 
-/// A spiral's own spin: its least and most rate and its change, in radians a second, and the
-/// seconds that pass between its changes, at least.
+/// A spiral's own spin: its least and most rate, in radians a second, and its change, when it
+/// changes.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct SpinPlay {
     pub(crate) least: f32,
     pub(crate) most: f32,
-    pub(crate) change: f32,
+    pub(crate) change: Option<SpinChangePlay>,
+}
+
+/// A spin's change: by `by` radians a second, once more than `every` seconds, above 0, passed.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct SpinChangePlay {
+    pub(crate) by: f32,
     pub(crate) every: f32,
 }
 
@@ -233,8 +239,10 @@ impl FallPlay {
                 spin: SpinPlay {
                     least: spiral.spin.least.float(),
                     most: spiral.spin.most.float(),
-                    change: spiral.spin.change.float(),
-                    every: spiral.spin.every.float(),
+                    change: spiral.spin.change.map(|change| SpinChangePlay {
+                        by: change.by().float(),
+                        every: change.every().float(),
+                    }),
                 },
             }),
             start: moment(&fall.start),
@@ -306,7 +314,7 @@ impl Orbit {
     /// Changes its spin by `spin`'s change once more than its `every` passed since its last
     /// change, rounded to whole `step`s, as the client steps, toward its most while it rises and
     /// its least after, as `HelicopterSlowDeathBehavior::update` changes it, its first change in
-    /// its first step; a spin of no `every` changes never, as the game's delay of 0 turns its
+    /// its first step; a spin of no change changes never, as the game's delay of 0 turns its
     /// changes off.
     #[expect(
         clippy::cast_possible_truncation,
@@ -314,23 +322,23 @@ impl Orbit {
         reason = "a spin's wait is a few steps of no sign"
     )]
     fn spin_on(&mut self, spin: SpinPlay, step: f32) {
-        if spin.every <= 0.0 {
+        let Some(change) = spin.change else {
             return;
-        }
+        };
         self.since = self.since.saturating_add(1);
-        let due = (spin.every / step).round() as u32;
+        let due = (change.every / step).round() as u32;
         if self.since <= due {
             return;
         }
         self.since = 0;
         if self.rising {
-            self.spin += spin.change;
+            self.spin += change.by;
             if self.spin > spin.most {
                 self.spin = spin.most;
                 self.rising = false;
             }
         } else {
-            self.spin -= spin.change;
+            self.spin -= change.by;
             if self.spin < spin.least {
                 self.spin = spin.least;
                 self.rising = true;

@@ -1,5 +1,6 @@
 use campfire_math::Num;
-use serde::{Deserialize, Serialize};
+use serde::de::Error;
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::error::SwayLookError;
 
@@ -9,8 +10,7 @@ use crate::error::SwayLookError;
 /// each `period_s` seconds; each drawing draws its lean, its swing and its pace each a factor
 /// from 1 − `spread`/2 to 1 + `spread`/2. A file's look of no way, no period, or a spread from 2
 /// up fails to read.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(try_from = "SwayLookFields")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct SwayLook {
     toward: [Num; 2],
     frame: SwayFrame,
@@ -97,11 +97,10 @@ impl SwayLook {
     }
 }
 
-impl TryFrom<SwayLookFields> for SwayLook {
-    type Error = SwayLookError;
-
-    fn try_from(fields: SwayLookFields) -> Result<Self, SwayLookError> {
-        Self::new(fields)
+/// A package's file is untrusted, so a sway `new` refuses fails to read.
+impl<'de> Deserialize<'de> for SwayLook {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Self::new(SwayLookFields::deserialize(deserializer)?).map_err(D::Error::custom)
     }
 }
 

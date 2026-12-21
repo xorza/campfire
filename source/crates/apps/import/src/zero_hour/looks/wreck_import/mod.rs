@@ -4,12 +4,12 @@ use std::fmt::{self, Debug, Formatter};
 
 use campfire_client_files::{
     ClientUnit, Collapse, DeathFall, DeathLook, DeathMotion, DeathWrecks, DieLook, FallStage,
-    GroundDeath, ModelSink, SelfSpin, Spiral, ToppleLook, WayLook, Wreck, WreckLaunch, WreckList,
-    WreckSink,
+    GroundDeath, ModelSink, SelfSpin, Shudder, SpanS, SpinChange, Spiral, ToppleLook, WayLook,
+    Wreck, WreckLaunch, WreckList, WreckSink,
 };
 use campfire_common::DeclaredName;
 use campfire_math::Num;
-use campfire_values::{PackagePath, Share};
+use campfire_values::{PackagePath, Share, Speed};
 
 use crate::zero_hour::error::ZeroHourError;
 use crate::zero_hour::format::game_float;
@@ -335,8 +335,7 @@ impl<'a> WreckImport<'a> {
             spin: SelfSpin {
                 least: radians(fall.spin[0])?,
                 most: radians(fall.spin[1])?,
-                change: radians(fall.spin_change)?,
-                every: Self::seconds(fall.spin_delay_ms)?,
+                change: Self::spin_change(fall)?,
             },
         })
     }
@@ -541,11 +540,13 @@ impl<'a> WreckImport<'a> {
     ) -> Result<Option<DeathMotion>, EffectDropCause> {
         if let Some(collapse) = object.collapse() {
             let [least, most] = collapse.delay_ms;
+            let shudder = Self::num(collapse.shudder)?;
+            let every = Self::num(game_frames::SECONDS)?;
+            let shudder = (shudder != Num::ZERO).then(|| Shudder::new(every, shudder));
             return Ok(Some(DeathMotion::Collapse(Collapse {
-                delay: [Self::seconds(least)?, Self::seconds(most)?],
+                delay: Self::span(least, most)?,
                 gravity: Self::num(-self.gravity * (1.0 - collapse.damping))?,
-                shudder: Self::num(collapse.shudder)?,
-                every: Self::num(game_frames::SECONDS)?,
+                shudder: shudder.transpose().map_err(|_| EffectDropCause::Number)?,
             })));
         }
         let IniWay::Slow(death) = way else {
@@ -596,13 +597,30 @@ impl<'a> WreckImport<'a> {
     /// How a slow death's drawing sinks: from its `SinkDelay`, up to its `SinkDelayVariance`
     /// later, at its `SinkRate`.
     fn model_sink(death: &IniDeath) -> Result<ModelSink, EffectDropCause> {
+        let most_ms = death.sink_delay_ms + death.sink_variance_ms;
         Ok(ModelSink {
-            delay: [
-                Self::seconds(death.sink_delay_ms)?,
-                Self::seconds(death.sink_delay_ms + death.sink_variance_ms)?,
-            ],
-            rate: Self::num(death.sink_rate)?,
+            delay: Self::span(death.sink_delay_ms, most_ms)?,
+            rate: Speed::new(Self::num(death.sink_rate)?).ok_or(EffectDropCause::Number)?,
         })
+    }
+
+    /// The span of seconds from `least_ms` to `most_ms` milliseconds; dropped for a least below 0
+    /// or past the most.
+    fn span(least_ms: f32, most_ms: f32) -> Result<SpanS, EffectDropCause> {
+        let span = SpanS::new(Self::seconds(least_ms)?, Self::seconds(most_ms)?);
+        span.map_err(|_| EffectDropCause::Number)
+    }
+
+    /// How `fall`'s spin changes: by its `SelfSpinUpdateAmount` each `SelfSpinUpdateDelay`;
+    /// never, of a delay of no frame, as the game's delay of 0 turns its changes off.
+    fn spin_change(fall: &IniFall) -> Result<Option<SpinChange>, EffectDropCause> {
+        let every = Self::seconds(fall.spin_delay_ms)?;
+        if every == Num::ZERO {
+            return Ok(None);
+        }
+        let by = Self::num(fall.spin_change.to_radians())?;
+        let change = SpinChange::new(by, every).map_err(|_| EffectDropCause::Number)?;
+        Ok(Some(change))
     }
 
     /// `value` of a wreck as a number; dropped for one not finite or past a number.

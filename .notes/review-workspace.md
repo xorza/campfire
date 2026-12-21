@@ -158,7 +158,7 @@ Each part's own decisions, with their sources, are in its section of Part 3. The
 
 The batches are those of Part 3, named `P<part>-B<n>`, in the order below. A batch keeps its part's files and items. Each batch ends as AGENTS.md's Workflow says: `cargo xtask check`, the tests of its packages, then `cargo xtask gate` before its commit. Waves go most impactful first. Within a wave, batches are independent unless an arrow says otherwise.
 
-6. **Types and one route:** P09-B2 → P09-B3, P09-B4, P12-B2, P12-B3, P12-B4, P12-B5, P13-B3, P13-B4, P13-B5, P13-B6, P14-B3, P14-B5, P06-B3, P14-B9.
+6. **Types and one route:** P09-B3, P09-B4, P12-B2, P12-B3, P12-B4, P12-B5, P13-B3, P13-B4, P13-B5, P13-B6, P14-B3, P14-B5, P06-B3, P14-B9.
 7. **Granularity and layout:** P06-B4, P14-B4, P12-B6 → P12-B7, P12-B8, P12-B9, P12-B10, P13-B7, P13-B8, P13-B9, P13-B10, P15-B4 → P15-B5, P02-B6, P07-B6, P05-B4.
 8. **Small items:** P01-B1, P01-B2, P01-B3, P02-B7, P02-B8, P03-B5, P04-B5, P04-B6, P04-B7, P06-B5, P07-B5, P09-B5, P09-B6, P09-B7, P10-B4, P11-B4, P14-B8, P15-B6, P12-B11.
 
@@ -186,6 +186,7 @@ The user took these, each folded into its part with its options refused; the fir
 
 ## Changed
 
+- **P09-B2, one route to a checked client file.** The route kept is the hand `Deserialize` that calls the type's `new`, the crate's 44 impls, and the three `#[serde(try_from)]` types join it, as `try_from` adds a `TryFrom` beside `new`, a second way in; wrecks, rides and treads keep their zero, a value of no effect, as their `Default`, left out of the file, and only tracks and shakes, whose zero their rules refuse, became an `Option`; a sink's rate is a `Speed`, and a spiral's spin change an `Option<SpinChange>`, of the game's delay of 0; and refusals are asserted by variant through each type's `new`, which the colors and effects files already did, a decode beside it checking the message reaches the read.
 - **P04-B3, name checks declared once.** The checks are declared through the fact the modules already extend, `NameSets` renamed `NameChecks` with three cases, not a new `Declarations` method each consumer would name; a package-scoped kind needs no declaration; `CostTarget::named` itself takes the tables, so one lookup serves the load, the rules and the fixture; and the release test also pins the kinds the load leaves to the package check.
 - **P02-B5, shared ownership and visibility.** `TagBook`'s tags stay an `Arc`, read by `&Arc`, as the interaction column, which the review did not count, keeps them across a batch with no copy, and the priority effect reads the book through `with_book`; `EffectNames`, `ModeReachPatch` and `UnitTypeBooks` stay published, as `EffectResolveCx::names`, `Patched::Patch` and `UnitTypes::finish`, all public, hand them to other crates; and tests build a `SlotKindBook` by an `internals` constructor, as its field is private.
 - **P03-B3, a call's start a sum by role.** `CallStart { now, call: RoleCall }` as proposed, its variants' types named `RoleCall` and `ModeScriptCall`, as `CallKind` and `ModeCall` name the import's and the mode's types; the mode's variant keeps whether it draws from its budget, which an event past its queue's bound draws from none; a modifier's call holds no allegiance, which none of its starts set, and its action and rank apart, as an instance's rank stands without its action; the hook's constant is `ANSWERS: HookAnswer`, an event or a value, not its purity, as a bot's think reads yet answers an event, so a hook's prefix and a call's purity are two facts; and `Ctx::begin_alone` became `run_alone`, which ends the probe's call, so no call outlives its run.
@@ -241,6 +242,7 @@ The user took these, each folded into its part with its options refused; the fir
 
 ## Declined
 
+- **P09-B2, the 16 `holds()` parts to private fields.** A part reaches a reader only through its file, whose one checked constructor checks each part's `holds`, so private fields would double each part into its fields and a checked copy, with getters, for no value a reader can reach (12-client.md, A client file's value with rules reads through its one constructor).
 - **P09-B1, `mode_packages/mod.rs:41`, the books owned by value (F4).** `ServerBots` clones the `Arc` and keeps the books past its borrow of the packages (`host/src/server/server_bots/mod.rs:91`), as the bot driver resolves each think's names by them on the world's thread, so the books have two owners.
 - **P14-B7, `unit_ring/mod.rs:60`, the ring pass gated by change (F12).** A gate lowers only the average: the frame whose selection or target changes still rebuilds every ring, and a gate on new drawings is a scan of every unit's `Drawing` each frame, more than the selection's sort it saves.
 - **P07-B3, vision's share follows what flipped.** The share's whole compare, OR and copy is a pass at memory speed over 3 × cells/64 words a player: about 280 word operations on a Zero Hour map, and 65,536 × 3 on the largest grid the book allows, about 1.5 MiB of traffic, an estimate of a hundred microseconds a player, on a grid that holds two teams at most; a record of the flipped words beside the counts would be a second record of change that a restore, a fog's rebuild, a new player and a team's change must each reset, on the cells each client receives, where an error shows nowhere.
@@ -1470,32 +1472,7 @@ RC1 and RC2 by the changes below. RC3 by a design edit. RC4 by a type change.
 
 ##### Data structures
 
-```rust
-// session/client-files: one route per checked value (every file and part type that has a rule)
-#[derive(Serialize, Deserialize)]
-#[serde(try_from = "WreckGroundFields", into = "WreckGroundFields")]
-pub struct WreckGround { gravity_mps2: f32, stiffness: f32, friction: f32, rest_mps: f32 }
-#[derive(Serialize, Deserialize)] #[serde(deny_unknown_fields)]
-pub struct WreckGroundFields { pub gravity_mps2: f32, pub stiffness: f32, pub friction: f32, pub rest_mps: f32 }
-impl TryFrom<WreckGroundFields> for WreckGround { type Error = WreckGroundError; }  // error.rs, one enum per type with a case per rule
-// getters, no `NONE`, no `Default`, no `holds`, no `is_none`
-
-pub struct EffectsFields {
-    pub step_s: f32,
-    pub wrecks: Option<WreckGround>, pub treads: Option<TreadDust>,
-    pub tracks: Option<TrackMarks>, pub shakes: Option<ShakeCarry>, pub scorches: Option<ScorchMarks>,
-    /* … */
-}
-
-// death_motion.rs
-pub struct Collapse { delay_s: SpanS, gravity_mps2: Num, shudder: Option<Shudder> }
-pub struct Shudder { every_s: Num /* > 0 */, distance_m: Num /* > 0 */ }
-// model_sink.rs
-pub struct ModelSink { delay_s: SpanS, rate_mps: Num /* >= 0 */ }
-/// A span of time drawn between its two ends, least first: client-files/src/span_s.rs
-pub struct SpanS { least: Num, most: Num }   // try_from [Num; 2]: least <= most, least >= 0
-```
-- Invariants: a value of any of these types satisfies its rules, enforced by `TryFrom` being the only way in (private fields). Absence is `Option` only.
+The client files' one route per checked value landed with Batch 2 (12-client.md, A client file's value with rules reads through its one constructor).
 - Keys change: `step` → `step_s`, `gravity` → `gravity_mps2`, `rest` → `rest_mps`, `delay` → `delay_s`, `rate` → `rate_mps`, `Press.drag` → `drag_px`, `click` → `click_s`, `double` → `double_s`.
 
 ```rust
@@ -1535,9 +1512,6 @@ PackageWriter
 ##### Call graph (changed entries)
 
 ```
-ClientFile::decode(&[u8]) -> Result<T, ClientFileError>                               client-files/client_file.rs
-└─ Toml::parse::<T>  → serde try_from → TryFrom<TFields>::try_from -> Result<T, TError>  (message to serde)
-
 PackageWriter::finish(self) -> Result<WrittenPackage, WriteError>                     package-disk/package_writer
 ├─ PackageWalk::finish -> Result<EncodedIndex, ContentError>
 ├─ DurableFile::write(index)                                  [I/O, fallible: DurableError]
@@ -1547,26 +1521,13 @@ KeptSource::read(&PackagePath, size) → Kept.index.sha256(path) → Kept.files[
 
 ##### Module layout (changed)
 
-- `client-files/src/span_s.rs`: new, `SpanS`.
-- `client-files/src/error.rs`: one error enum per checked type gains its cases. `SettingsFileError` leaves.
+- `client-files/src/error.rs`: `SettingsFileError` leaves.
 - `client-files/src/settings_file/` leaves for `apps/client/src/player_settings/settings_file.rs`.
 - `package-disk/src/package_store.rs` becomes `package_store/{mod.rs, tests.rs}`, taking the store's tests from `package_dir/tests.rs:131-250`; `holds` is gated `#[cfg(test)]` there.
 - No module cycle is added.
 
 ##### Decisions
 
-- **A checked client file comes in through `#[serde(try_from = "…Fields")]` alone.**
-  - This is serde's container attribute for "deserialize a proxy, then convert fallibly" ([serde container attributes](https://serde.rs/container-attrs.html)), and "parse, don't validate" ([Alexis King](https://lexi-lambda.github.io/blog/2019/11/05/parse-don-t-validate/)). `TryFrom` is the one way in, so no invalid value exists.
-  - Refused: hand-written `impl Deserialize` (44 of them, the same 5 lines each, a second route).
-  - Refused: a `holds()` predicate on `pub` fields, which lets the importer build an invalid value and checks it away from its type.
-  - Refused: carrying each typed refusal out through `ClientFileError`. serde's `de::Error::custom` takes only `Display` ([serde `de::Error`](https://docs.rs/serde/latest/serde/de/trait.Error.html)), so it would need a two-phase decode per file, for a caller (the client) that only logs it.
-  - Tests check `X::try_from(fields)` by variant, and one decode per file checks that the refusal reaches the read.
-- **Absence is `Option`.**
-  - Choice: the optional parts of `EffectsFile` and a collapse's shudder are `Option`, as `scorches` already is. A sentinel zero is an illegal state made representable ([Minsky, "make illegal states unrepresentable"](https://blog.janestreet.com/effective-ml-revisited/)).
-  - Refused: `NONE` + `Default` + `is_none()`, three spellings of one absence, beside an `Option` in the same struct.
-- **A time span is a checked pair.**
-  - Choice: `SpanS` (least ≤ most, least ≥ 0) replaces the raw `[Num; 2]` delays, so the client's draw (`ViewDice::between`) never sees an inverted span.
-  - This is my own reasoning, not researched: it is local and cheap to undo.
 - **Units in the file keys.**
   - Choice: the fields and their TOML keys carry their unit (`step_s`, `rest_mps`, `drag_px`), per the workspace rule "a quantity carries its unit".
   - Cost: the importer's written bytes change, so Zero Hour's fingerprints and its check's golden move once, which the batch blesses. The format has no compatibility to keep (AGENTS: no backward compatibility).
@@ -1586,14 +1547,6 @@ KeptSource::read(&PackagePath, size) → Kept.index.sha256(path) → Kept.files[
   - Refused: `now_unix_s: u64`, which keeps the conversion of `modified`.
 
 #### 5. Plan
-
-##### Batch 2 — one route to a checked client file (client-files, import, client)
-Files: every `client-files/src/*` type with a hand `Deserialize` or `holds()`, `client-files/src/error.rs`, the importer's writers that build them, the client consumers.
-- [ ] `colors_file.rs:83`, `client_units/mod.rs:127`, `effects_file/mod.rs:251` and the other hand-written `Fields → new` impls → `#[serde(try_from = "…Fields")]` + `TryFrom`. No behaviour change.
-- [ ] The 16 `holds()` types (`wreck_ground.rs:28`, `tread_dust.rs:35`, `:61`, `track_marks.rs:31`, `shake_carry.rs:26`, `particle_system.rs:120`, `sound_event.rs:130`, `:196`, `light_pulse.rs:19`, `scorch_marks.rs:32`, …) → private fields, `TryFrom<…Fields>` with a typed error. `EffectsFile::new` (`:151-165`) loses its part checks.
-- [ ] `wreck_ground.rs`, `tread_dust.rs`, `track_marks.rs`, `shake_carry.rs`: `NONE` + `Default` + `is_none` → `Option<…>` in `EffectsFields`/`EffectsFile`.
-- [ ] `death_motion.rs:22-26`, `model_sink.rs:10-13`: unchecked spans and periods → `SpanS`, `Option<Shudder>`. Remove the guards at `apps/client/src/view/dying/mod.rs:108` and `view/effects/fall_run/mod.rs:317` (the `SelfSpin` type gets the same treatment).
-- [ ] `colors_file.rs:130-151` and siblings: refusal asserted by message → `X::try_from(fields)` by variant, plus one decode per file that refuses.
 
 ##### Batch 3 — units in the client files' keys (client-files, import, client; Zero Hour golden)
 - [ ] `keys_file/mod.rs:206-210`, `effects_file` `step`, `wreck_ground.rs:10-15`, `model_sink.rs`: unit-less names → `*_s`, `*_px`, `*_mps`, `*_mps2`. Rewrite the test packages' `client/*.toml`, run the import, bless the Zero Hour check's golden.

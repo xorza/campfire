@@ -9,7 +9,7 @@ use crate::client_model::{ModelScale, ModelTop};
 use crate::client_unit::{BarrelFlash, FireBarrel, FireBone, MarkedClips, UnitVoices};
 use crate::condition_test::{LifeShare, OwnCondition, SiteStage};
 use crate::damage_look::{StagePlace, StagePlay, StageWhen, TagWhen};
-use crate::death_fall::{DeathFall, FallStage, GroundDeath, SelfSpin, Spiral};
+use crate::death_fall::{DeathFall, FallStage, GroundDeath, SelfSpin, SpinChange, Spiral};
 use crate::keys_file::Key;
 use crate::panel_place::{PanelButton, PanelCommand, PanelPlace};
 use crate::state_animation::{AnimationMode, SpeedRange, StartFrame};
@@ -45,7 +45,7 @@ fn units_write_and_read_back_their_states_conditions_and_models() {
 
         [units.comanche]
         draws = []
-        death = { ways = [{ start = ["fx_heli_hit"], fall = { gravity = "0.4", roll = "0", spiral = { push = "210", turn = "2", fade = "0.99", braking = "190", acceleration = "50", spin = { least = "1.5", most = "5", change = "0.25", every = "0.1" } }, hit = { effects = ["fx_heli_crash"] }, blow_up_after = "0.5", blow_up = { effects = ["fx_heli_blast"] } } }] }
+        death = { ways = [{ start = ["fx_heli_hit"], fall = { gravity = "0.4", roll = "0", spiral = { push = "210", turn = "2", fade = "0.99", braking = "190", acceleration = "50", spin = { least = "1.5", most = "5", change = { by = "0.25", every = "0.1" } } }, hit = { effects = ["fx_heli_crash"] }, blow_up_after = "0.5", blow_up = { effects = ["fx_heli_blast"] } } }] }
 
         [units.raptor]
         draws = []
@@ -237,8 +237,7 @@ fn units_write_and_read_back_their_states_conditions_and_models() {
                 spin: SelfSpin {
                     least: num("1.5"),
                     most: num("5"),
-                    change: num("0.25"),
-                    every: num("0.1"),
+                    change: Some(SpinChange::new(num("0.25"), num("0.1")).unwrap()),
                 },
             }),
             start: FallStage::default(),

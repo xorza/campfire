@@ -8,7 +8,8 @@ use serde::{Deserialize, Serialize};
 /// a step its pitch's rate gains as it leaves a unit it was lifted over, the metres a step
 /// squared its lift falls by, the least climb in metres a step the air's pitch follows, the share
 /// of a suspended wheel's offset its pitch and roll lower, and the share of the way to its steer
-/// a front wheel turns a step.
+/// a front wheel turns a step. Its default, of every number 0, rides over no unit, its lift never
+/// falls, the air's pitch follows any climb, and a suspension's wheels neither lower nor steer.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RidePhysics {
@@ -25,21 +26,6 @@ pub struct RidePhysics {
 }
 
 impl RidePhysics {
-    /// A chassis rides over no unit, its lift never falls, the air's pitch follows any climb, and
-    /// a suspension's wheels neither lower nor steer.
-    pub const NONE: Self = Self {
-        overlap_share: 0.0,
-        rough: 0.0,
-        rough_most: 0.0,
-        ramp_end: 0.0,
-        ramp_rise: 0.0,
-        leave_kick: 0.0,
-        lift_fall: 0.0,
-        still_climb: 0.0,
-        wheel_spring: 0.0,
-        wheel_steer: 0.0,
-    };
-
     /// Whether it holds: shares of 0 to 1, a roughness, a fall and a least climb of none below 0,
     /// each finite.
     pub fn holds(&self) -> bool {
@@ -55,9 +41,5 @@ impl RidePhysics {
             && size(self.still_climb)
             && share(self.wheel_spring)
             && share(self.wheel_steer)
-    }
-
-    pub fn is_none(&self) -> bool {
-        *self == Self::NONE
     }
 }
