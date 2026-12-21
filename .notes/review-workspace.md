@@ -1,6 +1,6 @@
 # Review: the whole workspace
 
-A review of `source/` by the review-modules method, made 2026-12-20 at `33b2dd42e`. It has three parts:
+A review of `source/` by the review-modules method, made 2026-12-20 at `33b2dd42e`, and brought up to date at `f5eaf816d`, after its first batches and the foundation's review: what those carried out is gone, and paths follow the crates they moved (`net` is `crates/session/session`, package `campfire-session`; `math` is `crates/base/math`; `LogTap` is in `log`; the client's decisions are in `12-client.md`). Line numbers are the review's; a step refreshes them as it starts. It has three parts:
 
 - **Part 1, the proposal:** the root causes across the workspace, every bug found, the shared-ownership verdicts, and the decisions that hold across parts.
 - **Part 2, the plan:** the order in which the parts' batches go, the items no single part owns, and the decisions still open.
@@ -32,7 +32,7 @@ Two things are sound everywhere they were checked: the formats and the math.
 - The fixed-point math is exact, with no platform-dependent result.
 - The pathfinder and the fog already follow established RTS practice: a grid A* with a region layer, as in 0 A.D. and HPA*, and counted fog.
 
-The defects sit around these cores: in who may write what, in how deeply restored or package-set data is checked, in which thread waits on a disk, and in work redone whole each tick or frame. The review holds about 270 findings and 25 confirmed bugs, listed under [Bugs](#bugs).
+The defects sit around these cores: in who may write what, in how deeply restored or package-set data is checked, in which thread waits on a disk, and in work redone whole each tick or frame. The review found about 270 findings and 25 confirmed bugs; the bugs still open are listed under [Bugs](#bugs).
 
 ### Root causes
 
@@ -40,44 +40,34 @@ Each root cause shows across several parts, and the target removes each one stru
 
 1. **An invariant's owner has a public side door.** The route that keeps an invariant sits beside a public lower-level one that does not, and callers take the short one. Examples:
    - `HeldPlaces::release` is `pub` beside `ProducerPlaces::release`, which also lets the door close. All three airfields bugs follow from this (07).
-   - `Unit::read` reads a row without naming its data kind (03).
-   - `Declarations::hook` is a second route to record a hook (03).
    - A staggered turn reaches its due index both by an insert hook and by a direct push (05).
    - `PacketSessionQueues` has two drains and both layers' operations public (11).
    - Client files are checked three ways (09).
    - `CheckedTerms` and `OfferedTerms` have public fields (08).
    - `SlotKindBook.0` is read by three other crates (02).
 
-   **Target:** the low-level mutator becomes `pub(crate)`, and another capability writes through the owner's contract (AGENTS.md Direction, "a capability asks another for its work through a contract below both"). A checked constructor becomes the only way in ([Rust API Guidelines C-STRUCT-PRIVATE](https://rust-lang.github.io/api-guidelines/future-proofing.html)).
+   **Target:** the low-level mutator becomes `pub(crate)`, and another capability writes through the owner's contract (AGENTS.md Direction, "a capability writes another's state only downward, through the owner's operations"). A checked constructor becomes the only way in ([Rust API Guidelines C-STRUCT-PRIVATE](https://rust-lang.github.io/api-guidelines/future-proofing.html)).
 2. **Data from a save, a package, a script or a peer is checked less deeply than the type it becomes, and a limit taken from data has no engine ceiling.** Examples:
-   - `HeldOrder::check` checks only the slot (05).
-   - `PlayerResources::check` admits negative amounts (03).
-   - `ScriptMemory::check` admits view handles (03).
-   - `ScriptLimits` has no upper bound (03).
-   - The channel receivers' ready lists are not bounded by the channel's count (11).
    - `ChainHistory` (08) and mode `Timers` (04) have no bound.
-   - The 256-slot grant is checked against a stale view (02).
    - INI reals may be NaN or infinite (13).
    - `ServerSide::connection_id` redraws without bound (11).
 
    **Target:** a restored part is checked by the same predicate its live counterpart relies on. Every queue, list and package-set limit states its bound, and reaching that bound is a handled case.
 3. **Order is taken from storage or arrival instead of a stated key.** Examples:
    - Grant runs, auras and mines walk archetype or `Entity` order into queues that run scripts and take ids (06).
-   - Replicon applies a frame's mutations newest first, and `ConfirmedHistory` and `TickBuffer` take them in that order (10).
    - A mode's order sends the first unit's resolved directive to its whole group (04).
 
-   **Target:** `Ordered` everywhere the structural rule names (02-engine-core.md, Structural rules). The history keeps "the server sent S at T" apart from "S is unchanged through T". The archetype-shuffle test runs every scripted match, not only the goldens.
+   **Target:** `Ordered` everywhere the structural rule names (02-engine-core.md, Structural rules). The archetype-shuffle test runs every scripted match, not only the goldens.
 4. **Threads that must not wait do wait.** Examples:
    - The server's frame publishes reports from the whole journal with an fsync (08).
    - A replay's report is encoded and written durably on the frame (08).
    - A load reads its snapshot on the tick thread (08).
    - The console tap writes to stdout with a blocking `write_all` from any thread (08).
-   - `Exchange`'s drop joins with no bound, and the checkpoint thread is its one user (01).
    - A failed `UdpIo::wait` spins (11).
    - `RelayWriter` publishes to its relays one after another (08).
    - `ServerLoad` reads the OS clock (10).
 
-   **Target:** one `threads::ClosingWorker` holds the bounded close for every worker (02-engine-core.md, An exit waits two seconds for a disk). Disk and terminal output go through `store`'s worker streams. Time comes from the stack's `Clock`.
+   **Target:** disk and terminal output go through `store`'s worker streams, and each worker's close waits `EXIT_WAIT` at most (02-engine-core.md, An exit waits two seconds for a disk). Time comes from the stack's `Clock`.
 5. **Whole recomputation where the change is a delta.** Examples:
    - `MatchGround` copies and rescans the whole height grid on each placement, and `LoweredSamples` is resent whole (02).
    - The Move stage reads the bodies three times and builds three or four spatial indexes a tick (05).
@@ -102,7 +92,7 @@ Each root cause shows across several parts, and the target removes each one stru
    - The turret's 100 ms sweep hold and half-rate idle turn (06).
    - The death-way 35–65 % middle draw (06).
    - The corner panel's and power bar's pixel sizes (14).
-   - The design sanctions some of them: `combat.md:24` and `:116`, and the 30 tag-fade steps in 02-engine-core.md.
+   - The design sanctions some of them: `combat.md:24` and `:116`, and the 30 tag-fade steps in 12-client.md.
 
    **Target:** the rules or HUD package supplies them as data, and the design text that sanctions them changes (AGENTS.md Direction, "A capability serves every game").
 8. **Granularity.** These are god functions, flat crate roots, and a concept spelled in many places. Examples:
@@ -115,8 +105,7 @@ Each root cause shows across several parts, and the target removes each one stru
 9. **Checks pass without proving they ran, and text drifts from code.** Examples:
    - The nextest filter rule accepts filters that select nothing (15).
    - The kept Zero Hour import is keyed on a hand-raised `OUTPUT_VERSION` (15).
-   - `cargo benches` turns on no `internals` (15).
-   - No test exists for any confirmed bug in this review.
+   - No test exists for any confirmed bug still open.
    - Misplaced doc comments, and design text that disagrees with code, are listed in each part. Each says which side is wrong.
 
 ### Bugs
@@ -127,27 +116,19 @@ Rated as described under [Scope and method](#scope-and-method). Each part's sect
 
 | Part | Where (from `source/`) | Defect |
 | --- | --- | --- |
-| 11 | `crates/network/net-channels/src/channel_receiver/mod.rs:424-490` *(lead-checked)* | The ready lists are reserved at the channel's count, but nothing bounds them by it. A malicious peer can make one frame hold about 75k delivered messages per channel per link: about 3.6 MB of `VecDeque` capacity, kept, with each entry pinning a 256 KiB datagram arena chunk until read. This breaks transport.md, "A channel holds a count of messages". |
-| 10 | `crates/network/net-replication/src/confirmed_history/mod.rs:165-173` *(lead-checked)* | A value equal to its predecessor is stored as an "unchanged" anchor. A later-arriving older, different value then moves the anchor onto itself. Since Replicon applies newest first, A→B→A confirms B at the second A's tick, which causes a spurious or missed rollback and a wrong interpolation. |
 | 07 | `crates/capabilities/airfields/src/sorties.rs:315` *(lead-checked)* | A jet that docks at another airfield frees its old place by `HeldPlaces::release` and not `Doors::release`, so the old door stays held open for the rest of the match. |
 | 07 | `crates/capabilities/airfields/src/sorties.rs:641` *(lead-checked)* | The same door leak happens on capture, in `Sorties::defect`. |
 | 07 | `crates/capabilities/airfields/src/sorties.rs:300-338` *(lead-checked)* | A jet whose living airfield turns unfriendly rehomes, and `Rehome::apply` overwrites `MadeAt` without releasing the old place. The old place stays held all match. |
-| 03 | `crates/capabilities/core/script/src/scripts/script_memory.rs:37-61` → `scripts/view/mod.rs:304` *(lead-checked)* | A bot's `this` keeps a `Unit` handle, which is a row index, across thinks. On a later think it panics the server when out of range, or reads whichever unit now holds that row, which may be one its team cannot see. |
-| 03 | `crates/capabilities/core/script/src/scripts/script_limits.rs:191-198` | `ScriptLimits::new` puts no upper bound on `per_call` or the budgets, so a package can make a tick's script work effectively unbounded. |
-| 03 | `crates/capabilities/core/players/src/player_resources.rs:134-140` | A restored snapshot may hold negative amounts or totals. |
-| 03 | `crates/capabilities/core/values/src/package_path/mod.rs:27-31` | `CONIN$` and `CONOUT$`, reserved names on Windows, are accepted. |
-| 05 | `crates/capabilities/orders/src/unit_order.rs:562-574` *(lead-checked)* | `HeldOrder::check` checks only Slot, Build and Gather. A held Hunt or Guard naming an unknown region, or a Guard in a mode with no `[guard]`, restores and then panics at `hunting.rs:112`, `guarding.rs:108` or `guarding.rs:104`. |
 | 08 | `crates/session/host/src/server/session_dir/mod.rs:283-327` | `publish_reports` streams the whole journal and fsyncs on the server's frame, in `Last`. A stalled disk freezes the match. |
 | 08 | `crates/session/host/src/server/reports/mod.rs:62-68` | `write_replayed` encodes the whole log into a new `Vec` and writes it durably on the frame. |
 | 08 | `crates/session/host/src/server/checkpoints/mod.rs:190` | `Checkpoints::load` reads the snapshot on the tick thread. |
 | 08 | `crates/session/host/src/console/console_stdio.rs:58-64,253-260` | The log tap does a blocking `write_all` and `flush` to stdout on the logging thread, the tick thread included. A parent that stops reading stops the match. It also allocates 3 + 2 × fields times per event. |
 | 02 | `crates/capabilities/core/units/src/map/lowered_samples.rs:36-41,83-86` *(checked at review)* | `LoweredSamples` is re-sorted whole on each placement and, `SentOnChange`, resent whole to every client: `net-replication`'s `replicate()` sends a whole component, and only `replicate_diff()` sends changes. About 30 KB a placement late in a match. |
-| 01 | `crates/base/threads/src/exchange/mod.rs:123` | `Exchange`'s drop joins with no bound. Its one user, the checkpoint thread, writes durably, so a stalled disk holds the server's stop. |
 | 02 | `crates/capabilities/core/units/src/map/match_ground.rs:78-83` | Each building placed copies the whole height grid and rescans every coarse cell: 256 KiB and 262k samples on a 512² grid, all in one frame. |
 | 02 | `UnitsWorld::kill`, `Spawner::spawn`/`spawn_all` | Public preconditions are held by `debug_assert!` alone, so misuse passes silently in release. No caller misuses them today. |
 | 04 | `crates/capabilities/capabilities/src/bot/bots.rs:15-26` | `Bots` declares capability `None`, but every call it binds is tagged `Orders`. |
 | 09 | `crates/session/package/src/package.rs:117` → `mode_packages/mode_base.rs:171` | The load drops the preloaded files, so each skirmish load reads and hashes the bot data from disk again. |
-| 09 | `crates/apps/mcp/src/games.rs:152-169,299-316` | An exited game keeps its handle and slot until `game_stop`. That contradicts 02's Tools text, which is the side that is wrong (D6, the user's). |
+| 09 | `crates/apps/mcp/src/games.rs:152-169,299-316` | An exited game keeps its handle and slot until `game_stop`. That contradicts 02's Tools text, which is the side that is wrong (decision 5, the user's). |
 | 12 | `crates/apps/import/src/zero_hour/stages/heal_import/mod.rs:337` *(lead-checked)* | `0.0..=u32::MAX as f32` admits 2³² ms, which then saturates instead of being refused. |
 | 12 | `crates/apps/import/src/zero_hour/mod.rs:278-300` | An import with no maps is never load-checked. |
 | 14 | `crates/apps/client/src/view/effects/chassis_run/overlap.rs:79-130`, `mod.rs:500,628,630` | The ride's constants are per 30 Hz step, but the effects file sets the step. At 60 Hz the lift falls with four times the gravity. |
@@ -163,17 +144,14 @@ Rated as described under [Scope and method](#scope-and-method). Each part's sect
 | 06 | `combat/src/lib.rs:604-614` vs `mines.rs:395-407` | `Hits::land_held` is installed only for slow or direct-splash weapons. A match with only end-action mines grows its held hits without bound. |
 | 04 | `capabilities/src/order/order_effect.rs:103-125` | A group gets its first unit's resolved directive, so a second builder may get the first builder's place. |
 | 04 | `mode/src/timers.rs:65-101` | Timers have no bound, and `set` of a held name adds a second timer, so a hook that sets a repeating timer each tick adds one a tick. |
-| 02 | `actions/action_slots/mod.rs:308-321` | Two mode calls in one batch, each granting 129 actions, both pass the stale-view check and panic the 256-slot assert. |
-| 10 | `TickBuffer::insert` | When several Replicon ticks map to one `NetTick`, the older value lands last. |
 | 11 | `net-socket/src/udp_io.rs:181` | A persistent poller error spins the IO thread at full CPU. |
-| 05 | held Move | The party goal is not bounds-checked on restore. |
 | 07 | `vision/src/stealths.rs:66` | `expect` on a `StealthRider` that a rider leaving after `Lead` leaves stale. |
 | 08 | `ChainHistory`; `RelayWriter`; the relays tests' `eventually` | 32 B per input without bound when no receipts come (a server with no data directory gives none: `receipts.rs:46-58`, `lobby/mod.rs:248`); k × 5 s of delay with k dead relays; a flaky 1 s wait. |
 | 09 | `package/src/mode_packages/mod.rs:109-117` | It `expect`s that books built at the fastest rate also build at every slower rate. |
 | 12 | `stages/science_import/mod.rs:89`; `texture/tga_file.rs:62-65` | A perk page takes a button's first science; an RLE TGA stops the import. |
 | 13 | `map/map_scripts/mod.rs:1718`; `format/ini/ini_text/mod.rs:362` → `weapon_ini/mod.rs:369,389`; `format/big/big_archive.rs`; `map/water_mesh/mod.rs:163-168` | The script heal covers camera actions only, against GeneralsX `Scripts.cpp:2471-2575`. NaN or infinite reals saturate. BIG keeps empty and wildcard names and trusts the header length. A river is dropped with no loss written. |
 | 14 | chassis roots | Two writers mark `Transform` changed every frame at rest. |
-| 15 | `checks/xtask/src/lanes/mod.rs:242`; `Cargo.toml:311` | Benches build without `internals`; `lto = false` is thin-local, not "off". |
+| 15 | `Cargo.toml:314` | `lto = false` is thin-local, not "off". |
 | 01 | `sim/sim/src/state_registry/mod.rs:335` | `IndexWalk::of` skips a gone entity silently, so a missed hook drops out of the hash and snapshot. |
 
 **Refuted or dropped during the merge**
@@ -193,11 +171,10 @@ Each part's table lists every `Rc`, `Arc`, `RefCell`, `Mutex`, `RwLock`, `Cell`,
 | 02 | `RegionBook`'s `Arc` and `TagBook::type_tags` | plain fields of their one owner |
 | 02 | `SlotKindBook.0` | kept, but made private |
 | 08 | `MatchConsole`'s `Mutex<ConsoleQueues>` | `World::resource_scope` |
-| 10 | one `Arc<Pace>` cloned into four resources of one world | the `Arc` only across the local server's thread boundary |
+| 10 | one `Arc<Pace>` cloned into three resources of one world | the `Arc` only across the local server's thread boundary |
 | 11 | `Arc<EndpointRuntime>` around `Arc<SharedCore>` | one `Arc` |
 | 09 | `ModePackages.load_books`, `PackageText.language` | owned values |
 | 09 | `PackageWriter.written`, stored twice | one store |
-| 14 | `Arc<Signer>` in the lobby | `Signer` |
 | 14 | `Arc<[Entity]>` on every main-menu button | one `MainMenus` on the root |
 | 15 | `WorkSlot`'s `Rc<Cell>` and the 14 play `Cell`s | a borrow and `FnMut` predicates |
 
@@ -220,9 +197,9 @@ Each part's own decisions, with their sources, are in its section of Part 3. The
   - a lint or review rule alone, because the type can hold it.
 
   Sources: AGENTS.md Direction, "What can be forgotten is a type"; Rust API Guidelines, [future-proofing](https://rust-lang.github.io/api-guidelines/future-proofing.html).
-- **A restored part is checked by what its use relies on.** `SimComponent::check` calls the same predicate the systems that read the part assume, such as a region the map has, a book the mode has, or an amount of zero or more. Refused: guarding the reads with `Option`, because a restore errors and never panics, and a live match never needs the guard (07-determinism-core.md). Parts 03 and 05 carry it out.
-- **Every bound is stated and its end is a handled case.** That covers the ready lists, the chain history, the timers, `ScriptLimits` ceilings, the slot grants, and the redraw loops. A peer's excess is refused or dropped and counted, as renet's `ReceiveChannelUnreliable` and yojimbo's `messageReceiveQueueSize` do. A package's excess is refused at the load. Parts 02, 03, 04, 08 and 11 carry it out.
-- **One bounded close for every worker.** `threads::ClosingWorker` waits `EXIT_WAIT`, then leaves the worker. `Exchange`, `LatestWriter`, `AppendWriter` and `StreamWriter` move onto it (part 01). Refused: a bounded drop written by hand in each worker, which is how `Exchange` missed it.
+- **A restored part is checked by what its use relies on.** `SimComponent::check` calls the same predicate the systems that read the part assume, such as a region the map has, a book the mode has, or an amount of zero or more. Refused: guarding the reads with `Option`, because a restore errors and never panics, and a live match never needs the guard (07-determinism-core.md). The first batches carried it out in parts 03 and 05; a check that passes before its book is set, as `MatchNames`' team predicates, is in the issue log.
+- **Every bound is stated and its end is a handled case.** The first batches carried it out for the ready lists, `ScriptLimits`' ceilings and the slot grants; the chain history, the timers and the connection id's redraw remain. A peer's excess is refused or dropped and counted, as renet's `ReceiveChannelUnreliable` and yojimbo's `messageReceiveQueueSize` do. A package's excess is refused at the load. Parts 04, 08 and 11 carry out what remains.
+- **One close protocol for the buffer writers.** `threads::ClosingWorker` waits `EXIT_WAIT`, then leaves the worker; `LatestWriter`, `AppendWriter` and `StreamWriter` move onto it (part 01). Refused: a bounded drop written by hand in each writer, a protocol each new writer must remember. `Exchange` keeps its own bounded wait, `wait_within`, and its holder's `leave` (02-engine-core.md, An exit waits two seconds for a disk).
 - **No thread that hands out work waits on a disk or terminal.** Report publishing, a replay's report and the snapshot read at a load move onto the checkpoint and report workers. The console tap becomes a `store` worker stream that drops an event line when its buffer is full and keeps up to `LINES_MAX` replies on a lane of its own (part 08, which gives `store`'s `StreamWriter` its `standard_output`, `put_with` and `put_kept`).
 - **Script order is stable-id order.** A consumer that runs scripts in the order of a queue sorts the queue by stable id before it runs it, so every producer, present or future, is covered at one point (`ModifierCues::run`, `GrantPass`); a producer that feeds several consumers walks `Ordered` (the mines), as 02-engine-core.md, Structural rules, asks of a system that takes ids or runs scripts; and the archetype shuffle runs over every scripted match. Refused: `Ordered` in each of the eight grant pushers, eight places a new pusher must remember. Parts 06 and 15 carry it out; the source is Bevy's own statement that query order is unspecified ([Query](https://docs.rs/bevy/latest/bevy/ecs/system/struct.Query.html)).
 
@@ -232,12 +209,12 @@ The batches are those of Part 3, named `P<part>-B<n>`, in the order below. A bat
 
 1. **What a peer, a package or a save can trigger:** P04-B2.
 2. **Wrong results in play:** P07-B1, P06-B1, P06-B2, P04-B1, P14-B1, P14-B2, P12-B1, P13-B1, P13-B2.
-3. **Threads that must not wait:** P01-B1 → P08-B1, P08-B2; P10-B3 → P08-B3; P11-B3.
+3. **Threads that must not wait:** P08-B1, P08-B2; P10-B3 → P08-B3; P11-B3.
 4. **Checks that prove they ran:** P15-B1, P15-B2, P15-B3, P07-B2.
 5. **Deltas instead of rebuilds:** P02-B2 → P02-B2b, P05-B2, P05-B3, P07-B3, P07-B4, P04-B4, P10-B2, P14-B6, P14-B7, P09-B1, P08-B4, P08-B5, P08-B6.
 6. **Types and one route:** P11-B2, P03-B3, P03-B4, P02-B3, P02-B4, P02-B5, P04-B3, P08-B7, P09-B2 → P09-B3, P09-B4, P12-B2, P12-B3, P12-B4, P12-B5, P13-B3, P13-B4, P13-B5, P13-B6, P14-B3, P14-B5, P06-B3, P14-B9.
 7. **Granularity and layout:** P06-B4, P14-B4, P12-B6 → P12-B7, P12-B8, P12-B9, P12-B10, P13-B7, P13-B8, P13-B9, P13-B10, P15-B4 → P15-B5, P02-B6, P07-B6, P05-B4.
-8. **Small items:** P01-B2, P01-B3, P02-B7, P02-B8, P04-B5, P04-B6, P04-B7, P06-B5, P07-B5, P09-B5, P09-B6, P09-B7, P10-B4, P11-B4, P14-B8, P15-B6, P12-B11.
+8. **Small items:** P01-B1, P01-B2, P01-B3, P02-B7, P02-B8, P03-B5, P04-B5, P04-B6, P04-B7, P06-B5, P07-B5, P09-B5, P09-B6, P09-B7, P10-B4, P11-B4, P14-B8, P15-B6, P12-B11.
 
 ### Items no single part owns
 
@@ -245,7 +222,7 @@ Each item was seen by one reviewer in another part's scope, and the owning part'
 
 - [ ] **Script, `Ctx` is cloned per damage and per cast only to get around a borrow** (seen by 06, in `combat` and `script`). Lend it instead.
 - [ ] **Tests, the archetype shuffle runs only the goldens** (06). Run it on every scripted match, so order paths that only Zero Hour reaches are guarded. This goes with P06-B1.
-- [ ] **Docs, `docs/design/11-net-stack/time.md:368-369` holds a paragraph in the wrong place, and the `LocalTimelineShift` contract's wording is wrong** (10).
+- [ ] **Docs, `docs/design/11-net-stack/time.md:189-190` holds a paragraph in the wrong place, and the `LocalTimelineShift` contract's wording is wrong** (10).
 - [ ] **Import, `client/cue_import/mod.rs:92` folds the map's name into a loss's text** (12). The map becomes a field of the loss.
 - [ ] **Import, `stages/skirmish_ai_file/mod.rs:175-178` carries the sentinel team-script strings into `stages`** (13). It takes the `Option` that P13-B4 introduces.
 - [ ] **Production, check whether the unit limits count by scanning, as the beacon rule did** (05). If they do, one per-player count serves both: P05-B3's `BeaconCounts`.
@@ -253,10 +230,8 @@ Each item was seen by one reviewer in another part's scope, and the owning part'
 
 ### Decisions taken at review
 
-The user took these, each folded into its part with its options refused:
+The user took these, each folded into its part with its options refused; the first two were carried out with P03-B2, and the design holds them (02-engine-core.md, Operation budgets; 03-game-scripting.md, An event waits in the scripts that did not answer it):
 
-1. **A hook's waiting calls past `PendingCalls::MOST` run past the budget** (P03-B2).
-2. **The script ceilings come from a measured operation**, so the reference session (eight player slots at 30 Hz) at every ceiling fits a tick; P03-B2 runs the bench (P03-B2).
 3. **A timer's name is one timer of its script, and `Timers::MOST` is 4,096** (P04-B2).
 4. **The chain history is a window of its newest 60 s of inputs** (P08-B6).
 5. **An MCP handle lives until `game_stop`**, and the design's text changes (P09-B6).
@@ -267,30 +242,23 @@ The user took these, each folded into its part with its options refused:
 
 ## Changed
 
-- **P03-B2, `pending_calls.rs:124`, the queues' bound.** The bound is `ModeAnswer::MOST_WAITING`, and `ModeHooks::answer` passes each queue's length to `ModeAnswer::new`, which counts the events past it, in place of `PendingCalls::MOST` and a `ModeEvents::over` in each of the six queues: the answer knows the queue's length, so a method per queue would only repeat it. No decode or restore refuses a queue past the bound: a tick's events join past it until the next Mode stage, so a sound snapshot of a tick of many deaths holds more.
-- **P02-B1, `action_slots/mod.rs:308-321`, slot grants past the limit.** The grant's call refuses it, as it refused its own queued grants, by counting what the batch's earlier calls granted the unit, which `ModeCall` keeps as it keeps their spawned bodies, the batch's view holding the slots as the batch began; `insert`, `grant` and `with_granted` keep their assert, now an invariant. A refusal at the effect's apply would break a call's all or nothing, its other effects applied, and could name no hook, which an effect does not know.
 - **P05-B1, `unit_order.rs:562-574`, `UnitOrder::holds_in`.** It also checks a held wander against the mode's `[wander]`, as `wandering.rs` panics on a wander a mode keeps none of, and a slot's target and an attack's aim against the bound of a place, which the action they start holds; the hunt, guard and wander checks share one function each with their parts' checks.
-- **P03-B2, the engine ceilings.** `MOST_BUDGET` is the largest power of two of operations one budget runs in a tick of 30 Hz, 2^21, not ten budgets' share of it: at the measured 14.889 ns an operation, the share is 2^17, under the 410,000 Zero Hour's imported limits need, and the Zero Hour check at 2^17 failed its skirmish bot's think and its missions' plays; parity wins over the promise that every budget at its ceiling fits one tick.
 
 ## Declined
 
 - **P03-B1, `view/unit.rs:344-346`, `Unit::read` split into `UnitFacts` and `read_admitted` (F8).** The one field past `DataKind::Unit` a handle's read reaches is `spawn`, read once and admitted first; nesting the row puts `row.facts.` before about a hundred reads of the unit's own facts in fourteen files, a cost to every reader past the one field it guards.
 
-- **Net, `net-messages/src/message_plugin/mod.rs:271-299`, the per-type message receivers' bound.** P11-B1 bounds each link's channel at its count, and this system drains each once a frame, so a type's receiver holds at most the links times their counts in a frame; a second bound would only repeat the first.
+- **Net, `net-messages/src/message_plugin/mod.rs:271-299`, the per-type message receivers' bound.** Each link's channel holds at most its count (11-net-stack/transport.md, A channel holds a count of messages), and this system drains each once a frame, so a type's receiver holds at most the links times their counts in a frame; a second bound would only repeat the first.
+
+- **P03-B4's `TypedList` item, `names/src/typed_list.rs` to `common` (F10).** `TypedList`'s users are `names` itself, whose `KindNames` holds one, and `script`, which depends on `names`; `common` admits a type only when two crates that do not depend on each other both name it, and only as a plain value (02-engine-core.md, `common` holds only shared plain values), and an anymap is neither.
+
+- **P01-B1's `Exchange` item, `Exchange` onto `ClosingWorker`.** The foundation's review gave `Exchange` a bounded wait, `wait_within`, and `leave`, and the checkpoint thread's `settle` waits `EXIT_WAIT` and leaves a worker inside its write, so a stalled disk no longer holds a server's stop (02-engine-core.md, An exit waits two seconds for a disk); the exchange's two channels and its one job out already hold the hand-off `Drains` would restate.
 
 ## Decisions
 
-- **A bot's memory holds data alone, by an allow-list the host keeps.** Rhai's own values, `Num`, each engine enum `engine_enum` binds, and each handle whose `ScriptHandle::HOLDS`, a constant with no default, is `HandleHolds::Data` (a point, a map's unit, marker or map, a player, a data node), which `ScriptHost::hold_value` records as the API binds them, so a new handle states its kind. Zero Hour's bot keeps map units in its memory, which the check's plays showed. Refused: a deny-list of the handle types, which a new handle forgets; `Send` as the mark of data, which Rhai's values do not carry at run time.
-
-- **A full reliable channel refuses everything, whole or in part, until its reader reads.** A fragment that completed into a full list could neither be stored past the count nor refused, as its other fragments were acknowledged and are never resent; refusing at the door, before the fragment receiver, keeps both true. An ordered channel's gap fill stops at the count, and the next frame's `update` moves what waits, still charged. Refused: letting completed fragments pass the count, bounded only by the budget's partials, which a peer refills each frame. Source: renet's unreliable channel drops past its memory bound ([unreliable.rs](https://github.com/lucaspoffo/renet/blob/master/renet/src/channel/unreliable.rs)); yojimbo's `messageReceiveQueueSize` ([yojimbo](https://github.com/mas-bandwidth/yojimbo)).
-
-- **A call's check counts what its batch applied.** A grant counts the slots the batch's earlier calls granted the unit, kept in `ModeCall` for the batch, as it keeps their spawned bodies, and fails the call past the most; the effect's apply keeps its assert. Refused: `insert` returning a `GrantError` that the apply records, which applies the call's other effects, against all or nothing per call (02-engine-core.md), and names no hook, which an effect does not know; a view built again after each call, a cost to every call for the few checks that need it.
+The decisions the first batches took are in the design (03-game-scripting.md, A bot names a unit by its id; 11-net-stack/transport.md, A channel holds a count of messages; 02-engine-core.md, Operation budgets; 02-engine-core.md, A call's check counts what its batch applied; 11-net-stack/replication.md, A confirmed history keeps each state as the server sent it), but for this one, which awaits its system's document:
 
 - **A held order is checked as the parts it becomes.** `UnitOrder::holds_in` holds each rule of a part a given order makes, sharing one function with that part's check (`Hunt::admits`, `GuardSpan::runs_in`, `WanderAbout::admits`), so a restore refuses what the wind-down would give and then panic on, as the design's rule that every flaw of a restored state is an error asks (07-determinism-core.md).
-
-- **The engine's script ceiling is one budget's tick.** `ScriptLimits::MOST_BUDGET` is the largest power of two of operations that run in one tick of 30 Hz at the measured 14.889 ns an operation, 2^21, so a session's scripts take at most as many ticks as its budgets; the measurement is `docs/research/script-call-cost.md`'s. Refused: the ten budgets of an eight-player session within one tick, 2^17, under Zero Hour's 410,000, which failed the Zero Hour check's skirmish bot and missions; Ethereum's block gas bounds a block's whole work, but no shipped game fits that bound at its measured cost.
-
-- **A confirmed history orders a tick's states by their message.** Each explicit state holds the Replicon tick of its message, a diff's carried in its queued range, a seed the confirmation's, and a state at an equal tick replaces it only from a message as new, as Replicon applies a pass's messages newest first (`bevy_replicon` `client.rs`, `BufferedMutations::insert`). The A2 probe, a paused server's two sends of one tick, held the older value before it. Refused: the last write wins, which holds the older.
 
 ## Part 3 — Detail by part
 
@@ -298,26 +266,26 @@ Each section below is that part's reviewer's report. It covers the findings, the
 
 ### Part 01 — base and sim
 
-Scope: `crates/base/{store, codec, platform, common, common-derive, threads, vitals, log, logging, schedule, app-threads}`, `crates/sim/{sim, geometry, math}`. Read whole: every crate root; `math` (num, rounding, wide_division, trig, root, direction, vec3, rng, cases, flat, simd); `sim` (state_registry mod/restore/delta/error, sim_world, sim_world_builder, stable_id, id_allocator, sim_update, stage_clock, sim_rng, due_index, tick_inputs, command); `store` writers and files; `threads`; `vitals`; `log`/`logging`; `schedule`; `app-threads`; `codec` binary/png/error; `geometry` grid, body_grid, polygon, bounds. Sampled: platform unix/linux/windows statics, common hashers, geometry radius/halves. No cargo run (brief). Module graph: no cycle in any of the 14 crates (Tarjan SCC over non-test `crate::<module>` edges, script at `scratchpad/cycles.py`).
+Scope: `crates/base/{store, codec, platform, common, common-derive, threads, vitals, log, logging, schedule, app-threads, math}` (`math` was `crates/sim/math` at the review), `crates/sim/{sim, geometry}`. Read whole: every crate root; `math` (num, rounding, wide_division, trig, root, direction, vec3, rng, cases, flat, simd); `sim` (state_registry mod/restore/delta/error, sim_world, sim_world_builder, stable_id, id_allocator, sim_update, stage_clock, sim_rng, due_index, tick_inputs, command); `store` writers and files; `threads`; `vitals`; `log`/`logging`; `schedule`; `app-threads`; `codec` binary/png/error; `geometry` grid, body_grid, polygon, bounds. Sampled: platform unix/linux/windows statics, common hashers, geometry radius/halves. No cargo run (brief). Module graph: no cycle in any of the 14 crates (Tarjan SCC over non-test `crate::<module>` edges, script at `scratchpad/cycles.py`).
 
 #### 1. Summary
 
-The base and sim layers are in good health. The fixed-point math is exact and proven: each float estimate has an integer correction, FMA exists on every target through `target-cpu=x86-64-v3`, and the SIMD lanes convert by bit tricks with no platform `cvt` behaviour to depend on. The proxy crates are complete for what their callers use. The store's writers keep the design's two-second exit bound. Snapshot restore re-encodes and checks the canonical form. No determinism defect was found.
+The base and sim layers are in good health. The fixed-point math is exact and proven: each float estimate has an integer correction, FMA exists on every target through `target-cpu=x86-64-v3`, and the SIMD lanes convert by bit tricks with no platform `cvt` behaviour to depend on. The proxy crates are complete for what their callers use. The store's writers keep the design's two-second exit bound, and since the foundation's review so does the checkpoint thread's exchange, through `Exchange::wait_within` and `leave`. Snapshot restore re-encodes and checks the canonical form. No determinism defect was found.
 
 The findings come from four roots:
-- **`threads` has no bounded close for `Exchange`.** It is the one worker primitive without one, so the checkpoint thread can hold a server's stop on a stalled disk, which the design refuses.
+- **The buffer writers' bounded close is written three times.** `AppendWriter`, `StreamWriter` and `LatestWriter` each hand-write one close protocol, which a new writer must remember; `Exchange` has two routes to send a job.
 - **A test seam sits in the production tick.** `finish_open` runs inside `SimWorld::step` when `internals` is on.
 - **Some guards are silent.** An index entry with no entity is skipped where it should fail loudly.
 - **Some docs drift from the code.** These are the `common` dependency rule, `math/AGENTS.md`'s `proptest`, a false comment on overflow wrap, and a false comment on the platform pick.
 
-There are also two small reuse points: `Cases`' generator duplicates SplitMix64, and the three writers' close protocol is written three times.
+`Cases`' generator also duplicates SplitMix64.
 
 #### 2. Findings
 
-##### Root A — `threads` lacks a bounded close for its job exchange
+##### Root A — one close protocol, written three times
 
-- `crates/base/threads/src/exchange/mod.rs:123` — Robustness / bounds — `Exchange::drop` drops the job sender, and then `Worker::drop` (`threads/src/worker/mod.rs:90-99`) joins with no bound, because `Exchange` never calls `Worker::leave`. `LatestWriter` (`threads/src/latest_writer/mod.rs:154-173`), `AppendWriter` and `StreamWriter` all wait at most `EXIT_WAIT` and then leave. Its one user, `session/host/src/server/checkpoint_thread.rs:82`, writes snapshot files durably, so a stalled disk during a checkpoint holds the server's exit until the disk answers. That breaks 02-engine-core.md, *An exit waits two seconds for a disk*, whose list of refusals includes "a join with no bound, by which a disk that stalled held a server's stop". Verdict: unbounded join CONFIRMED by reading the path; that it holds a real server's stop is PLAUSIBLE. To confirm: a test drops an `Exchange` whose job blocks, which hangs the test today.
-- `crates/base/threads/src/exchange/mod.rs:60,69` — API symmetry / one way — there are two routes to send a job. `send(fill)` fills the spare in place; `send_filled(job)` takes a job the caller built and returns the spare. They are the same operation in two shapes, and the caller must know which buffer-recycling contract each has. Cost: two contracts in one 130-line type. Verdict: design smell, not a bug.
+- `crates/base/store/src/append_writer/mod.rs:236-279,324-346`, `crates/base/store/src/stream_writer/mod.rs:160-200,210-228`, `crates/base/threads/src/latest_writer/mod.rs:88-110,153-173` — Reuse / granularity — one close protocol is written three times. The worker loop waits while the buffer is empty and not `closing`, swaps out the buffer, sets `writing`, and on stop waits for `closing`. The `Drop` takes the lock to close, sets `closing`, notifies, checks `worker.joins()`, calls `wait_to_close(cv, wait, done)`, records a timeout failure and calls `leave()`. `WorkerLock::{lock_to_close, wait_to_close}` already factors the lock half. The three differ only in what "done" means and what a timeout records. Cost: about 25 lines a copy, and the bounded-close rule is something each new writer must remember. Verdict: no bug among the three.
+- `crates/base/threads/src/exchange/mod.rs:60,69` — API symmetry / one way — there are two routes to send a job. `send(fill)` fills the spare in place; `send_filled(job)` takes a job the caller built and returns the spare. They are the same operation in two shapes, and the caller must know which buffer-recycling contract each has. Its one `send_filled` caller is `checkpoint_thread.rs:184`. Verdict: design smell, not a bug.
 
 ##### Root B — a test seam in the production tick
 
@@ -329,15 +297,14 @@ There are also two small reuse points: `Cases`' generator duplicates SplitMix64,
 
 ##### Root D — documents and comments that drift from the code
 
-- `docs/design/02-engine-core.md:213` — Docs — the structural rule says "`common` depends on no crate but `serde`, `derive_more`, its hashers and `zeroize`". The manifest allows `subtle` and `campfire-common-derive` (`crates/test/rules/src/manifests.rs:14-39`), and `crates/base/common/Cargo.toml` uses both. `crates/base/common/src/lib.rs:11` omits `subtle` too. Verdict: the design is stale and the code is right; fix the design.
-- `crates/sim/math/AGENTS.md:19` — Docs — it asks for "`proptest` differential tests". 07-determinism-core.md refuses proptest ("Property tests run a fixed seed… Refused: proptest"), and the crate uses its own `Cases` (`math/src/cases/mod.rs`). Verdict: the crate's AGENTS.md is wrong.
-- `crates/sim/math/src/flat.rs:37-38` — Comments — "panics, as a release build's `+` would wrap" is false. The workspace's release profile sets `overflow-checks = true`, so a release `+` panics as well, and `checked_add().expect` behaves exactly like `+`. The lines at :51 and :55 about "the wrapping steps skip the checks a release…" are right, because they use `wrapping_*`. Verdict: a wrong comment.
+- `docs/design/02-engine-core.md:220` — Docs — the structural rule says "`common` depends on no crate but `serde`, `derive_more`, its hashers and `zeroize`". The manifest allows `subtle` and `campfire-common-derive` (`crates/test/rules/src/manifests.rs`), and `crates/base/common/Cargo.toml` uses both. `crates/base/common/src/lib.rs:11` omits `subtle` too. Verdict: the design is stale and the code is right; fix the design.
+- `crates/base/math/AGENTS.md:19` — Docs — it asks for "`proptest` differential tests". 07-determinism-core.md refuses proptest ("Property tests run a fixed seed… Refused: proptest"), and the crate uses its own `Cases` (`math/src/cases/mod.rs`). Verdict: the crate's AGENTS.md is wrong.
+- `crates/base/math/src/flat.rs:37-38` — Comments — "panics, as a release build's `+` would wrap" is false. The workspace's release profile sets `overflow-checks = true`, so a release `+` panics as well, and `checked_add().expect` behaves exactly like `+`. The lines at :51 and :55 about "the wrapping steps skip the checks a release…" are right, because they use `wrapping_*`. Verdict: a wrong comment.
 - `crates/base/platform/src/lib.rs:22` against `crates/base/platform/src/unix.rs:35-36` — Platform isolation / comments — lib.rs promises that "An OS of neither family names no file here, so the build fails". But inside `unix.rs`, `#[cfg_attr(not(target_os = "macos"), path = "linux/mod.rs")]` sends every non-macOS Unix (FreeBSD, Android, illumos) to the Linux file. Such a build then fails, or worse compiles, on Linux-specific calls instead of failing at the pick. AGENTS.md says "Native only. Linux, macOS and Windows". Verdict: the comment's promise does not hold one level down. It is minor, as no other OS is a target.
 
 ##### Root E — small reuse
 
-- `crates/sim/math/src/cases/mod.rs:95-96` — Reuse — `Draw::next` is SplitMix64 line for line (`0x9e37_79b9_7f4a_7c15` increment and the same mix), which `rng/split_mix64.rs:20-21` already has as `SplitMix64::next_u64`. `Draw` can hold a `SplitMix64`. Cost: a second copy of the generator, which drifts if one is changed.
-- `crates/base/store/src/append_writer/mod.rs:236-279,324-346`, `crates/base/store/src/stream_writer/mod.rs:160-200,210-228`, `crates/base/threads/src/latest_writer/mod.rs:88-110,153-173` — Reuse / granularity — one close protocol is written three times. The worker loop waits while the buffer is empty and not `closing`, swaps out the buffer, sets `writing`, and on stop waits for `closing`. The `Drop` takes the lock to close, sets `closing`, notifies, checks `worker.joins()`, calls `wait_to_close(cv, wait, done)`, records a timeout failure and calls `leave()`. `WorkerLock::{lock_to_close, wait_to_close}` already factors the lock half. The three differ only in what "done" means and what a timeout records. Cost: about 25 lines a copy, and the bounded-close rule is something each new worker must remember, which is how `Exchange` (Root A) came to lack it. Verdict: no bug among the three. The duplication is the root of Root A.
+- `crates/base/math/src/cases/mod.rs:95-96` — Reuse — `Draw::next` is SplitMix64 line for line (`0x9e37_79b9_7f4a_7c15` increment and the same mix), which `rng/split_mix64.rs:20-21` already has as `SplitMix64::next_u64`. `Draw` can hold a `SplitMix64`. Cost: a second copy of the generator, which drifts if one is changed.
 
 ##### Checked and dropped (kept here so the lead need not redo them)
 
@@ -350,8 +317,6 @@ There are also two small reuse points: `Cases`' generator duplicates SplitMix64,
 - **The hashing allocation in `IndexWalk::of`.** It is not hot: it runs only at checkpoints and in tests.
 - **`AppendWriter::reopen` opening twice.** It is a cold path and negligible.
 
-Counts by lens: Robustness/bounds 1, API symmetry 1, Layering/testability 1, Errors/correctness 1, Docs/comments 4, Platform isolation 1 (counted in Docs above as one), Reuse 2. Total 10 findings, with 0 CONFIRMED wrong results and 1 CONFIRMED breach of the design (the unbounded `Exchange` join).
-
 #### 3. Shared ownership
 
 | Location | Kind | Verdict | Replacement |
@@ -360,10 +325,10 @@ Counts by lens: Robustness/bounds 1, API symmetry 1, Layering/testability 1, Err
 | `base/platform/src/windows.rs:86` `static USER_ONLY: OnceLock<[Box<[u64]>; 2]>` | write-once process cache | Keep: immutable after first write, derived from the process's user, which never changes; it says so where it stands | — |
 | `base/store/src/append_writer`, `stream_writer`, `base/threads/src/latest_writer` `Arc<Shared>` with `Mutex` (`WorkerLock`) and `Condvar` | owner and worker thread | Keep: `'static` thread boundary | Fold the three into one closing-worker type (Proposal) |
 | `base/store/src/append_writer/append_watch.rs`, `stream_writer/stream_sender.rs` `Arc` clones | handles a tracing layer holds | Keep: a global subscriber's layer needs `'static` | — |
-| `base/threads/src/exchange/mod.rs:17` `WorkerLock<Receiver<…>>` | `Mutex` only for `Sync` | Keep: only `get_mut` is used, so it is never contended; it exists so the owner can sit in a Bevy `Resource` | — |
+| `base/threads/src/exchange/mod.rs:19` `WorkerLock<Receiver<…>>` | `Mutex` only for `Sync` | Keep: only `get_mut` is used, so it is never contended; it exists so the owner can sit in a Bevy `Resource` | — |
 | `base/threads/src/worker_lock.rs` `Mutex` wrapper | poison policy | Keep | — |
 | `base/logging` `Arc<LogCounts>` | tracing layer and vitals reader | Keep: global subscriber | — |
-| `base/logging/src/log_tap/mod.rs:15` `Arc<OnceLock<TakeRecord>>` | set-once callback shared between the layer and the console | Keep: the layer is installed before the console exists, and the `OnceLock` makes "starts once" a type | — |
+| `base/log/src/log_tap/mod.rs:15` `Arc<OnceLock<TakeRecord>>` | set-once callback shared between the layer and the console | Keep: the layer is installed before the console exists, and the `OnceLock` makes "starts once" a type | — |
 | `base/log/src/json_layer.rs:103,106` `static LINES: OnceLock<Arc<Mutex<Vec<u8>>>>`, `static SHARED: Mutex<Weak<Kept>>` | process-global test capture, `internals` only | Keep: tracing's global subscriber takes no test state; the doc says so; it is not in the shipped build | — |
 | `base/vitals/src/counting_allocator` `thread_local!` shard index `Cell` | per-thread allocator shard | Keep: `GlobalAlloc` gets no context | — |
 | `sim/sim/src/sim_rng.rs` debug-only `Mutex<HashSet>` | open-stream check | Keep: `Res` needs `Sync`; debug only | — |
@@ -379,7 +344,7 @@ Only what changes.
 ```rust
 // crates/base/threads/src/closing_worker/mod.rs  (new; one major type)
 /// A worker thread fed through `S` under one lock, whose close waits `close_wait` at most for
-/// the worker to drain, then leaves it. The one bounded-close protocol of the engine
+/// the worker to drain, then leaves it. The one bounded-close protocol of the buffer writers
 /// (02-engine-core.md, An exit waits two seconds for a disk).
 pub struct ClosingWorker<S: Drains> {
     shared: Arc<ClosingShared<S>>,
@@ -426,20 +391,13 @@ struct Closable<S> { inner: S, closing: bool, working: bool }
 
 Invariants: `closing` is set only by `Drop`, and once set it is never cleared. `working` is set by the take and cleared by the settle, both by the worker loop alone, whose wait is `while !working && take() is none && !closing`. Drained means `!working` and nothing to take. `Drop` either sees it drained within `close_wait` or calls `abandon` and then `Worker::leave`, so no path joins with no bound.
 
-`AppendWriter`, `StreamWriter` and `LatestWriter` each hold a `ClosingWorker<TheirState>`, and their `Drop` impls go away. `Exchange<J, A>` holds a `ClosingWorker<ExchangeSlot<J, A>>`, so one protocol exists:
+`AppendWriter`, `StreamWriter` and `LatestWriter` each hold a `ClosingWorker<TheirState>`, and their `Drop` impls go away. `Exchange` keeps its two channels, its `wait_within` and its `leave` (Part 2, Declined), and loses `send_filled`:
 
 ```rust
 // crates/base/threads/src/exchange/mod.rs
-/// The one job out and the one answer back, under the worker's lock.
-struct ExchangeSlot<J, A> { job: Option<J>, done: Option<(J, A)> }   // Drains: Batch = J, Done = (J, A)
-pub struct Exchange<J, A> { worker: ClosingWorker<ExchangeSlot<J, A>>, spare: J, pending: bool }
 impl<J: Default + Send + 'static, A: Send + 'static> Exchange<J, A> {
-    pub fn start(name: impl Into<ThreadName>, close_wait: Duration,
-        work: impl FnMut(&mut J) -> A + Send + 'static) -> Self;
     /// Sends the job `fill` makes of the one given back last, whose buffers it keeps.
     pub fn send(&mut self, fill: impl FnOnce(&mut J));   // the one route; `send_filled` removed
-    pub fn take(&mut self) -> Option<A>;                  // `with(|slot| slot.done.take())`
-    pub fn wait(&mut self) -> Option<A>;                  // `wait_until`
 }
 ```
 
@@ -447,7 +405,7 @@ A caller that queued a built job sends it with `send(|spare| spares.push(mem::re
 
 ##### Ownership graph
 
-Unchanged, apart from `Arc<Shared>` in four places becoming `Arc<ClosingShared<S>>` owned by `ClosingWorker`.
+Unchanged, apart from `Arc<Shared>` in three places becoming `Arc<ClosingShared<S>>` owned by `ClosingWorker`.
 
 ##### Call graph
 
@@ -460,36 +418,30 @@ Unchanged, apart from `Arc<Shared>` in four places becoming `Arc<ClosingShared<S
 
 ##### Decisions
 
-- **One bounded close, owned by `threads`.** A `ClosingWorker` type holds the close protocol, so a new worker cannot omit the bound. Refused: a fourth hand-written `Drop` on `Exchange`, which repeats the pattern that let it be forgotten. Also refused: a lint or test that scans for `Worker::drop`, since review would still have to catch the variant. This matches tracing-appender's `WorkerGuard`, whose drop waits a bounded time and joins nothing (https://docs.rs/tracing-appender/latest/tracing_appender/non_blocking/struct.WorkerGuard.html), the precedent 02-engine-core.md already cites.
+- **One bounded close for the buffer writers, owned by `threads`.** A `ClosingWorker` type holds the close protocol, so a new writer cannot omit the bound. Refused: a fourth hand-written `Drop`, which repeats the pattern a new writer must remember; a lint or test that scans for `Worker::drop`, since review would still have to catch the variant. This matches tracing-appender's `WorkerGuard`, whose drop waits a bounded time and joins nothing (https://docs.rs/tracing-appender/latest/tracing_appender/non_blocking/struct.WorkerGuard.html), the precedent 02-engine-core.md already cites. `Drains` takes a batch under the lock and settles what working it gave, so each writer's `Done` records a write's result. My own reasoning, on std's `Condvar` wait loop ([`Condvar::wait_while`](https://doc.rust-lang.org/std/sync/struct.Condvar.html#method.wait_while)).
 - **`Exchange::send` is the one send route.** It is the in-place fill, because it keeps the spare's buffers without a hand-off. Refused: keeping `send_filled` as sugar, because it does not delegate to `send`: it has a different contract that returns the spare.
-- **The exchange is a closing worker too, with a settle half.** `Drains` takes a batch under the lock and settles what working it gave, so the buffer writers (whose `Done` records a write's result) and the exchange (whose `Done` is the job and its answer) share one loop and one close. Refused: `Exchange` keeping its two `sync_channel(1)`s with a hand-written bounded `Drop` (`recv_timeout`, then `leave`), a second close protocol beside `ClosingWorker` (CLAUDE.md: one way to do each thing); a `Drains` of `drained`/`abandon` alone, which names no way for the loop to take work and leaves the `has_work` its own invariant reads undeclared. My own reasoning, on std's `Condvar` wait loop ([`Condvar::wait_while`](https://doc.rust-lang.org/std/sync/struct.Condvar.html#method.wait_while)).
 - **A test's open build ends outside the tick.** The test fixture ends it before its first tick. Refused: the cfg'd statement in `step`, a mid-file gate where the code can move. The project's rule allows a mid-file gate only where nothing can move.
 - **An index entry with no entity is a crash.** Refused: `filter_map`, which hides a missed hook (AGENTS.md: a logic error crashes).
 - **Docs follow the code.** 02-engine-core.md's `common` rule names `subtle` and `common-derive`. `math/AGENTS.md` names the fixed-seed `Cases`. The `flat.rs` comment drops "as a release build's `+` would wrap". `unix.rs` picks `linux/mod.rs` only for `target_os = "linux"` and makes any other Unix fail with `compile_error!` at the pick, which keeps lib.rs's promise.
 
 #### 5. Plan
 
-Batch 1 — the bounded close, the most impactful.
+Batch 1 — one close for the buffer writers, and one send route.
 - [ ] `crates/base/threads/src/closing_worker/mod.rs` (new): `ClosingWorker<S: Drains>` with `start`, `with` and `wait_until`, with tests: a drained close returns at once; a stalled worker is left after `close_wait` and `abandon` is called once; a worker panic still passes on through `resume_panic`, from `wait_until` as from the drop.
-- [ ] `crates/base/threads/src/exchange/mod.rs:14-127`: two `sync_channel(1)`s and an unbounded join → `ClosingWorker<ExchangeSlot<J, A>>`, `start` taking `close_wait`. Remove `send_filled`; `checkpoint_thread.rs:157` sends its queued job by `send(|spare| …mem::replace…)`. Add a test that a job blocked past the wait does not hold the drop.
 - [ ] `crates/base/threads/src/latest_writer/mod.rs:88-173`: move onto `ClosingWorker`.
 - [ ] `crates/base/store/src/append_writer/mod.rs:236-346`, `crates/base/store/src/stream_writer/mod.rs:160-228`: move onto `ClosingWorker`. Their existing close tests (`Unsynced`, `Unwritten`) must hold unchanged.
-- [ ] `crates/session/host/src/server/checkpoint_thread.rs:82` (other part): starts its exchange with `EXIT_WAIT`. An abandoned checkpoint logs its delta as lost at `warn`, as a crash at that instant would lose it.
+- [ ] `crates/base/threads/src/exchange/mod.rs:69-75`: remove `send_filled`; `checkpoint_thread.rs:184` sends its queued job by `send(|spare| …mem::replace…)`, and the exchange test of `send_filled` (`exchange/tests.rs:38`) goes to `send`.
 
 Batch 2 — the tick seam and the silent guard.
 - [ ] `crates/sim/sim/src/sim_world.rs:99-100`: remove `finish_open` from `step`. In `sim_world_builder.rs` internals, have the test-fixture entry point that ticks first call `finish_open`. Update the tests that relied on the first tick finishing the build.
 - [ ] `crates/sim/sim/src/state_registry/mod.rs:335`: `expect` a live entity. The gate proves no test reaches it.
 
 Batch 3 — docs and small reuse (no behaviour change).
-- [ ] `docs/design/02-engine-core.md:213`, `crates/base/common/src/lib.rs:11`: list `subtle` and `common-derive`.
-- [ ] `crates/sim/math/AGENTS.md:19`: name `Cases` with a fixed seed instead of proptest.
-- [ ] `crates/sim/math/src/flat.rs:37-38`: correct the comment.
+- [ ] `docs/design/02-engine-core.md:220`, `crates/base/common/src/lib.rs:11`: list `subtle` and `common-derive`.
+- [ ] `crates/base/math/AGENTS.md:19`: name `Cases` with a fixed seed instead of proptest.
+- [ ] `crates/base/math/src/flat.rs:37-38`: correct the comment.
 - [ ] `crates/base/platform/src/unix.rs:35-36`: pick only `target_os = "linux"`, with a `compile_error!` for any other Unix.
-- [ ] `crates/sim/math/src/cases/mod.rs:95`: `Draw` holds a `SplitMix64`. Pinned case sequences stay the same, because the generator is identical.
-
-#### 6. Seen outside the part
-
-- `crates/session/host/src/server/checkpoint_thread.rs:82` — its only close is `Exchange`'s unbounded join (Root A), so a stalled snapshot write holds the server's stop.
+- [ ] `crates/base/math/src/cases/mod.rs:95`: `Draw` holds a `SplitMix64`. Pinned case sequences stay the same, because the generator is identical.
 
 ### Part 02 — capability core: `actions` and `units`
 
@@ -501,7 +453,7 @@ Both crates are in good health on the Direction's main axes: each module is one 
 
 Root causes of what remains:
 1. **A derived cache rebuilt whole instead of following its monotone source** — `MatchGround` copies and rescans the whole height grid on each building placed.
-2. **Public preconditions held by a caller's stale pre-check or by `debug_assert!` alone** — a slot grant can panic the server; `kill`/`spawn` misuse passes silently in release.
+2. **Public preconditions held by `debug_assert!` alone** — `kill`/`spawn` misuse passes silently in release.
 3. **One concept, two shapes** — two `lives` predicates of different meaning, duplicated `revived` observers, asymmetric callback tables, `bool` mode flags.
 4. **`actions` has no internal layout** — 91 root modules, beside `units`' domain grouping; `Units`' impls in two files.
 5. **Comments and the design overstate the change scans** — "visits only what changed" is false for Bevy's `Changed`, and the change-scan budget's table lacks three of this part's passes.
@@ -516,7 +468,6 @@ Root causes of what remains:
 
 ##### RC2 — Public preconditions held by convention
 
-- **F3** `actions/action_slots/mod.rs:308-321` (`insert` asserts the 256-slot limit), `actions/action_slots/slots_mut.rs:33-39` (`SlotsMutItem::grant`), `actions/action_slots/mod.rs:285-295` (`with_granted`) — Correctness. A grant panics past 256 slots, and its only guard is the mode API's check (`crates/capabilities/mode/src/mode_api.rs:1534`), which counts the unit's slots from the view's row (`mode_api.rs:512-514`, `ActionsColumn::slot_count`) plus the grants this call queued. A batch's calls share one view snapshot, and each call's effects apply at its end, so two mode calls of one batch that each grant 129 actions to a unit of 0 slots each pass the check, and the second apply hits the `assert!`, a server panic on script data. PLAUSIBLE: confirm with a test of two mode calls in one batch granting 129 each. The type that knows the count should refuse it: the grant is fallible.
 - **F4** `units/units_world/mod.rs:106-109` (`kill`: "a unit of life dies by its damage"), `units/spawning/spawner.rs:49-52, 70-73` (`spawn_all`, `spawn`: "only a match that computes its state spawns") — Correctness (asserts). Both are public operations other crates call (`navigation/src/deck_walking.rs:65-69`, `production/src/kept_spawns.rs:198`), and their preconditions are `debug_assert!` only: in release, `kill` of a unit of life marks it `Dead` with life above 0 and records a death no damage made; a client's spawn makes a unit the server never sent. Rust rule: public-API misuse fails the same way in every build; each check is one comparison. CONFIRMED (debug-only); the misuse itself is not seen today.
 - **F5** `units/contracts/face_goals.rs:10-11, 21-24`; `units/contracts/facings.rs:35-48` — Correctness (negative space). "At most one a unit a capability asks for a tick" is not asserted; two asks for one unit turn it twice its turn step in one tick (`facing/mod.rs:92-100` clamps each ask, not the sum). Only combat asks today (`combat/src/attacks/starts.rs:243`). PLAUSIBLE once a second capability asks.
 
@@ -555,7 +506,7 @@ Root causes of what remains:
 | `units/state/unit_state_book/mod.rs:14` `UnitStateBook(Arc<[StateSchema]>)` | `Arc` | Kept: `UnitsColumn` tracks it by identity (`units/script/units_column.rs:58`) | — |
 | `units/map/wall_book/mod.rs:18-19` | `Arc` ×2 | Kept: `navigation_column.rs:123` clones the book into the view column | — |
 | `units/map/region_book.rs:13` `RegionBook(Arc<[MapRegion]>)` + `Clone` | `Arc` | Replace: only a test clones it (`capabilities/tests/orders/guard.rs:447`) | `Box<[MapRegion]>`, no `Clone`; the test builds a fresh book |
-| `units/types/tag_book/mod.rs:27, 97-99` `type_tags: Arc<[TagSet]>` | `Arc` | Replace: its one reader (`orders/src/priority_effect.rs:48`) clones it only to borrow `PrioritySets` mutably beside it | `Box<[TagSet]>`, `type_tags(&self) -> &[TagSet]`; the reader takes `PrioritySets` by `resource_scope` |
+| `units/types/tag_book/mod.rs:27, 97-99` `type_tags: Arc<[TagSet]>` | `Arc` | Replace: its one reader (`orders/src/priority_effect.rs:48`) clones it only to borrow `PrioritySets` mutably beside it | `Box<[TagSet]>`, `type_tags(&self) -> &[TagSet]`; the reader holds the book by `BookWorld::with_book` |
 | `actions/action_slots/slots_mut.rs:16-18`, `units/contracts/walk/mod.rs:18-20` `&'static mut` | `QueryData` derive fields | Not shared ownership: Bevy's `QueryData` derive spelling | — |
 
 #### 4. Proposal
@@ -618,7 +569,7 @@ pub trait DiffPart: Replication + Component<Mutability = Mutable> {
     fn apply(&mut self, diff: &Self::Diff);
 }
 // states/src/replication/part_diffs.rs
-/// The diffs of this tick's changes of `C`, by entity, in the order made; `net` hands them to
+/// The diffs of this tick's changes of `C`, by entity, in the order made; `session` hands them to
 /// Replicon's history each frame and clears them.
 #[derive(Resource, Debug)]
 pub struct PartDiffs<C: DiffPart> { diffs: Vec<(Entity, C::Diff)> }
@@ -631,26 +582,6 @@ impl DiffPart for LoweredSamples { type Diff = Box<[LoweredSample]>; } // the sa
 // Replication of LoweredSamples: `type Sending = SentAsDiff` (was SentOnChange).
 ```
 Invariant: a client that holds the part from Replicon's history applies exactly the diffs the server applied, in order; one past the history gets the whole part. `PartDiffs::apply` is the one writer of a `SentAsDiff` part, so no change goes unrecorded.
-
-```rust
-// actions/src/error.rs
-/// Why a grant of slots to a unit fails: it would hold more than `ActionSlots::LIMIT`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[error("a unit holds at most 256 slots: it holds {held}, and the grant adds {added}")]
-pub struct GrantError { pub held: usize, pub added: usize }
-
-// actions/src/action_slots/mod.rs
-impl ActionSlots {
-    pub fn with_granted(self, kind: SlotKind, actions: &[ActionId], rank: Option<Rank>) -> Result<Self, GrantError>;
-    pub fn with_empty(self, kind: SlotKind, count: u8) -> Result<Self, GrantError>;
-    fn insert(&mut self, kind: SlotKind, added: impl ExactSizeIterator<Item = ActionSlot>) -> Result<usize, GrantError>;
-}
-// actions/src/action_slots/slots_mut.rs
-impl SlotsMutItem<'_, '_> {
-    pub fn grant(&mut self, kind: SlotKind, actions: &[ActionId], rank: Option<Rank>) -> Result<(), GrantError>;
-}
-```
-Invariant: `slots.len() <= LIMIT`, now held by the type at every write; the mode's early refusal stays as the script's message, and the effect's apply records a failed grant (mode crate) instead of panicking.
 
 ```rust
 // actions/src/player_bars.rs
@@ -761,12 +692,6 @@ MatchGround::follow(ResMut<Self>, Query<Ref<LoweredSamples>>)  [Ground step, eac
    ├─ superset of applied → Ground::lower(new samples)               [no alloc]
    └─ else → MapSpace::lowered(&self, &[LoweredSample]) -> MapSpace  [whole: restore, clear]
 
-mode effect Grant::apply (mode crate)
-└─ SlotsMutItem::grant(kind, &[ActionId], Option<Rank>) -> Result<(), GrantError>
-   └─ ActionSlots::insert(..) -> Result<usize, GrantError>
-      ├─ SlotTimes::insert(at, count)
-      └─ ActionProgress::slots_added(at, count)
-
 ActionsEffect::Bar { change } .apply
 └─ PlayerBars::set(world, player, TypeBar, BarChange)
 
@@ -778,13 +703,13 @@ Dead removed (observer)
 
 `units`: unchanged but for `units_rules.rs`, whose `impl Units` (`state_fields`, `rule`) moves into `units.rs`, and `Units::kinds`, inlined into `declare` with the three rider states beside the other `BodyUnit` states. `DueWhileLiving` and `Dead::revived` live in `kind/dead.rs`.
 
-`actions`, grouped by domain like `units` (file names kept; each folder a `mod.rs` of `pub(crate) mod`s):
+`actions`, grouped by domain like `units` (file names kept; each folder a `mod.rs` of `pub(crate) mod`s; `needed_level.rs` and `spawn_level.rs`, which the foundation's review moved in from `units`, join `book/`):
 
 ```
 actions/src/
   lib.rs           mods, the published `pub use`s, internals
   actions.rs       Actions, ActionsSystems
-  error.rs         + GrantError
+  error.rs
   book/            action.rs action_book.rs action_load.rs action_names.rs action_parts.rs
                    action_ranks.rs action_rules.rs action_data/ action_keys.rs action_kind.rs
                    actions_data.rs kind_section/ kind_takes.rs pipeline_field.rs loaded_action.rs
@@ -812,7 +737,6 @@ The group graph must keep the crate rule "no sibling modules import each other i
 
 - **Incremental ground, whole rebuild only off the monotone path.** The ground follows its lowered samples by lowering in place the new ones and recomputing the coarse cells that hold them; a list that is not a superset of the applied one rebuilds whole. Refused: the whole rebuild at every change (now), which spikes the placing frame with O(grid) work; a dirty flag rebuilt next tick, which leaves the tick's later readers on a stale ground (the current code's own reason for applying at once). Zero Hour lowers one sample at a time (`W3DTerrainVisual::setRawMapHeight`, cited in 00-overview.md, A building flattens the ground under it); the monotone `min` makes the in-place result equal the whole rebuild, which the batch's cross-check test holds.
 - **The base map shared by `Arc` with its book.** `MapBook::space` becomes `Arc<MapSpace>` and `MatchGround` keeps a clone of the pointer for a restore's or a clear's rebuild, as `Cache::clear` takes no world. Refused: a copy (now, one grid of RAM); `Cache::clear(&mut self, &World)`, a change to every cache of the declarations crate for one reader. Verdict per the user's rule: an immutable value too costly to copy, kept by `Arc`.
-- **A grant is fallible in the type that holds the limit.** Refused: the caller's pre-check alone, which reads a snapshot and cannot see another call's pending grants in the same batch; a release `assert!` (now), which turns script data into a server crash, against "untrusted data never reaches an expect" (02-engine-core.md, Structural rules). Source: [Rust API Guidelines, C-VALIDATE](https://rust-lang.github.io/api-guidelines/dependability.html#c-validate).
 - **Public preconditions assert in every build.** `kill`'s "no life" and the spawner's "computes its state" become `assert!`. Refused: `debug_assert!` (now), as the Rust rules keep it for internal contracts. Source: the user's Rust rules, Errors and asserts.
 - **A face goal's "once a tick" is asserted by the turn pass.** The pass sorts the tick's goals by unit and asserts in every build that none repeats, O(n log n) once a tick. Refused: a `debug_assert!` in `ask`, which this part's own rule above refuses for a public precondition; an `assert!` in `ask`, which scans the goals on every ask, O(n²) a tick. My own reasoning.
 - **A list that only grows is sent as its changes.** `LoweredSamples` is sent by a new `SentAsDiff` kind over Replicon's diff replication (`bevy_replicon` `shared/replication/diff.rs`, `Diffable`, `HISTORY_LEN = 64`, a whole snapshot past it), which the stack already registers by `ComponentRegistration::replicate_diff`; the core records each diff through `PartDiffs::apply`, so no capability names Replicon. Refused: `SentOnChange` (now), which resends the whole list, ~30 KB a placement late in a match, to every client; a patch entity per flatten, sent once, whose count has no bound but 255 lowerings of each sample, against one entry a sample today.
@@ -835,8 +759,8 @@ Files: `units/map/match_ground.rs`, `units/map/map_book.rs`, `units/map/ground/m
 - [ ] `units/map/lowered_samples.rs:36-41` — merge the sorted new samples instead of a full sort; hand back the samples that went lower.
 - [ ] Test (extend `match_ground.rs` test): lowering in two steps equals one whole rebuild, sample by sample and coarse cell by coarse cell (cross-check incremental vs `Ground::lowered`); a list that drops a sample rebuilds to the map's height there.
 
-##### Batch 2b — lowered samples sent as their changes (states, units, net-replication, net)
-Files: `states/src/replication/{sending.rs, part_diffs.rs (new)}`, `states/src/lib.rs` (`SendingWays` gains `diff::<C>`), `units/map/{lowered_samples.rs, match_ground.rs}`, `net/src` (the walk of the sending ways registers `replicate_diff` for each `SentAsDiff` part and moves `PartDiffs<C>` into Replicon's history each frame), their tests. After Batch 2.
+##### Batch 2b — lowered samples sent as their changes (states, units, net-replication, session)
+Files: `states/src/replication/{sending.rs, part_diffs.rs (new)}`, `states/src/lib.rs` (`SendingWays` gains `diff::<C>`), `units/map/{lowered_samples.rs, match_ground.rs}`, `session/src` (the walk of the sending ways registers `replicate_diff` for each `SentAsDiff` part and moves `PartDiffs<C>` into Replicon's history each frame), their tests. After Batch 2.
 - [ ] `units/map/lowered_samples.rs:83-86` — `SentOnChange` resends the whole list — `SentAsDiff`, its writes through `PartDiffs::apply`.
 - [ ] Test (net-harness): a client that holds the map receives, for a second flatten, a diff of exactly that flatten's lowered samples, and its `MatchGround` equals the server's; a client that joins after the flattens receives the whole list once.
 
@@ -857,7 +781,7 @@ Files: `units/contracts/life.rs`, `units/kind/dead.rs`, `units/contracts/lifespa
 ##### Batch 5 — shared ownership and visibility (units, actions)
 Files: `units/map/region_book.rs`, `units/types/tag_book/mod.rs`, `actions/slot_kind_book.rs`, `actions/lib.rs`, `units/lib.rs`, `orders/src/priority_effect.rs`, `capabilities/tests/orders/guard.rs`, the three outside readers of `SlotKindBook.0`.
 - [ ] `units/map/region_book.rs:13` — `Arc<[MapRegion]>` + `Clone` — `Box<[MapRegion]>`; the test builds a fresh book.
-- [ ] `units/types/tag_book/mod.rs:27, 97-99` — `Arc<[TagSet]>` handle — `Box<[TagSet]>`, `&[TagSet]`; `priority_effect.rs:48` takes `PrioritySets` by `resource_scope`.
+- [ ] `units/types/tag_book/mod.rs:27, 97-99` — `Arc<[TagSet]>` handle — `Box<[TagSet]>`, `&[TagSet]`; `priority_effect.rs:48` reads `TagBook` by `BookWorld::with_book`, as the book rule asks (02-engine-core.md, Structural rules).
 - [ ] `actions/slot_kind_book.rs:14` — `pub` field — private, `kinds()`, `shared()`.
 - [ ] `actions/action_load.rs:21-25`, `actions/lib.rs:115-213`, `units/lib.rs` — items no outside caller or public signature names (`ActionLoad` and its fields, `EffectNames`, `StartBarBook`, `ModeReachPatch`, `PlayerCooldown`, `UnitTypeBooks`) — `pub(crate)`, out of the `pub use` list.
 
@@ -879,7 +803,6 @@ Files: `units/index/unit_tracker.rs`, `actions/holds.rs`, `docs/research/change-
 
 #### 6. Seen outside the part
 
-- `crates/capabilities/mode/src/mode_api.rs:512-514, 1534` — the grant check counts slots from the batch's view snapshot, so two calls of one batch can pass it together (F3's trigger).
 - `crates/capabilities/orders/src/priority_effect.rs:48` — clones `TagBook`'s `Arc` only to hold `PrioritySets` mutably beside it.
 - `crates/capabilities/combat/src/pulse_times.rs:301`, `combat/src/turret/aiming.rs:25`, `orders/src/next_turn.rs:104`, `production/src/train_queue.rs:79` — four more hand-written `Remove<Dead>` revival observers (F7).
 - `crates/capabilities/navigation/src/deck_walking.rs:65-69` — chooses `drain_life` or `kill` by whether the unit holds a life, the precondition F4 leaves to `debug_assert!`.
@@ -891,47 +814,12 @@ Scope: `source/crates/capabilities/core/{script,declarations,values,players,visi
 
 #### 1. Summary
 
-The part is in good health. The Rhai sandbox is a raw engine with every limit set explicitly. Operation counting is deterministic, and native list work is charged to the call. `Declarations` has no default methods, there are no production module cycles, and errors and data are typed at the boundary. The defects come from five root causes:
+The part is in good health. The Rhai sandbox is a raw engine with every limit set explicitly, each pinned by a test, and a manifest's limits stop at the engine's ceiling. Operation counting is deterministic, and native list work is charged to the call. A bot's memory holds data alone, and a stale unit handle fails its call with `ApiError::Stale` in every build. `Declarations` has no default methods, there are no production module cycles, and errors and data are typed at the boundary. The first batches carried out the review's R1, R2 and R5, and F12, F13, F15, F16 and the enum half of F14; what remains comes from two root causes:
 
-1. **R1: a script value can outlive its call, and nothing guards that.** A bot's `this` memory accepts any `Dynamic`, `Unit` handles included. A handle is a row index into a view that is read again each phase. A kept handle therefore panics, reads another unit, or reads a unit the bot cannot see. `Unit::read` also gives any crate the row without naming a `DataKind`.
-2. **R2: what a package states has no engine ceiling.** `ScriptLimits` checks only that each budget is at least `per_call`, so a rules package can make one call, or one tick, effectively unbounded. The Rhai size limits and `PendingCalls` have no test or stated bound.
-3. **R3: what a call starts with is a flat bag of options, not a sum by role.** `CallStart` has 16 `pub` fields. Every role-specific field is optional, and two hold the same truth. `Frame` holds `Option<CallStart>` with panicking getters. A hook's purity is read from its name prefix.
-4. **R4: some declarations live in the wrong crate.** `MatchEntity` sits in `players`, above `units`, so one part of `units` is declared by two modules. A generic type-map lives in `names`. One names table has two holders.
-5. **R5: restore checks and boundary parsers miss cases.** `PlayerResources::check` accepts negative amounts. `PackagePath` accepts Windows' `CONIN$`/`CONOUT$`.
+1. **R3: what a call starts with is a flat bag of options, not a sum by role.** `CallStart` has 16 `pub` fields. Every role-specific field is optional, and two hold the same truth. `Frame` holds `Option<CallStart>` with panicking getters. A hook's purity is read from its name prefix.
+2. **R4: some declarations live in the wrong crate.** `MatchEntity` sits in `players`, above `units`, so one part of `units` is declared by two modules.
 
 #### 2. Findings
-
-##### R1: script values outlive their call
-
-- **F1.** `script/src/scripts/script_memory.rs:37-61` with `script/src/scripts/view/unit.rs:281-346`, `script/src/scripts/view/mod.rs:138,304-306`.
-  - Lens: Correctness.
-  - Defect: `ScriptMemory::check` refuses only a non-table and a size or depth overflow. Any value is kept in a bot's `this` across thinks, `Unit`, `PlayerHandle`, `DataNode` and `Ctx` included.
-  - A `Unit` is `UnitAt::Row(usize)`, an index into rows read again before each phase. On the next think, `Unit::read` → `View::read_row` → `self.rows().units()[at]`, and `admit_row` the same, do one of three things:
-    - panic when `at >= len`: units died, so untrusted script data reaches an indexing panic on the server's bot driver;
-    - read whichever unit now holds row `at`, under the old `id`;
-    - read a unit the bot's team does not see, because `sees` is checked only when the handle is made (`view/mod.rs:316-320`).
-  - This breaks 06-script-api.md, *A call reads the view as its viewer*, and 03-game-scripting.md, *A bot names a unit by its id*, which refuses keeping handles. The refusal is enforced nowhere.
-  - Verdict: **CONFIRMED** by reading the path. `session/bots/src/thinking_bot/mod.rs:122-124` binds the memory as `this`. `check` walks values without looking at their type, and nothing between `call_on` and `read_row` compares the row's id with the handle's.
-- **F8.** `script/src/scripts/view/unit.rs:344-346`.
-  - Lens: Types ("what can be forgotten is a type").
-  - Defect: `Unit::read(|row| …)` is `pub` and gives the whole `UnitRow` without naming a kind. Only `spawn` goes through `admit(DataKind::Prediction)` first (`view_api.rs:101-103`).
-  - The design holds every read of a unit's state to name its kind, so that "a getter added later cannot read past it". Today that holds only by convention: 11 callers in other crates use `read`, for example `combat/src/combat_column.rs:155` and `interaction/src/interaction_column.rs:187-245`.
-
-##### R2: package limits without engine ceilings
-
-- **F2.** `script/src/scripts/script_limits.rs:191-198`.
-  - Lens: Correctness (bounds).
-  - Defect: `ScriptLimits::new` checks only `player, think, mode >= per_call`. The manifest's `per_call` can be `u64::MAX`, and so can each budget. Every tick then has no work bound, which breaks the structural rule *each tick's work has a fixed limit*.
-  - A verifier or server that loads such a rules package runs `loop {}` until a call reaches 2⁶⁴ operations.
-  - Verdict: **CONFIRMED** by reading. No caller bounds the limits: `apps/import/.../rules_package/mod.rs:197` writes a constant, and `ScriptLimitsData` deserializes with no ceiling. That this hangs a verifier is PLAUSIBLE; a manifest with `per_call = 18446744073709551615` and a spinning hook would confirm it.
-- **F21.** `script/src/scripts/pending_calls.rs:124-129`.
-  - Lens: Correctness (bounds).
-  - Defect: the queue of calls waiting for the mode budget states no upper limit. A mode whose events always outrun the `mode` budget grows the queue, which is state, each tick, so the snapshot and the hash grow with it.
-  - Verdict: PLAUSIBLE. A soak with a mode hook costing more than `mode / events per tick` would confirm it.
-- **F19.** `script/src/script_host/mod.rs:36-48,132-145` against `script_host/tests.rs`.
-  - Lens: Tests.
-  - Defect: the per-call memory bounds have no test, and neither do the variable, function and module limits: `MAX_STRING_SIZE` 64 KiB, `MAX_ARRAY_SIZE`/`MAX_MAP_SIZE` 16 384, `MAX_VARIABLES` 256, `MAX_FUNCTIONS` 256, `max_modules(0)`. Only the operation limit and the call depth are pinned (`tests.rs:285-335`). A Rhai upgrade that changes how a limit counts would pass unnoticed.
-  - The worst-case memory of one call, which follows from these limits, is stated nowhere either.
 
 ##### R3: the call's start is a bag of options
 
@@ -963,66 +851,17 @@ The part is in good health. The Rhai sandbox is a raw engine with every limit se
   - Lens: Structure (one declaration per part).
   - Defect: `LoweredSamples` and `PlayArea` are `units`' state: `units` declares their components. Their host rule and spawn part are declared by `players`, because the `MatchEntity` kind lives in `players`, and `players` depends on `units`.
   - One part is therefore declared by two modules. This breaks *What a module adds is declared once* (AGENTS.md Direction). A new map part on the match must edit `players`.
-- **F10.** `names/src/typed_list.rs:27-134`.
-  - Lens: Structure (dependencies).
-  - Defect: `TypedList`/`TypedItem`, a general by-type list (an anymap), lives in `names`, whose job is the match's names. `script` depends on `names` partly to reach it, for `CallExtensions`, `Effects` and `ViewColumns`.
-  - Its home is `common`, which holds what crates that do not depend on each other share, and needs only `std`.
-- **F11.** `names/src/match_names.rs:127-173`.
-  - Lens: Types.
-  - Defect: before a mode sets the teams, every predicate answers yes: `has_team`, `has_player`, `plays_for`, `fields`, `has_allegiance`, `fits_resources`. These are restore checks (`players/src/player_resources.rs:138`, `units/src/units.rs:342,370`, `mode/src/victory.rs:232`).
-  - Whether a check is meaningful depends on an `Option` the check cannot see. Any restore that runs before `with_teams` passes them vacuously.
-  - Verdict: PLAUSIBLE. It would be confirmed by a restore path that checks state before the mode's load sets the teams.
-- **F12.** `script/src/scripts/script_api/api_builder.rs:249-270` against `declarations/src/declarations.rs:132-137`.
-  - Lens: Structure (one way).
-  - Defect: a hook is recorded through `Declarations::hook`, whose one consumer, `capabilities/src/release/api_binder.rs:41-47`, forwards to `ApiBuilder::hook`. It can also be recorded through `ApiBuilder::hook` directly, inside a module's `api` function.
-  - Today all hooks take the first route, but no test sees a module that takes the second. Its hook would then reach the registry while every other consumer of the declarations misses it.
-
-##### R5: restore checks and boundary parsers
-
-- **F3.** `players/src/player_resources.rs:134-140`.
-  - Lens: Correctness.
-  - Defect: the restore check tests only the widths and `fits_resources`. A snapshot with a negative amount or a negative gain total passes, though the type's invariant is "none or more" (`set` asserts it at :87, `gain` at :67).
-  - This breaks the structural rule *Restored state is checked like package data*.
-  - Verdict: **CONFIRMED** by reading.
-- **F4.** `values/src/package_path/mod.rs:22-41`.
-  - Lens: Correctness.
-  - Defect: `RESERVED` lacks `CONIN$` and `CONOUT$`, which Windows reserves as console devices in any directory. CPython's `ntpath._reserved_names` lists them beside `CON` and the rest ([ntpath.py](https://github.com/python/cpython/blob/main/Lib/ntpath.py)).
-  - A package path `data/conin$` passes the grammar of 03-game-scripting.md, *Package paths are the same on every OS*, which says a path names no file Windows reserves.
-  - Verdict: **CONFIRMED** that the grammar admits it. That opening it on Windows reads the console is PLAUSIBLE; opening `conin$` from a package through `store` on Windows would confirm it.
 
 ##### Other: interfaces, idiom, shared ownership, granularity
 
-- **F13.** `api_builder.rs:213`.
-  - Lens: Interfaces (symmetry).
-  - Defect: `bind_set` checks its kind with `debug_assert_eq!`, where `bind`, `call` and `method` `assert!` theirs on the same cold path. A misuse passes a release build silently. The rust rule wants a release `assert!` on cold config paths.
-- **F14.** Several files.
+- **F14.** `script/src/scripts/data_tree/mod.rs` (11 sites) and `script/src/scripts/script_failures.rs:55,87`.
   - Lens: Code (named conversions).
-  - Defect: enum indices are taken by `as` where a named index exists or belongs: `deliveries/src/deliverers.rs:170,178` (`capability as usize`), `script/src/scripts/script_work.rs:28` (`role as usize`), `role_set.rs:28,41`.
-  - Also widening `u32 as usize`: `data_tree/mod.rs:79-284`, `script_failures.rs:55,87`.
-- **F15.** `script/src/scripts/script_value/mod.rs:70-72`.
-  - Lens: Code (one way).
-  - Defect: `ScriptValue::as_num` clones the whole `Dynamic` to try a cast. For a list value that is a deep copy before it fails. `StateValue::num` (`state_value.rs:107-112`) reads the same in place with `read_lock`. These are two routes to one read. The cost is negligible today (1 caller, `stats/src/modifier_effect_data.rs:111`).
-- **F16.** `script/src/scripts/ctx_fn.rs:218-219` and the method forms.
-  - Lens: Structure (shared ownership).
-  - Defect: `Rc::new(self)` shares a bound function between its two registrations, the plain form and the integer form. Every bound function is a fn item or a capture-free closure, both of which are `Copy`, so a `Copy` bound removes the `Rc`.
+  - Defect: widening `u32 as usize`, where `usize::try_from(…).expect(…)` names the conversion. The enum indices of the review's F14 are named since the first batches.
 - **F17.** `players/src/players_call.rs:22-31,98-124`.
   - Lens: Structure (granularity).
   - Defect: `held`, `bots`, `outs` and `played` are four `Vec<bool>`, always cleared, resized and filled together from one query row. That is one record split in four, with four resizes each time a new slot appears. It should be one `Vec<PlayerFacts>`.
-- **F20.** `script_memory.rs:70-111`, `script_limits.rs:252-283`.
-  - Lens: Tests.
-  - Defect: no test shows that a memory refuses a handle (F1), and none shows that limits past a ceiling are refused (F2). Both go in the batches that fix them.
 
-Count by lens:
-
-| Lens | Count | Findings |
-| --- | --- | --- |
-| Correctness | 5 | F1, F2, F3, F4, F21 |
-| Types | 5 | F5, F6, F7, F8, F11 |
-| Structure | 5 | F9, F10, F12, F16, F17 |
-| Interfaces | 1 | F13 |
-| Code / idiom | 2 | F14, F15 |
-| Tests | 2 | F19, F20 |
-| **Total** | **20** | |
+`MatchNames`' vacuous team predicates before a mode sets the teams, the review's F11, are in the issue log, under Names.
 
 **Cycles.** I built the module graph from `crate::` paths, gated code excluded. Each crate in the part, and `script/src/scripts` and `scripts/view` one level down, has none. The one apparent cycle, `declarations` `section` ↔ `unit_defaults`/`unit_type_data`, comes only from `section/section_readers/tests.rs`.
 
@@ -1036,7 +875,6 @@ Count by lens:
 | `script_host/call_meter.rs:10` `CallMeter(Rc<MeterCells>)` with `Cell`s | Rc+Cell | Kept. `Engine::on_progress` is `'static`; the host, its progress closure, `ArraySearch`'s closures and the `View` read one count (02-engine-core.md, A match's host is made by its ctx). | — |
 | `scripts/ctx.rs:23` `Ctx(Rc<CtxShared>)` with `RefCell<Frame>` | Rc+RefCell | Kept. It is the engine's default tag, a `'static` `Dynamic`, which every native function reads. Borrow panics are bounded by "no guard across a call" (`ctx.rs:65-69`). | — |
 | `scripts/view/mod.rs:56` `View(Rc<ViewFields>)` with `RefCell`s and `Cell` | Rc+RefCell | Kept. Handles are Rhai values (`'static + Clone`) that read the view; the design refuses handles without `Rc<View>` (02-engine-core.md, Each match compiles its scripts). | — |
-| `scripts/ctx_fn.rs:218` `Rc::new(self)` | Rc | Replace (F16). | `F: Copy` bound; each registration copies the function. |
 | `scripts/arg_ctx.rs` `OnceCell<Ctx>` | lazy cell | Not shared; a per-argument cache. Kept. | — |
 | `scripts/data_tree/mod.rs` `Arc<DataTree>` in `DataNode` | Arc | Kept. Immutable, read by the mode and the bots on other threads; `DataNode` handles need it. | — |
 | `declarations/src/by_id.rs:20` `Arc<[Option<T>]>` | Arc | Kept. An immutable book, copied cheaply into call extensions at each batch (02-engine-core.md, A batch's calls share what no call changes). | — |
@@ -1152,70 +990,6 @@ pub struct Hook { pub name: &'static str, pub role: ScriptRole, pub purity: Puri
 - **Caller.** `load_check.rs:198` reads `hook.purity`.
 
 ```rust
-// script/src/scripts/script_memory.rs
-pub enum MemoryRefusal { NoTable, Full, Handle }   // `Handle`: a value that is no data
-```
-
-- **Data only.** `ScriptMemory::check` admits `()`, `bool`, `INT`, `Num`, `Vec3`, strings, arrays and maps alone, in the walk it already makes. Any other `Dynamic` type is `Handle`, and the think fails with the memory restored, as for `Full`.
-- **Source.** 03-game-scripting.md, *A bot names a unit by its id*: "Refused: keeping handles". With this, no handle outlives its call.
-- **Contract assert.** `Unit::read` and `View::admit_row` `debug_assert_eq!(row.id, self.id)` as an internal contract.
-
-```rust
-// script/src/scripts/view/unit.rs
-impl Unit {
-    /// The unit's own facts, those of `DataKind::Unit`, which every viewer that sees it receives.
-    pub fn read<R>(&self, read: impl FnOnce(&UnitFacts) -> R) -> Checked<R>;
-    /// What `read` reads of the unit's state of `kind`, which the viewer must receive.
-    pub fn read_admitted<R>(&self, kind: DataKind, read: impl FnOnce(&UnitRow) -> R) -> Checked<R>;
-}
-// script/src/scripts/view/unit_row.rs
-pub struct UnitRow { pub facts: UnitFacts, pub spawn: Option<Vec3>, /* other kinds' fields */ }
-pub struct UnitFacts { pub id, pub position, pub shape, pub team, pub unit_type, pub owner, pub alive, pub targetable, pub tags }
-```
-
-- **Invariant.** A read of a field outside `DataKind::Unit` names its kind. The type enforces it: only `read_admitted` reaches it.
-
-```rust
-// script/src/scripts/script_limits.rs
-impl ScriptLimits {
-    /// The most operations of a call or of one budget's tick: what the reference session at
-    /// every ceiling runs in one tick, as `docs/research/script-call-cost.md` measures an
-    /// operation (02-engine-core.md, Operation budgets).
-    pub const MOST_PER_CALL: u64;   // = MOST_BUDGET
-    pub const MOST_BUDGET: u64;     // largest power of two ≤ (1/30 s) / (2 + 8) / ns_per_op
-}
-pub enum LimitsError { BudgetUnderCall, CallOverMost, BudgetOverMost }
-```
-
-- **Checked constructor.** `new` checks `per_call <= MOST_PER_CALL` and each budget `<= MOST_BUDGET`, then the existing rule. `TryFrom` delegates to it, as now.
-
-```rust
-// script/src/scripts/pending_calls.rs
-impl<T> PendingCalls<T> {
-    /// The most calls a queue holds from one tick to the next.
-    pub const MOST: usize = 4_096;
-    /// How many of its first calls run past the budget this tick: those beyond `MOST`.
-    pub const fn over(&self) -> usize;   // self.calls.len().saturating_sub(Self::MOST)
-}
-// script/src/scripts/mode_events.rs
-pub trait ModeEvents { /* … */ fn over(&self) -> usize; }   // no default: each queue gives its PendingCalls'
-impl<'a, 'w> ModeAnswer<'a, 'w> {
-    /// `over`: how many of the first events run with no budget, as `calc_damage` runs, each
-    /// still bounded by `per_call`.
-    pub const fn new(batch: &'a mut ScriptBatch<'w>, scripts: &'a [ListedScript], now: Tick,
-        resume: u8, over: usize) -> Self;
-}
-```
-
-- **Bound.** `append` and `arrive` add with no assert. Each stage takes `over()` after `arrive` and answers that many of the first events with no budget, so no call waits until the queue is back at `MOST`: between ticks `len() <= MOST` (decision 1, taken at review). The restore check and `Deserialize` refuse a queue past `MOST`. A call run past the budget is counted in the tick's vitals beside the calls that waited.
-
-```rust
-// common/src/typed_list.rs  (moved from names; unchanged API)
-pub trait TypedItem: Any { … }
-pub struct TypedList<T: ?Sized> { … }
-```
-
-```rust
 // units/src/match_entity.rs  (moved from players)
 #[derive(Component, …)] pub struct MatchEntity;
 ```
@@ -1230,16 +1004,7 @@ struct PlayerFacts { held: bool, bot: bool, out: bool, played: bool }
 pub struct PlayersCall { players: Option<QueryState<PlayerParts>>, resources: Vec<PlayerResources>, facts: Vec<PlayerFacts>, written: bool }
 ```
 
-Smaller changes:
-
-- `PlayerResources::check` adds `amounts.iter().all(|&a| a >= 0) && gained.iter().all(|&g| g >= 0)`.
-- `PackagePath::is_portable`'s `RESERVED` gains `"CONIN$"` and `"CONOUT$"`.
-- `ScriptValue::as_num` reads in place: `self.0.read_lock::<Num>().map(|n| *n)`, then the integer.
-- `Capability::index()` and `ScriptRole::index()` replace `as usize`.
-- `ApiBuilder::bind_set` uses `assert_eq!`.
-- `ctx_fn` closures take `F: Copy` with no `Rc`.
-
-These types stay unchanged: `ScriptHost`, `CallMeter`, `Ctx`, `View`, `ViewRows`, `ViewColumns`, `ScriptApi`, `ApiBuilder` (but `bind_set`), `Declarations`, `Module`, `InstallCx`, `ById`, `MatchNames`, `Names`, `Visibility`, `TickSelects`.
+These types stay unchanged: `ScriptHost`, `CallMeter`, `Ctx`, `View`, `ViewRows`, `ViewColumns`, `ScriptApi`, `ApiBuilder`, `ScriptMemory`, `ScriptLimits`, `Declarations`, `Module`, `InstallCx`, `ById`, `MatchNames`, `Names`, `Visibility`, `TickSelects`.
 
 ##### Ownership graph
 
@@ -1254,13 +1019,8 @@ Match World (sim thread)                         ownership
 │  ├─ owns RefCell<Frame>
 │  │  └─ owns Option<CallStart{ now, kind: CallKind }>   (Some only within a call)
 │  └─ owns View = shared Rc<ViewFields> (kept: handles)
-│     └─ owns RefCell<ViewRows> ─ owns Vec<UnitRow{ facts: UnitFacts, … }>
 ├─ entity MatchEntity  (kind of `units`)  ─ parts LoweredSamples, PlayArea (declared by `units`)
-├─ resource MatchNames ─ shared Arc<PackageNames> (kept)
-└─ component PlayerResources (restore-checked ≥ 0)
-
-Bot driver (server, same thread)
-└─ PacedBot ─ owns ScriptMemory(Dynamic map of data only; no handle by check)
+└─ resource MatchNames ─ shared Arc<PackageNames> (kept)
 ```
 
 ##### Call graph
@@ -1275,50 +1035,23 @@ ScriptBatch::run(start: CallStart, body) -> Result<T, CallError>          script
 │     └─ ScriptHost::call(&mut Budget, ScriptId, &str, args) -> Result<Dynamic, ScriptError>
 ├─ Frame::apply(&mut World)            (if start.purity() == Writes)
 └─ Frame::end()                        (always)
-
-ScriptBatch::call_on::<OnBotThink>(&mut Budget, ScriptId, &mut ScriptMemory, args)
-├─ ScriptHost::call_on(...)
-└─ ScriptMemory::check() -> Result<(), MemoryRefusal>   (NoTable | Full | Handle) → restore on Err
-
-script getter (any crate) on Unit
-├─ Unit::read(|&UnitFacts| ..) -> Checked<R>                       (no kind: Unit kind only)
-└─ Unit::read_admitted(DataKind, |&UnitRow| ..) -> Checked<R>
-   └─ View::admit_row(usize, DataKind) -> Checked<()>
-
-Manifest load (package)
-└─ ScriptLimits::try_from(ScriptLimitsData) -> Result<ScriptLimits, LimitsError>
 ```
 
 ##### Module layout
 
 - `script/src/scripts/call_start.rs` holds `CallStart`, `CallKind`, `CastCall`, `ModifierCall`, `ActionCast`, `Spent` and `Purity`. If the file passes the one-major-type rule's comfort, `CastCall` and `ModifierCall` may each take a file beside it.
-- `script/src/scripts/view/unit_row.rs` gains `UnitFacts`, a satellite of `UnitRow`.
-- `common/src/typed_list.rs` is new; `names/src/typed_list.rs` goes.
 - `units/src/match_entity.rs` is new; `players/src/match_entity.rs` goes.
-- Dependencies: `script → common` for `TypedList`, already a dependency. `names` no longer exports `TypedList`. `players → units` is unchanged.
+- Dependencies: `players → units` is unchanged.
 - No module cycle appears.
 
 ##### Decisions
 
-- **A bot's memory holds data alone, checked after each think.** Refused:
-  - a generation stamp on every `Unit` with a check at each read, which costs a compare on every getter of every role to guard a case only the bot role can make;
-  - the walk left as it is, the current state.
-  - Source: 03-game-scripting.md, *A bot names a unit by its id*, and *A bot keeps a memory between thinks*, whose check already walks every value.
 - **`CallStart` is a sum by role.** Refused: per-field `Option`s with a `role` tag, the current state, which the Rust API Guidelines' [type safety](https://rust-lang.github.io/api-guidelines/type-safety.html) and the workspace's "make illegal states unrepresentable" rule refuse. Bevy's `RunSystemOnce` and rustc's `ty::InstanceKind` model per-kind payloads the same way, as an enum with data.
 - **A call's frame holds its start only while it runs.** Refused: stale reads of the last call, which make "outside a call" indistinguishable from "after one".
 - **Purity is a constant of the hook type, the prefix checked against it at compile time.** Refused: the prefix as the one source, which is data in a string; dropping the prefix rule, which 06-script-api.md, *Hooks by name*, sets.
-- **A hook's waiting calls past their bound run past the budget** (decision 1, the user's, taken at review). The events past `PendingCalls::MOST` run with no budget, so every event is answered on every replica, and the tick's work stays bounded by the events the world makes, as `calc_damage` and `calc_heal` run with no budget (02-engine-core.md, Operation budgets). Refused: dropping the newest event as a failure over budget, as renet and yojimbo drop past a receive bound, which leaves a death's bounty unpaid with only a log line to show it; a fault of the match, as Rhai and Lua abort a script past its operations, under which a large fight in a heavy mode ends the match; the review's `assert!`, which lets a package's events panic the server.
-- **The engine bounds each manifest limit, by a measured operation** (decision 2, the user's, taken at review).
-  - Value: `MOST_BUDGET` is the largest power of two such that the reference session, every budget at its ceiling, runs its scripts within one tick: `think`, `mode` and eight players' budgets, ten budgets, in 1/30 s, at the ns per operation a new bench measures. The reference session is Zero Hour's skirmish, eight player slots at its 30 logic frames a second, the largest and the fastest of every shipped package. `MOST_PER_CALL` equals it, as one call may spend a whole budget. A power of two leaves the constant stable against a few percent of bench noise.
-  - Its cost: neither the rate (`tick_hz` is a `NonZeroU32`) nor the player slots have an engine bound, so a package that declares a faster rate or more slots than the reference gets the ceiling without its promise of a tick; and Zero Hour's 410,000 may exceed it, and then the importer writes the ceiling and the loss of the difference.
-  - Source: Ethereum bounds `gasLimit` per block whatever a transaction asks ([Yellow Paper §4.3.4](https://ethereum.github.io/yellowpaper/paper.pdf)); Solana caps a transaction's compute budget at 1.4 M CU ([Solana docs, compute budget](https://solana.com/docs/core/fees#compute-budget)).
-  - Refused: trusting the package, which a verifier of an untrusted log cannot do; a fixed cap with no measurement behind it, as 2^24, which bounds a tick but promises no length of one; a check at load of the summed budgets against the session's own rate, under which a package loads at one rate and is refused at a faster one.
-- **A unit's facts and its other kinds' fields are two types.** Refused: a `DataKind` argument on every read, noise for the 90 % of reads of the unit's own facts.
 - **`MatchEntity` lives in `units`, the lowest module whose parts ride on it.** Refused:
   - the map parts moved to `players`, which puts the map's state outside the module that owns the map;
   - `MatchEntity` in `declarations`, a layer of no kinds.
-- **`TypedList` lives in `common`.** It is a problem-type with only `std`, which crates that do not depend on each other share (02-engine-core.md, Modules). Refused: keeping it in `names`, a crate about names.
-- **Windows' console devices are reserved names.** Source: CPython's `ntpath._reserved_names` ([ntpath.py](https://github.com/python/cpython/blob/main/Lib/ntpath.py)), which lists `CONIN$` and `CONOUT$` beside `CON`.
 
 #### 5. Plan
 
@@ -1333,18 +1066,20 @@ Files: `script/src/scripts/{call_start.rs,budget_of/mod.rs,budget_of/tests.rs,fr
 
 ##### Batch 4: declarations in their homes
 
-Files: `units/src/{match_entity.rs,units.rs,lib.rs}`, `players/src/{players.rs,match_entity.rs,lib.rs,players_world.rs}`, `common/src/{typed_list.rs,lib.rs}`, `names/src/{typed_list.rs,lib.rs,kind_names.rs}`, `script/src/scripts/{call_extension.rs,frame/effects/mod.rs,view/view_column.rs}`, `docs/design/02-engine-core.md` (Modules table text, if it names where the match entity lives).
+Files: `units/src/{match_entity.rs,units.rs,lib.rs}`, `players/src/{players.rs,match_entity.rs,lib.rs,players_world.rs}`, `docs/design/02-engine-core.md` (Modules table text, if it names where the match entity lives).
 
 - [ ] `players/src/players.rs:82-87,174`: a units part is declared by players (F9). Move `MatchEntity` and its spawn-time parts and check to `units`.
-- [ ] `names/src/typed_list.rs`: a general type in `names` (F10). Move it to `common`.
 - [ ] `players/src/players_call.rs:22-124`: four parallel vectors (F17). Make one `Vec<PlayerFacts>`.
+
+##### Batch 5: named widenings
+
+Files: `script/src/scripts/{data_tree/mod.rs,script_failures.rs}`.
+
+- [ ] `data_tree/mod.rs`, `script_failures.rs:55,87`: `u32 as usize` (F14) → `usize::try_from(…).expect("a u32 fits usize")`, the workspace's spelling of this widening, as P09-B7 writes it.
 
 #### 6. Seen outside the part
 
-- `session/bots/src/thinking_bot/mod.rs:122-124`: binds a memory that may hold view handles across thinks; this is the consumer of F1.
-- `capabilities/combat/src/combat_column.rs:155,186`, `capabilities/interaction/src/interaction_column.rs:187-245`, `capabilities/vision/src/vision_column.rs:56`, `capabilities/capabilities/src/bot/bot_api.rs:225,270`: read `UnitRow` through the kind-free `Unit::read`; they are touched by batch 1 (F8).
-- `units/src/units.rs:342,370`, `mode/src/victory.rs:232`, `mode/src/match_end.rs:61`: restore checks that pass vacuously when `MatchNames` holds no teams (F11).
-- `capabilities/capabilities/src/release/api_binder.rs:41-47`: the one consumer of `Declarations::hook`, which forwards to a second public route (F12).
+- `units/src/units.rs:342,370`, `mode/src/victory.rs:232`, `mode/src/match_end.rs:61`: restore checks that pass vacuously when `MatchNames` holds no teams (in the issue log, under Names).
 
 ### Part 04 — `capabilities/capabilities` and `capabilities/mode`
 
@@ -1687,7 +1422,7 @@ It has no cycle: the gated `release → fixtures` edge is gone.
   - an unbounded list (CLAUDE.md: Everything has a bound, and the structural rule on each tick's fixed limit);
   - a silent drop, which hides the script's fault.
 - **A timer's name is one timer of its script; setting it again restarts it** (decision 3, the user's, taken at review). `set` of a held `(script, name)` ends the held timer and sets the new one, so a hook that sets a repeating timer every tick holds one. Warcraft III's `TimerStart` on a running timer and Godot's `Timer.start` restart the one timer; a browser's `clearTimeout` then `setTimeout` is the same idiom by hand. A call that sets the name of the timer it runs for replaces it, and its firing number then names the ended timer, which `fire` passes over (03-game-scripting.md, A timer fires by its own number). Refused: independent timers of one name, as Unity's `Invoke` and `CancelInvoke`, under which the every-tick pattern fills the bound and then fails the script's calls; a script that wants per-unit timers names them apart, as by the unit's id.
-- **`Timers::MOST` is 4,096** (decision 3, the user's). Far past the handful a shipped mode holds, and the size of `PendingCalls::MOST`; a full list is about 160 KB and a `set` shifts at most that, about 10 µs, the worst case of a call. Refused: 1,024, which a mode of per-unit timers in a crowded match may reach; 65,536, 2.6 MB in each snapshot and about 150 µs a set, past what a sorted `Vec` should hold.
+- **`Timers::MOST` is 4,096** (decision 3, the user's). Far past the handful a shipped mode holds, and the size of `ModeAnswer::MOST_WAITING`; a full list is about 160 KB and a `set` shifts at most that, about 10 µs, the worst case of a call. Refused: 1,024, which a mode of per-unit timers in a crowded match may reach; 65,536, 2.6 MB in each snapshot and about 150 µs a set, past what a sorted `Vec` should hold.
 - **The income clock is a timed process plus a side-change callback.** This uses the engine's own two mechanisms for "due at a tick" and "owner changed". Refused: a per-tick poll of every income unit (Direction, *A pass visits what changed*).
 - **A mode's order groups by its resolved directive.** One command per owner and per directive. Refused: grouping by action slot alone, which assumes every unit resolves the same place.
 - **The bot call caches its converted params by the driver's key.** The driver owns the params; the call holds a key. Refused: `Arc` identity as a cache key, which shares ownership only to compare pointers.
@@ -1773,25 +1508,13 @@ Scope: `crates/capabilities/navigation` (104 entries in `src/`, about 26.5 k lin
 #### 1. Summary
 
 - The pathing core follows established practice, and the review found no structural defect in it. The planner is a generation-marked grid A* with octile costs and a bucketed open list ([bucket queue / Dial](https://en.wikipedia.org/wiki/Bucket_queue)). It has a 64×64-chunk region layer, as in [0 A.D.'s HierarchicalPathfinder](https://github.com/0ad/0ad/blob/master/source/simulation2/helpers/HierarchicalPathfinder.h) and [HPA*](https://webdocs.cs.ualberta.ca/~mmueller/ps/hpastar.pdf), a per-tick work budget, and scratch kept on the owner. The sim has no `HashMap` order and no floats.
-- One CONFIRMED bug: a restored `HeldOrder` is checked only for its slot. A snapshot holding a held Hunt or Guard with an unknown region, or a Guard in a mode with no `[guard]`, passes the restore and then panics when the wind-down gives it.
+- The review's one CONFIRMED bug, a restored `HeldOrder` checked only for its slot, is fixed: a held order is checked as the parts it becomes (Part 2, Changed and Decisions).
 - The main resource cost: the Move stage reads the same bodies three times a tick and builds three to four spatial indexes over them. There is no single per-tick body snapshot.
 - Two order checks scan linearly per order: the beacon count is O(units) per order, and `path_after` is O(movers × checked).
 - Staggered turns run through two mechanisms: an immutable `NextTurn` re-inserted with a hook, and direct `DueIndex::push`.
 - Small drift: a doc comment on the wrong function, a stale field name, an `as usize`, and a test-only second route to `open_cell`. `navigation/src` is 104 flat modules.
 
 #### 2. Findings, by root cause
-
-##### A. Restored held orders are not checked like the parts they become
-
-- **A1 — Correctness — CONFIRMED bug.** `orders/src/unit_order.rs:562-574`: `HeldOrder::check` checks only that a `Slot`, `Build` or `Gather` order names a slot its unit has. Every other variant passes as `true`. The path from restore to panic:
-  1. A snapshot holds `HeldOrder(Some(UnitOrder::Hunt { region: Some(r) }))` or `Guard { span: Region(r) }` with `r` not among the map's regions, or any held `Guard` in a mode with no `[guard]`.
-  2. The restore accepts it.
-  3. `release_held` gives it once its wind-down ends (`orders/src/unit_orders.rs`, `release_held`).
-  4. The hunt or guard pass then panics at `orders/src/hunting.rs:112` (`regions.get(region).expect("an order's region is the map's")`), at `orders/src/guarding.rs:108` (the same expect), or at `orders/src/guarding.rs:104` (`unreachable!("a mode of no guard keeps no guard but a sweep")`).
-
-  The checks of `Hunt` and `Guard` as components do test these cases, but a held order skips them. This breaks the rule "restored state is checked: every flaw is an error, never a panic" (07-determinism-core.md; 02-engine-core.md, Structural rules).
-- **A2 — Correctness — PLAUSIBLE.** Same check: a held `Move`'s party goal is not bounds-checked. Once given, the goal flows into `Route`, whose own check (`navigation/src/route.rs`, check of party goals within bounds) refuses the next save of the match, not the load that brought the goal in. The flaw surfaces one save late.
-- **A3 — Tests.** No test restores a doctored `HeldOrder`. The restore-flaw tests cover the components the orders become, not the held form.
 
 ##### B. The Move stage has no per-tick body snapshot
 
@@ -1831,8 +1554,7 @@ Scope: `crates/capabilities/navigation` (104 entries in `src/`, about 26.5 k lin
 | Interfaces | 0 | (E2's visibility is counted under Code) |
 | Code | 3 | E1, E2, E3 |
 | Resources | 5 | B1, B2, C1, C2, E7 |
-| Correctness | 2 | A1 (CONFIRMED), A2 (PLAUSIBLE) |
-| Tests | 2 | A3; T1 below |
+| Tests | 1 | T1 below |
 
 - **T1 — Tests.** The allocation audit (`capabilities/tests/alloc/main.rs`) plays 16 units attack-moving on open ground. Party routes, a friend's step aside (`route_planner/yield_place.rs`), decks and a static's removal (`static_tracking.rs`, `follow_statics`) never run under it, so their Locals' "no allocation a tick" is untested.
 
@@ -1862,18 +1584,6 @@ The grep covered Rc, Arc, RefCell, Cell, Mutex, RwLock, OnceLock, LazyLock, `sta
 ##### Data structures
 
 ```rust
-// orders/src/unit_order.rs: one check of an order, for the held form and the given form alike.
-impl UnitOrder {
-    /// Whether `entity` may be given `self` in `world`: its slot is one of its unit's, its region
-    /// one of the map's, its guard of a mode with a `[guard]`, its goal within the map's bounds.
-    pub(crate) fn holds_in(&self, world: &World, entity: Entity) -> bool;
-}
-impl SimComponent for HeldOrder {
-    fn check(&self, world: &World, entity: Entity) -> bool {
-        self.0.is_none_or(|order| order.holds_in(world, entity))
-    }
-}
-
 // navigation/src/moving/tick_bodies.rs: the Move stage's one read of its bodies, rebuilt once at
 // the head of the stage, not state (positions change only in `move_units`).
 #[derive(Resource, Default)]
@@ -1924,7 +1634,6 @@ Navigation (Module)
 └── BodyIndex (static bodies, incremental)
 Orders (Module)
 ├── DueIndex<NextTurn<Scan|Think>>, DueIndex<Hunt>, DueIndex<Guard> — each fed by one route
-├── HeldOrder ──(UnitOrder::holds_in)──► same check as Hunt/Guard/Route
 └── Waypoints (≤ 64)
 Areas (Module): AreaLaunches (scratch) → AreaLife → AreaHolds
 ```
@@ -1967,7 +1676,6 @@ navigation/src/
   - Refused: keeping per-system indexes. That pays 3× the reads and rebuilds for no change in result.
   - Refused: a persistent incremental grid of walkers. Every walker moves every tick, so an incremental update costs a rebuild and adds a second source of truth.
   - Steering's standing `BodyIndex` stays incremental: standing bodies rarely change, and that is the case where incremental pays.
-- **A held order is checked by the same predicate as the order it becomes.** Refused: checking at give time (`release_held`). That turns a restore flaw into a run-time branch, against "restored state is checked".
 - **Count once a tick, on demand.** The beacon count and the waypoint path lengths become a scratch filled once per tick when an order first needs it. Refused: a persistent per-player per-type counter. It is a second source of truth beside the units, and it is worth it only if another system needs the count (production's limits are the candidate; see part 6).
 - **Turns: the index has one feeder per process.** `NextTurn`'s hook is the only route into `DueIndex<NextTurn<S>>`: acquire inserts `NextTurn::new(due)` for a deferred first turn instead of pushing. Hunt and Guard keep their direct pushes, as their period lives in mutable state that a hook cannot see. Their restore re-index stays as it is.
   - Refused: dropping the immutable component for a mutable one and a restore observer. The hook on insert is Bevy's own mechanism ([component hooks](https://docs.rs/bevy/latest/bevy/ecs/component/trait.Component.html#adding-component-hooks)) and already serves the restore.
@@ -2414,7 +2122,7 @@ The part is in good health. The vision fog is already the established incrementa
 
 ##### Root cause 1: airfields writes production's places
 
-- `crates/capabilities/airfields/src/sorties.rs:312-316` — Correctness — A jet ordered to dock at another airfield frees its old place with the bare `HeldPlaces::release(made.place, id)`, never `Doors::release`. `Rehome` held that place's door open (`made_at.rs:43-50` → `Doors::hold`), and `held: true` clears only in `Doors::release` (`production/src/doors.rs:139-150`). So the old airfield's door of that place stays `Open` forever (`OpenedDoor::phase`, `doors.rs:47-57`). The next unit through it leaves at once, with no opening time (`Doors::pass`, `doors.rs:119-121`), and every client draws it open. — **CONFIRMED** by reading the path. It shows whenever the old airfield's type has `doors`.
+- `crates/capabilities/airfields/src/sorties.rs:312-316` — Correctness — A jet ordered to dock at another airfield frees its old place with the bare `HeldPlaces::release(made.place(), id)`, never `Doors::release`. `Rehome` held that place's door open (`made_at.rs:43-50` → `Doors::hold`), and `held: true` clears only in `Doors::release` (`production/src/doors.rs:139-150`). So the old airfield's door of that place stays `Open` forever (`OpenedDoor::phase`, `doors.rs:47-57`). The next unit through it leaves at once, with no opening time (`Doors::pass`, `doors.rs:119-121`), and every client draws it open. — **CONFIRMED** by reading the path. It shows whenever the old airfield's type has `doors`.
 - `crates/capabilities/airfields/src/sorties.rs:638-645` — Correctness — Same defect in `Sorties::defect`: a flying jet of a captured airfield frees its place by `HeldPlaces::release` and leaves its door held open. — **CONFIRMED** by reading.
 - `crates/capabilities/airfields/src/sorties.rs:300-338` — Correctness — **A place leaks when a living airfield's team turns unfriendly.** `gone` is true for a living airfield whose team the jet no longer regards as friendly (`fields.contains(producer) && !ours(producer)`, line 301). The jet then takes a place at another field through `take_place` → `Rehome::apply`, which overwrites `MadeAt` without releasing the old place. Every later release reads `MadeAt` only: `Trains::free_places` (`production/src/trains.rs:377-393`) and `Production::leave` (`production/src/lib.rs:522-541`). So the old airfield's place stays held by a unit that is no longer its own, for the rest of the match, and that airfield can park one jet less. `defect` covers a change of owner, not a change of relation. — **CONFIRMED** by reading every path that frees a place. A test that turns two friendly teams hostile while the jet flies would show it.
 - `crates/capabilities/production/src/held_places.rs:80` (`pub fn release`), with its callers `sorties.rs:315,641` — Structure (Direction: a capability asks another through a contract, never writes its state) — Production has the one correct release, `ProducerPlaces::release` (`held_places.rs:102`), but keeps it `pub(crate)` and leaves the doorless `HeldPlaces::release` `pub`. Airfields therefore writes production's part and repeats half of its rule. The code is wrong here: the design already says "airfields writes neither's parts" (04-capabilities/airfields.md, Airfields asks the owners of what it changes). The three bugs above follow from this one cause.
@@ -2432,7 +2140,7 @@ The part is in good health. The vision fog is already the established incrementa
   - `of: Option<Tag>` in all four, though only the detection cache reads it.
 
   Groups number at most `VisionGrid::MAX_TEAMS` = 64 (`vision_grid/mod.rs:25`), so a `u64` set holds them all. A slot is ~104 B, indexed by entity index across 4 caches. At a peak of 20 k entities that is ~8.3 MB, of which ~3.2 MB is spy bits that 3 of the 4 caches never read. `VisionGroups::of_teams` (`vision_groups/mod.rs:45`) returns the same oversized `Bits256`.
-- `crates/capabilities/progression/src/level_ups.rs:198` — Resources — `LevelUps::start` clones `TypeTracks` (two `Box<[_]>`, so 2 heap allocations) for each spawned unit with tracks, only to release the borrow of `World`. Lines 74, 118, 157 and 202 clone `TrackBook` and `ById<UnitType, TypeTracks>` for the same reason (an `Arc` increment each). The canonical form is `World::resource_scope`, or reading the thresholds before the mutable borrow. 2 allocations per spawn of a unit with start levels or an inherited level.
+- `crates/capabilities/progression/src/level_ups.rs:198` — Resources — `LevelUps::start` clones `TypeTracks` (two `Box<[_]>`, so 2 heap allocations) for each spawned unit with tracks, only to release the borrow of `World`. Lines 74, 118, 157 and 202 clone `TrackBook` and `ById<UnitType, TypeTracks>` for the same reason (an `Arc` increment each). The canonical form is `BookWorld::with_book`, the workspace's `resource_scope` for a book, or reading the thresholds before the mutable borrow. 2 allocations per spawn of a unit with start levels or an inherited level.
 
 ##### Root cause 3: the fog test's oracle
 
@@ -2563,7 +2271,7 @@ trait OwnRange: Component + Copy { type Own: Component; fn range(self) -> Num; f
 impl VisionEffect { fn own_range<R: OwnRange>(world: &mut World, unit: StableId, range: R); }
 ```
 
-Unchanged and only named: `Fog`, `RunCache`, `SightMaps`, `Doors`, `MadeAt`, `TrainQueue`, `Holdings`, `TrackBook`, `TypeTracks`.
+Unchanged and only named: `Fog`, `RunCache`, `SightMaps`, `Doors`, `MadeAt` (whose fields the foundation's review made private, read through `producer()` and `place()`, so only production makes or moves one), `TrainQueue`, `Holdings`, `TrackBook`, `TypeTracks`.
 
 ##### Ownership graph (changed edges only)
 
@@ -2647,7 +2355,7 @@ The module graph stays acyclic. The grep-built graph has no cycle today, and a m
   - Keeping the whole-map compare, whose cost is paid by a still match on a large grid every tick.
 - **One key type per look kind.** Each `RunCache<K>` already takes `K` generically, so splitting the key costs no code path. My own reasoning, cheap to undo. Refused: keeping `Bits256`, which a match of at most 64 vision teams never fills.
 - **The fog test compares bitmaps word by word against an oracle built as bitmaps.** The differential oracle stays, and the cell-by-cell `sees` sweep stays on the transition ticks. My own reasoning. Refused: fewer ticks or slots, which would cut the random coverage that is the test's point.
-- **`World::resource_scope` in place of clones made to escape the borrow** (https://docs.rs/bevy_ecs/latest/bevy_ecs/world/struct.World.html#method.resource_scope), as Bevy's own exclusive systems do.
+- **`BookWorld::with_book` in place of clones made to escape the borrow**, the workspace's form of [`World::resource_scope`](https://docs.rs/bevy_ecs/latest/bevy_ecs/world/struct.World.html#method.resource_scope) for a book, which lends it by reference (02-engine-core.md, Structural rules), as Bevy's own exclusive systems take a resource out to borrow it beside the world.
 - **Derived variant lists.** `EnumAll`, the workspace's own form of strum's `EnumIter` (https://docs.rs/strum/latest/strum/derive.EnumIter.html), for `AirfieldsSystems`.
 - **The writer of `StealthRider` keeps it true on the leave path.** Interaction, which sets the part in `Containers::lead`, clears it in the rider's leave callback, the path every removal runs (02-engine-core.md, A removal runs its callbacks on the remover's path), so vision's `expect` reads an invariant. Refused (the review's first pick): vision taking a rider it cannot find as no rider, which hides a stale part behind a guess, against CLAUDE.md's "define errors out of existence, never by hiding them".
 
@@ -2695,7 +2403,7 @@ Files: `vision/src/fog/mod.rs`, `vision/src/vision_groups/mod.rs`, `vision/src/s
 Files: `airfields/src/lib.rs`, `vision/src/vision_effect.rs`, `progression/src/level_ups.rs`, `vision/src/stealths.rs`, `interaction/src/containers.rs`, `navigation/src/lib.rs` (its hand-written `NavigationSystems::ALL`, derived the same way).
 - [ ] `airfields/src/lib.rs:83-94` and `navigation/src/lib.rs:269` — hand-written `ALL` → `#[derive(EnumAll)]`, `ALL = &Self::ALL`.
 - [ ] `vision_effect.rs:118-146` — `own_sight` and `own_watch` are twins → `own_range::<R: OwnRange>`.
-- [ ] `level_ups.rs:74,118,157,198,202` — clones made to escape the borrow → `world.resource_scope::<TrackBook, _>` and, nested, `resource_scope::<ById<UnitType, TypeTracks>, _>`. No `TypeTracks` clone per spawn.
+- [ ] `level_ups.rs:74,118,157,198,202` — clones made to escape the borrow → `world.with_book` of `TrackBook` and, nested, of `ById<UnitType, TypeTracks>`. No `TypeTracks` clone per spawn.
 - [ ] `interaction/src/containers.rs:1168-1185` — the rider's leave callback drops it from `Riders` and leaves the container's `StealthRider` naming it → the same callback clears or refreshes the container's `StealthRider` when it names the leaving rider, so the part holds at every point of the tick. `stealths.rs:66-67` keeps its `expect`, now an invariant. Add a test: a stealth container whose rider is removed in the gap after Resolve hides by its own stealth at the next `VisionSystems::Hide`, with no panic.
 
 ##### Batch 6 — production layout and narrower surfaces
@@ -2730,7 +2438,7 @@ Scope: `crates/session/{protocol,runner,host,relays,console,bots}`, about 44,000
   - Two types can be put into an invalid state.
   - The relays tests use a short, home-made wait.
 - **Module graph:** no cycles that matter. The only one is protocol `seed_chain` ↔ `server_seeds`, through `server_seeds/bench.rs` behind `internals`.
-- **Crate layering:** no breach. `console` depends only on `codec`; `relays` on `codec`, `common`, `protocol` and `threads`; `protocol` on `codec`, `common`, `net-core` and `measure`; `host` is glue over proxies.
+- **Crate layering:** no breach. `console` depends only on `codec`; `relays` on `codec`, `common`, `protocol` and `threads`; `protocol` on `codec`, `common`, `random` and `measure`, since the foundation's review moved `TlsKey` to `common` and the OS's random bytes to `random`; `host` is glue over proxies.
 
 #### 2 Findings, by root cause
 
@@ -2743,7 +2451,7 @@ The design says: "No thread that hands a worker its work waits for it, for the d
 - Rating: **CONFIRMED** (a design breach).
 - Where:
   - `crates/session/host/src/server/session_dir/mod.rs:283-327`, `SessionDir::publish_reports`.
-  - It is scheduled in `Last` at `crates/network/net/src/sim_server/mod.rs:189`.
+  - It is scheduled in `Last` at `crates/session/session/src/sim_server/mod.rs:189`.
   - For each due report it calls `publish_into`, at `:334`, then `DurableFile::write_with`, at `:385`.
 - What it does on the frame: reads the journal from its first frame up to the report's bytes, which is the whole session so far (up to the log's 4 GiB bound). It re-encodes each record into the file, then makes the file and its folder durable (fsync).
 - Cost: on a healthy SSD, a read of the session's journal plus milliseconds of fsync. On a disk that stalls, or a network share, the whole match freezes for every player for as long as the disk takes.
@@ -2752,10 +2460,10 @@ The design says: "No thread that hands a worker its work waits for it, for the d
 **F2. A replay's report is encoded whole and written durably on the frame.**
 - Lens: Resources.
 - Rating: **CONFIRMED** (a design breach).
-- Where: `crates/session/host/src/server/reports/mod.rs:62-68`, `Reports::write_replayed`, called from `crates/network/net/src/sim_server/server_session/replay_match.rs:145`.
+- Where: `crates/session/host/src/server/reports/mod.rs:62-68`, `Reports::write_replayed`, called from `crates/session/session/src/sim_server/server_session/replay_match.rs:145`.
 - What it does: `log.encode(&mut bytes)` into a fresh `Vec`, which holds the whole session in memory a second time, then `DurableFile::write`, all on the replay server's frame.
 - 08-sessions "A published log is written from the journal" refuses exactly "a log rebuilt whole … and encoded, which holds the session in memory once more".
-- The bytes are the published log the replay was opened from (`crates/network/net/src/sim_server/pending_replay.rs:9`, "as a local server opens a player's report"). The canonical encoding makes them byte-identical to that file, so the write repeats a file that already exists.
+- The bytes are the published log the replay was opened from (`crates/session/session/src/sim_server/pending_replay.rs:9`, "as a local server opens a player's report"). The canonical encoding makes them byte-identical to that file, so the write repeats a file that already exists.
 
 **F3. A load reads its snapshot file on the tick thread.**
 - Lens: Correctness (a design breach).
@@ -2770,7 +2478,7 @@ The design says: "No thread that hands a worker its work waits for it, for the d
 - Where:
   - `crates/session/host/src/console/console_stdio.rs:58-64` installs the tap.
   - `:253-260`, `write`, does `io::stdout().lock()`, then `write_all`, then `flush`.
-  - `LogTap` hands each record on the thread that logs it (`crates/base/logging/src/log_tap/mod.rs:11-13`).
+  - `LogTap` hands each record on the thread that logs it (`crates/base/log/src/log_tap/mod.rs:11-13`).
 - When the parent (the MCP driver) stops reading, its 64 KiB pipe fills. Every thread that logs, the server's tick thread included, then blocks in `write_all` and the match stops. The design instead says the terminal's buffer, when full, drops a line.
 - Replies from `MatchConsole::answer` take the same path on the frame.
 - Each event also allocates on the logging thread:
@@ -2815,7 +2523,7 @@ The design says: "No thread that hands a worker its work waits for it, for the d
 - Rating: **PLAUSIBLE**.
 - Where: `crates/session/host/src/client/chain_history/mod.rs:13` (`heads: VecDeque<InputHash>`) and `:33` (`push`, from `join_state/mod.rs:674` per input).
 - It is trimmed only by a receipt (`join_state/mod.rs:619`).
-- The server gives receipts only once its journal synced (`crates/network/net/src/sim_server/receipts.rs:46-58`). A server whose disk stops syncing, or one that sends none, therefore grows the client by 32 B per input for the rest of the session, with no stated bound and no handled case. This breaches "Everything has a bound".
+- The server gives receipts only once its journal synced (`crates/session/session/src/sim_server/receipts.rs:46-58`). A server whose disk stops syncing, or one that sends none, therefore grows the client by 32 B per input for the rest of the session, with no stated bound and no handled case. This breaches "Everything has a bound".
 
 **F10. Nostr events are checked by signature before kind.**
 - Lens: Resources.
@@ -2860,7 +2568,7 @@ The design says: "No thread that hands a worker its work waits for it, for the d
 
 **F15. `Pace` stores the speed as `speed as u8` and reads it as `PaceSpeed::ALL[index]`.**
 - Lens: Code.
-- Where: `crates/session/host/src/pace/mod.rs:81` and `:85`.
+- Where: `crates/session/host/src/pace/mod.rs:78` and `:82`.
 - This relies on implicit discriminants equalling indices in `ALL`, with an `as` reinterpretation the rules want named.
 - It holds today. An explicit discriminant or a reordered `ALL` would break it silently.
 
@@ -2883,7 +2591,7 @@ The design says: "No thread that hands a worker its work waits for it, for the d
 These were candidates that did not hold up:
 - `BotDriver`'s `remove_non_send` / `insert_non_send` each tick: the driver is `!Send` (Rhai), and Bevy has no scope API for non-send resources. This is the established workaround.
 - `BotNames::new` each tick: 7 typed lookups, about 100 ns.
-- `Pace` storing whole hertz: rounding down is documented, and it sits inside the ±1/8 band of `ServerLoad`.
+- The sustained rate storing whole hertz, now a field of `ServerPace` alone: rounding down is documented, and it sits inside the ±1/8 band of `ServerLoad`.
 - `Journal::flush` copying frames once more: one memcpy of bytes it writes anyway.
 - `Keypair` being `Copy`: a secp256k1 limit. `Signer` erases its key on drop and on `renew`.
 
@@ -2895,15 +2603,14 @@ These were candidates that did not hold up:
 | `host/src/console/match_console/mod.rs:37` | `Option<Arc<Pace>>` | Keep | Shared by two apps on two threads (local server and client), read as atomics |
 | `host/src/console/match_console/mod.rs:38`, `console_stdio.rs:34,57-59,131` | `Arc<LogSeen>` | Keep | Written by the tap on every logging thread, read by the frame |
 | `host/src/console/log_seen/mod.rs:14` | `Mutex<Seen>` | Keep | Many logging threads write. Lock order: queues, then seen; becomes seen alone after F5 |
-| `host/src/console/console_stdio.rs:32` | `Mutex<Receiver<Vec<u8>>>` | Keep | Makes a `!Sync` receiver a Resource; read only through `get_mut`, so never locked |
-| `host/src/client/session_signer.rs:9` | `Mutex<Option<Signer>>` | Keep | A take-once out of `Plugin::build(&self)`, which Bevy fixes as `&self` |
+| `host/src/console/console_stdio.rs:34` | `SyncCell<Receiver<Vec<u8>>>` | Keep | Makes a `!Sync` receiver a Resource, read only by `&mut`; the foundation's review replaced the `Mutex` no code locked |
 | `host/src/client/receipt_writer.rs:37`, `sim_client_world.rs:14,18` | `Arc<ClientDir>` | Keep | Immutable, shared by the frame and the receipt worker |
-| `host/src/client/join_state/mod.rs:98,753` | `Arc<Signer>` | Keep | One key owner, shared with the session and the link (08-sessions); the key itself stays unique |
+| `host/src/client/join_state/mod.rs:98` | `Arc<Signer>` | Keep | One key owner, shared with the session and the link (08-sessions); the key itself stays unique |
 | `host/src/client/join_state/mod.rs:102,746,764` | `Arc<ModePackages>` | Keep | Immutable packages shared by the client's apps |
-| `host/src/server/server_setup.rs:12`, `session_dir/mod.rs:82,426,523` | `Arc<Signer>` | Keep | Same as above, on the server: shared by the session and the listing |
+| `host/src/server/server_setup.rs:12`, `server/session_dir/mod.rs:84,459` | `Arc<Signer>` | Keep | Same as above, on the server: shared by the session and the listing |
 | `host/src/server/server_bots/mod.rs:21,91` | `Arc<Books>` | Keep | Immutable books, shared with the match's load |
 | `host/src/unix_clock.rs:9,35` | `Arc<AtomicU64>` (`Manual`, internals) | Keep | A test clock shared with the test's thread |
-| `runner/src/session/mod.rs:76,84,94,383`, `session_source.rs:19,28` | `Arc<Signer>` | Keep | As above |
+| `runner/src/session/mod.rs:76,84,94,383`, `session/session_source.rs:19,28` | `Arc<Signer>` | Keep | As above |
 | `bots/src/loaded.rs:51` | `ActionName(Arc<[ActionId]>)` | **Replace** (F7) | `ActionName(ActionsNamed)`, a `Copy` range into the book's by-name index |
 | `bots/src/thinking_bot/mod.rs:30` | `Arc<[(DeclaredName, ModeParam)]>` | Keep | Immutable, handed to each script call without a copy |
 | `bots/src/thinking_bot/mod.rs:32` | `Option<Arc<DataTree>>` | Keep | Immutable, shared with the script engine |
@@ -2911,7 +2618,7 @@ These were candidates that did not hold up:
 | `relays/src/relay_link/mod.rs:105-115` | `Arc<ClientConfig>`, `Arc<CryptoProvider>` | Keep the type, **change the lifetime** (F13) | One config per reader or writer, built at `start` and cloned into each link, so resumption works |
 | `relays/src/test_relay/mod.rs:27,72-73` | `Arc<WorkerLock<RelayState>>` | Keep | Test relay shared by its serving thread and the test |
 
-Nothing in these crates matches `Rc`, `RefCell`, `RwLock`, `OnceLock`, `LazyLock`, `static mut` or `thread_local!`. The grep, with the pattern above, filtered to the six crates and excluding tests, found `LogTap(Arc<OnceLock<…>>)` only in `crates/base/logging`, which is outside this part.
+Nothing in these crates matches `Rc`, `RefCell`, `RwLock`, `OnceLock`, `LazyLock`, `static mut` or `thread_local!`. The grep, with the pattern above, filtered to the six crates and excluding tests, found `LogTap(Arc<OnceLock<…>>)` only in `crates/base/log`, which is outside this part.
 
 #### 4 Proposal
 
@@ -2920,8 +2627,9 @@ Nothing in these crates matches `Rc`, `RefCell`, `RwLock`, `OnceLock`, `LazyLock
 ```rust
 // host/src/server/report_thread.rs — the one worker for report files, beside CheckpointThread.
 /// Writes reports off the frame: each job a published log copied or streamed into a report's
-/// folder, at most `QUEUE` waiting; a job past it is refused and logged
-/// (02-engine-core.md, Every thread is a job of one list).
+/// folder, at most `QUEUE` waiting; a job past it is refused and logged; its close waits
+/// `EXIT_WAIT` at most, then leaves the worker
+/// (02-engine-core.md, Every thread is a job of one list; 02-engine-core.md, An exit waits two seconds for a disk).
 #[derive(Resource, Debug)]
 pub struct ReportThread {
     /// The exchange's spare is `None`: a sent job always holds its work.
@@ -2979,7 +2687,7 @@ A load becomes two frames: the ask, then `load_save` at the frame its answer com
 // host/src/console/console_stdio.rs
 #[derive(Resource, Debug)]
 pub struct ConsoleStdio {
-    lines: Mutex<Receiver<Vec<u8>>>, // unchanged: !Sync receiver, get_mut only
+    lines: SyncCell<Receiver<Vec<u8>>>, // unchanged: !Sync receiver, read by &mut alone
     ended: bool,
     seen: Arc<LogSeen>,
     /// Standard output, a worker's stream: events dropped and counted when it is full;
@@ -3072,7 +2780,7 @@ impl CheckedTerms { pub fn visibility(&self) -> &Visibility; pub fn picks(&self)
 pub struct OfferedTerms { terms: SessionTerms, checked: CheckedTerms } // built only by SessionRules::offer
 
 // host
-pub struct Pace { paused: AtomicBool, speed: AtomicU8 /* PaceSpeed::index() */, sustained_hz: AtomicU32 }
+pub struct Pace { paused: AtomicBool, speed: AtomicU8 /* PaceSpeed::index() */ }
 impl PaceSpeed {
     const fn index(self) -> u8;              // a match over the variants
     fn of_index(index: u8) -> Self;          // asserts
@@ -3151,7 +2859,7 @@ relays: RelayWriter::give → each relay's LatestWriter (parallel), RelayTls sha
     - (c) keep them on the frame (refused by 02-engine-core).
   - Why (a):
     - Jobs of different lengths should not share a queue: a report can stream a whole session's journal, while checkpoints must keep pace with boundaries.
-    - Exchange plus a bounded queue is already the pattern of `CheckpointThread` (`host/src/server/checkpoint_thread.rs`).
+    - Exchange plus a bounded queue, and a settle that waits `EXIT_WAIT` then leaves the worker, is already the pattern of `CheckpointThread` (`host/src/server/checkpoint_thread.rs`).
     - Bevy's own I/O follows the same rule: asset loading runs on `IoTaskPool` / `AsyncComputeTaskPool`, never the main schedule ([Bevy `AssetServer`](https://docs.rs/bevy/latest/bevy/asset/struct.AssetServer.html)).
 - **D2: The console's stdout is a lossy worker stream for events and a bounded, lossless lane for replies, both of one `store` stream.** One worker owns the descriptor and drains the kept lane first, so a reply is never interleaved inside an event line and no second writer of stdout exists; `store` gains the lane, as AGENTS.md Code says a proxy gains what its caller needs. Refused (the review's first pick): a `SyncSender<Reply>` beside the stream "drained by the same worker", which `store`'s worker cannot see.
   - Options:
@@ -3181,7 +2889,7 @@ relays: RelayWriter::give → each relay's LatestWriter (parallel), RelayTls sha
 Batches go in order. Each ends with `cargo xtask gate`.
 
 **B1: Reports off the frame (F1, F2).**
-- [ ] `host/src/server/report_thread.rs`: `ReportThread` over `threads::Exchange<Option<ReportWork>, ReportDone>` started with `EXIT_WAIT`, with a queue of at most `QUEUE` = 8; a job past it is refused and logged. After P01-B1, whose bounded close it relies on.
+- [ ] `host/src/server/report_thread.rs`: `ReportThread` over `threads::Exchange<Option<ReportWork>, ReportDone>`, with a queue of at most `QUEUE` = 8; a job past it is refused and logged. Its end settles as `CheckpointThread::settle` does: `wait_within` `EXIT_WAIT` in all, then `leave`, its failure the exit's.
 - [ ] `SessionDir::publish_reports` hands `ReportWork::Journal` jobs and logs `ReportDone`. `publish_into` is unchanged and runs on the worker.
 - [ ] `PendingReplay` gains `source`. `Reports::write_replayed` becomes a `ReportWork::Replayed` copy, with no `SessionLog::encode`.
 - [ ] Tests: a report asked at tick t is written byte-identical to the existing expectation; the frame system calls no `store` write (a fake `ServerDir` that panics on the frame thread); a full queue refuses with its count.
@@ -3225,10 +2933,10 @@ Files: `host/src/client/chain_history/{mod.rs, tests.rs}`, `host/src/client/join
 
 #### 6 Seen outside the part
 
-- `crates/network/net/src/sim_server/server_session/replay_match.rs:145`: the frame-side caller of F2. It moves with B1.
-- `crates/network/net/src/sim_server/receipts.rs:46-58`: receipts are given only with a journal, which a server with no data directory lacks; D4 bounds the client's history either way.
+- `crates/session/session/src/sim_server/server_session/replay_match.rs:145`: the frame-side caller of F2. It moves with B1.
+- `crates/session/session/src/sim_server/receipts.rs:46-58`: receipts are given only with a journal, which a server with no data directory lacks; D4 bounds the client's history either way.
 - `crates/base/store/src/stream_writer/`: has `standard_error` but no `standard_output`, and no `put_with` for zero-allocation serialization. B3 needs both (the proxy gains what a caller needs, per AGENTS.md Code).
-- `crates/base/logging/src/log_tap/mod.rs:11-13`: by design the tap runs its taker on the logging thread. Nothing in its contract tells the taker not to block. Its only taker (F4) blocks.
+- `crates/base/log/src/log_tap/mod.rs:11-13`: by design the tap runs its taker on the logging thread. Nothing in its contract tells the taker not to block. Its only taker (F4) blocks.
 - `crates/session/{client-files,package,package-disk,package-format}`: these appeared in the first shared-ownership grep and were not reviewed here.
 
 ### Part 09 — packages, client files and the small apps
@@ -3355,8 +3063,8 @@ Dropped after weighing, so not findings:
 | `apps/mcp/src/mcp_server/mod.rs:36`, `message_writer.rs:17` | `Arc<MessageWriter>` + `Mutex` | Kept: the reader and the call threads write whole lines | — |
 | `apps/mcp/src/mcp_server/mod.rs:46`, `call_cancel.rs:12` | `Arc<CallCancel>` + `Mutex` | Kept: the reader fires and the call thread holds | — |
 | `apps/mcp/src/child_input.rs:13`, `:21` | `Arc<InputQueue>` (`WorkerLock` + `Condvar`) | Kept: a byte bound and drop-on-close, which `sync_channel`'s per-message bound does not give | — |
-| `apps/server/src/main.rs:113` | `Arc<KeyFile>` | Kept: one copy of a secret key shared by socket, session and lister (the `net` API); a copy would duplicate the secret | — |
-| `apps/server/src/opening/mod.rs:71`, `:244` | `Arc<ModePackages>` | Kept: the `net` API shares it with the sim and bot threads | — |
+| `apps/server/src/main.rs:116` | `Arc<Signer>`, of `KeyFile::read_or_create` | Kept: one copy of a secret key shared by socket, session and lister (the `session` API); a copy would duplicate the secret | — |
+| `apps/server/src/opening/mod.rs:71`, `:244` | `Arc<ModePackages>` | Kept: the `session` API shares it with the sim and bot threads | — |
 | `apps/server/src/main.rs:56`, `apps/verifier/src/main.rs:45` | `static ALLOCATOR` | Kept: the global allocator is forced to be a static | — |
 
 #### 4. Proposal
@@ -3624,11 +3332,11 @@ Files: every `client-files/src/*` type with a hand `Deserialize` or `holds()`, `
 
 ### Part 10 — network, upper layers
 
-Scope: `source/crates/network/{net,net-prediction,net-replication,net-interpolation,net-frame-interpolation,net-sync,net-timeline,net-stepper,net-despawns}` (~51k lines, about half of it tests). Read whole: every crate root, `ConfirmedHistory`, `ConfirmedTickMap`, `HistoryDiffReceiver`, `DeferredEntityCommands`, `PreSpawned` and its receiver, `RollbackCheck`, `PredictionHistory`, `RollbackReplay`, `TickPeriodHistory`, `PredictionHold`, `RemoteTimeline`, `SyncController`, `LocalTimelineSync` and its plugin, `LinkEstimator`, `InterpolationTimeline` and its plugin, `interpolate`, `InterpolationHolders`, `Clock`, `Rollback`, `LocalTimeline`, `DespawnReplicated`, `ServerSendPlugin`, `Rooms`, `ToSenders`, and in `net` the server plugin, `LiveMatch`, `KindShows`, `DataFilters` (head), `ServerAppSetup`, `ServerLoad`, `LocalPace`, `PendingOrders`, `UdpLinks`. Sampled: correction, timeline switch, hierarchy send, the stepper, the tests. Replicon read at the workspace's pinned fork (`bevy_replicon` git `39ec0a2`).
+Scope: `source/crates/network/{net-prediction,net-replication,net-interpolation,net-frame-interpolation,net-sync,net-timeline,net-stepper,net-despawns}` and `source/crates/session/session`, which was `crates/network/net` at the review (~51k lines, about half of it tests). Read whole: every crate root, `ConfirmedHistory`, `ConfirmedTickMap`, `HistoryDiffReceiver`, `DeferredEntityCommands`, `PreSpawned` and its receiver, `RollbackCheck`, `PredictionHistory`, `RollbackReplay`, `TickPeriodHistory`, `PredictionHold`, `RemoteTimeline`, `SyncController`, `LocalTimelineSync` and its plugin, `LinkEstimator`, `InterpolationTimeline` and its plugin, `interpolate`, `InterpolationHolders`, `Clock`, `Rollback`, `LocalTimeline`, `DespawnReplicated`, `ServerSendPlugin`, `Rooms`, `ToSenders`, and in `session` the server plugin, `LiveMatch`, `KindShows`, `DataFilters` (head), `ServerAppSetup`, `ServerLoad`, `LocalPace`, `PendingOrders`, `UdpLinks`. Sampled: correction, timeline switch, hierarchy send, the stepper, the tests. Replicon read at the workspace's pinned fork (`bevy_replicon` git `39ec0a2`).
 
 #### 1. Summary
 
-The upper stack is in good health: careful, well-documented, design-cited code, with bounded buffers, scratch reuse, no allocation in the per-frame paths I read, and decisions that follow established practice: GGPO's prediction barrier, Netcode for Entities' command slack, RFC 5905 step/slew, RFC 9002 ACK delay. Every `Cargo.toml` edge agrees with `11-net-stack/layering.md`, and no crate depends on a layer above its own. There is one real bug. The confirmed history stores a received value equal to the one before it as an unchanged anchor. Replicon applies a frame's mutations newest first, so an older update that arrives late moves that anchor onto the wrong value. Prediction then compares against the wrong value, and interpolation shows it. The other root causes are small:
+The upper stack is in good health: careful, well-documented, design-cited code, with bounded buffers, scratch reuse, no allocation in the per-frame paths I read, and decisions that follow established practice: GGPO's prediction barrier, Netcode for Entities' command slack, RFC 5905 step/slew, RFC 9002 ACK delay. Every `Cargo.toml` edge agrees with `11-net-stack/layering.md`, and no crate depends on a layer above its own. The one real bug the review found, a confirmed history that stored a received value equal to its predecessor as an unchanged anchor, is fixed: a received state is stored as sent, with its message's Replicon tick (11-net-stack/replication.md, A confirmed history keeps each state as the server sent it). The root causes left are small:
 
 - one fact fixed at install is checked every frame;
 - one `Arc` is shared between several resources of one world;
@@ -3637,24 +3345,6 @@ The upper stack is in good health: careful, well-documented, design-cited code, 
 
 #### 2. Findings
 
-##### A. One shape for two facts: the confirmed history stores a received value the same way as a proof of no change
-
-- **A1** `crates/network/net-replication/src/confirmed_history/mod.rs:165-173` (`insert`), reached from `receive_whole` (`:262-283`), `record` (`:302`) and `write` (`:313`).
-  - **Lens:** Correctness.
-  - **Defect:** a received state equal to the state before its tick is stored as an anchor (`insert_anchor`). An anchor resolves to the newest explicit state before it, so a later out-of-order `insert` at an earlier tick moves the anchor onto that newer explicit value. The doc comment (`:24-26`) and the tests (`an_insert_out_of_order_before_an_unchanged_tick_changes_its_value`) intend this for anchors from `push_unchanged` and `add_unchanged`, which prove "no change at T". For a value the server actually sent at T, it is wrong.
-  - **Why it happens:** prediction and interpolation register their markers with `need_history: true` (`net-prediction/src/prediction_marker_plugin/mod.rs:19-28`, `net-interpolation/src/interpolation_marker_plugin/mod.rs:19-26`). Replicon therefore writes older mutations into the history (`bevy_replicon/src/client.rs:990-1040`). It orders a receive pass's buffered mutations newest first (`BufferedMutations::insert`, `client.rs:1202-1207`), so T2 is applied before T1 even when both arrive in one frame.
-  - **Trace:** the history holds `A@T0`. The server sends `B@T1` and `A@T2`. The client applies `A@T2` first: equal to `A@T0`, so it becomes an anchor. Then it applies `B@T1`, which is explicit. T2 now resolves to `B`, but the server's state at T2 was `A`.
-  - **Effect:**
-    - `RollbackCheck::scan_mismatches` compares the prediction against `B`, causing a spurious rollback or missing a real one.
-    - `snap_to_confirmed` snaps a replay to `B`.
-    - The interpolation shows `B` at T2 until the next update.
-  - **Trigger:** any component whose value goes A→B→A across two sends, such as a toggle, a state enum or a cooldown flag.
-  - **Verdict:** CONFIRMED by reading Replicon's apply order and the insert path. No test covers this order.
-- **A2** Same file, `TickBuffer::insert` at `net-core/src/tick_buffer.rs:126-135` (replace at an equal tick).
-  - **Lens:** Correctness.
-  - **Defect:** several Replicon ticks can map to one `NetTick` (`confirmed_tick_map/mod.rs:79-80`; a paused server sends with no fixed step, `server_send_plugin/mod.rs:61-66`). Replicon applies the newest message first, so the older message's value lands last and replaces the newer one at that tick.
-  - **Verdict:** PLAUSIBLE. It only matters if a component changes between two sends of one tick, for example a console edit on a paused local match. A stepper test confirms it: pause the server, change a predicted component twice across two sends, and read the client's confirmed history at that tick.
-
 ##### B. A fact fixed at install is checked on every frame
 
 - **B1** `crates/network/net-prediction/src/rollback_check/mod.rs:171` and `:265`.
@@ -3662,28 +3352,28 @@ The upper stack is in good health: careful, well-documented, design-cited code, 
   - **Defect:** `survey_check_targets::<C>` and `scan_mismatches::<C>` ask `ComponentRegistry::contains(ComponentTypeId::of::<C>())` on every frame. The registry is sealed at `finish`, and `prediction_registry::install` (`prediction_registry/mod.rs:80-87`) runs the deferred installs at `PredictionPlugin::finish`. Whether C is replicated is known there.
   - **Cost:** two hash lookups per predicted component per frame. The cost is small; the breach is of the rule.
 
-##### C. Shared ownership inside one world (`net`)
+##### C. Shared ownership inside one world (`session`)
 
-- **C1** `crates/network/net/src/sim_server/server_app_setup.rs:111-116`, `:174`, `server_pace/mod.rs:27-44`, `server_load.rs:16`, `local_pace/mod.rs:30-33`.
+- **C1** `crates/session/session/src/sim_server/server_app_setup.rs:113-122`, `:177`, `server_pace/mod.rs:27-44`, `local_pace/mod.rs:20-31`.
   - **Lens:** Shared ownership.
-  - **Defect:** one `Arc<Pace>` is cloned into `ServerLoad`, `ServerPace`, `Paced` and `MatchConsole`, four resources of one `World`. On a dedicated or hosted server it is created there (`Arc::new(Pace::default())`, `:113`) and never leaves the world. The cross-thread share only exists for a local server, between the client's app and the server's thread. Inside one world, the shared handle is a second route to one state; it should be one resource that the four systems read.
+  - **Defect:** one `Arc<Pace>` is cloned into `ServerPace`, `Paced` and `MatchConsole`, three resources of one `World`; `ServerLoad` held a fourth until the foundation's review moved the sustained rate into `ServerPace`. On a dedicated or hosted server it is created there (`Arc::new(Pace::default())`, `:116`) and never leaves the world. The cross-thread share only exists for a local server, between the client's app and the server's thread. Inside one world, the shared handle is a second route to one state; it should be one resource that the three systems read.
 
 ##### D. A hidden OS clock in the session layer
 
-- **D1** `crates/network/net/src/sim_server/server_load.rs:50`.
+- **D1** `crates/session/session/src/sim_server/server_load.rs:35`.
   - **Lens:** Testability.
   - **Defect:** `ServerLoad::start` reads `std::time::Instant::now()`. The stack owns time through `Clock` (11-net-stack/time.md, One clock per app, owned by the stack). The work a frame costs is legitimately OS time, but read this way it cannot be driven. On a stepper or harness whose clock is driven, a run's measured sustained rate, and so its pace (`ServerPace::apply`), depends on the host's speed. That is non-determinism in a run that is otherwise seeded.
 
 ##### E. Breaches of the Rust code rules (`rust.md`, AGENTS.md Code)
 
-- **E1** `crates/network/net/src/sim_server/server_session/live_match.rs:538`: `pub(in crate::sim_server) fn at_boundary` uses the visibility form that `rust.md` bans ("Never `pub(in path)`").
+- **E1** `crates/session/session/src/sim_server/server_session/live_match.rs:538`: `pub(in crate::sim_server) fn at_boundary` uses the visibility form that `rust.md` bans ("Never `pub(in path)`").
 - **E2** `crates/network/net-replication/src/pre_spawned/mod.rs:104-111` and `crates/network/net-replication/src/pre_spawned_receiver_plugin.rs:55-71`: each does `assert!(tick.is_some(), …)` and then `tick.unwrap()`. A compound check followed by an unwrap is not the idiomatic form; it should be `let Some(tick) = … else { panic!(…) }`.
-- **E3** `crates/network/net-replication/src/history_diff_receiver/mod.rs:398`: `distance_after(..) as usize` converts a `u16` to `usize` with `as` where a lossless `usize::from` exists (Conversions are named).
+- **E3** `crates/network/net-replication/src/history_diff_receiver/mod.rs:415`: `distance_after(..) as usize` converts a `u16` to `usize` with `as` where a lossless `usize::from` exists (Conversions are named).
 - **E4** Gated `impl` blocks sit outside the file's gated module, against `rust.md` ("Gated code goes at the end of the file … inside them"):
   - `#[cfg(test)] impl` in `crates/network/net-prediction/src/visual_correction.rs:66`;
   - the same in `crates/network/net-prediction/src/replay_spawns/mod.rs:243`;
   - the same in `crates/network/net-interpolation/src/interpolation_timeline/mod.rs:83`.
-- **E5** `crates/network/net/src/sim_server/server_session/live_match.rs:349-350`.
+- **E5** `crates/session/session/src/sim_server/server_session/live_match.rs:349-350`.
   - **Lens:** design disagreement.
   - **Defect:** the comment says "a link holds a message's receiver from the first one it receives", and the code tolerates a missing receiver with `if let Ok(..)`. In fact every receiver is a required component of its side (11-net-stack/api.md, A receiver is a required component of its side), at `net-messages/src/message_registration.rs:48-70`.
   - **Which is wrong:** the code. The comment is stale, and the lookup should state the invariant.
@@ -3702,8 +3392,7 @@ The upper stack is in good health: careful, well-documented, design-cited code, 
 
 ##### G. Tests
 
-- **G1** `crates/network/net-replication/src/confirmed_history/tests.rs`: no case covers "an equal value received at T2, then an older different value at T1". This is A1's order, and the test belongs in the batch that fixes A1.
-- **G2** `crates/network/net/src/sim_server/server_load.rs`: the work measurement reads the OS clock (finding D1 above), so its windowing is tested only through the pure parts. It goes with D1.
+- **G2** `crates/session/session/src/sim_server/server_load.rs`: the work measurement reads the OS clock (finding D1 above), so its windowing is tested only through the pure parts. It goes with D1.
 
 The lead's run reports no slow test in these crates (`test-run.log`: 4,170 tests passed, none named past 5 s).
 
@@ -3718,7 +3407,7 @@ I checked each `[dependencies]` edge against 11-net-stack/layering.md and 02-eng
 - `net-interpolation` → `net-frame-interpolation`, `net-sync`, `net-replication`.
 - `net-prediction` → `net-frame-interpolation`, `net-sync`, `net-replication`, `net-despawns`, plus `net-interpolation` under `internals` only.
 - `net-stepper` (kind test) is an optional dependency behind `internals` only, as testing.md decides.
-- `net` (glue) takes `net-socket` (io) only behind `hosting`, as 02 allows.
+- `session` (glue) takes no IO crate: since the foundation's review, a server's app adds the plugin of its endpoint's IO, and the hosted server, a socket and a relay writer, is the client's.
 
 All of these crates sit in one layer directory, so the layer test cannot order them; Cargo's acyclicity and the splits in layering.md are what hold the order, and the manifests follow both. The `net-frame-interpolation` → `net-replication` edge, which takes `ComponentTypeId`, `DeferredEntityCommands`, `HistoryComponent` and `PendingInstalls`, matches `lightyear_frame_interpolation` 0.31, which depends on `lightyear_replication` (https://docs.rs/crate/lightyear_frame_interpolation/latest/source/Cargo.toml.orig). It is kept.
 
@@ -3730,15 +3419,15 @@ The workspace's `no_crates_modules_import_each_other_in_a_cycle` rule holds them
 
 | Location | Kind | Verdict | Replacement |
 | --- | --- | --- | --- |
-| `net/src/local/local_server/mod.rs:44`, `local/hosted_server/mod.rs:39`, `sim_server/server_app_setup.rs:67,75,84` | `Arc<AtomicBool>` stop flag | Kept: the client thread sets it and the server thread reads it; two threads with overlapping lifetimes. | — |
-| `net/src/sim_server/server_app_setup.rs:111-116,174`, `server_pace/mod.rs:27,35`, `server_load.rs:16`, `local_pace/mod.rs:22,31` | `Arc<Pace>` (atomics) | Across threads (client ↔ local server): kept. Inside one world (four resources): replaced (C1). | One resource `SharedPace(Arc<Pace>)` per app, read by `ServerLoad::end`, `ServerPace::apply`, `Paced::apply` and `MatchConsole`; a dedicated or hosted server holds the only `Arc`. |
-| `net/src/sim_client/mod.rs:83`, `sim_server/lobby/mod.rs:43,60,109`, `pending_replay.rs:19`, `pending_restore.rs:15,27`, `local/hosted_server/mod.rs:50` | `Arc<ModePackages>` | Kept: an immutable value too large to copy, shared by a client app and the local server thread it starts. | — |
-| `net/src/sim_client/mod.rs:72`, `session_lister/mod.rs:24`, `live_match.rs:139`, `local_server/opened_server.rs:32` | `Arc<Signer>` | Kept: an immutable key shared by the server app and its lister's relay worker, and by `SessionSource`. | — |
-| `net/src/sim_client/mod.rs:88,145` | `Arc<ClientDir>` | Kept: the client and the `ReceiptWriter` worker both hold the directory lock, which lives as long as the longer of the two. | — |
-| `net/src/sim_server/server_app_setup.rs:78,143` | `Arc<LogSeen>` (`Mutex` in `host`) | Kept: the log layer's thread writes it and the console reads it. | — |
+| `session/src/local/server_thread.rs:13`, `sim_server/server_app_setup.rs:69,77,86` | `Arc<AtomicBool>` stop flag | Kept: the client thread sets it and the server thread reads it; two threads with overlapping lifetimes. | — |
+| `session/src/sim_server/server_app_setup.rs:113-122,177`, `server_pace/mod.rs:28,36`, `local_pace/mod.rs:20,31` | `Arc<Pace>` (atomics) | Across threads (client ↔ local server): kept. Inside one world (three resources): replaced (C1). | One resource `SharedPace(Arc<Pace>)` per app, read by `ServerPace::apply`, `Paced::apply` and `MatchConsole`; a dedicated or hosted server holds the only `Arc`. |
+| `session/src/sim_client/mod.rs:83`, `sim_server/lobby/mod.rs:43,60,109`, `pending_replay.rs:19`, `local/local_server/mod.rs:55` | `Arc<ModePackages>` | Kept: an immutable value too large to copy, shared by a client app and the local server thread it starts. | — |
+| `session/src/sim_client/mod.rs:72`, `session_lister/mod.rs:25` | `Arc<Signer>` | Kept: an immutable key shared by the server app and its lister's relay worker, and by `SessionSource`. | — |
+| `session/src/sim_client/mod.rs:88` | `Arc<ClientDir>` | Kept: the client and the `ReceiptWriter` worker both hold the directory lock, which lives as long as the longer of the two. | — |
+| `session/src/sim_server/server_app_setup.rs:80` | `Arc<LogSeen>` (`Mutex` in `host`) | Kept: the log layer's thread writes it and the console reads it. | — |
 | `net-replication/src/confirmed_tick_map/mod.rs:52` | `AtomicU64` in a resource | Kept: Replicon gives write and remove fns the world as `&World` only, so a fault count from there needs interior mutability; the resource is the one owner. | — |
 | `net-replication/src/deferred_entity_commands/mod.rs:181` | `SyncCell<Vec<DeferredEntityCommands>>` | Kept: it is a `Sync` wrapper for a resource, not shared ownership. Its bound is the peak of observer runs before one flush, as Bevy's command queue keeps its peak. | — |
-| `net-replication/src/inheritance_plugin/mod.rs:163`, `net/src/net_vitals/mod.rs:50` | grep hits on `&'static mut` in queries | Not shared ownership. | — |
+| `net-replication/src/inheritance_plugin/mod.rs:163`, `session/src/net_vitals/mod.rs:50` | grep hits on `&'static mut` in queries | Not shared ownership. | — |
 
 There is no `Rc`, `RefCell`, `RwLock`, `OnceLock`, `LazyLock`, `static mut` or `thread_local!` in the part.
 
@@ -3746,61 +3435,12 @@ There is no `Rc`, `RefCell`, `RwLock`, `OnceLock`, `LazyLock`, `static mut` or `
 
 Root causes the target removes:
 
-1. The confirmed history uses one entry shape for "the server sent S at T" and "S is proven unchanged through T".
-2. A fact fixed at install is checked on every frame.
-3. An `Arc` is shared inside one world.
-4. A session-layer clock reads the OS directly.
-5. Code-rule breaches.
+1. A fact fixed at install is checked on every frame.
+2. An `Arc` is shared inside one world.
+3. A session-layer clock reads the OS directly.
+4. Code-rule breaches.
 
 ##### Data structures
-
-```rust
-// net-replication/src/confirmed_history/mod.rs   (changed)
-#[derive(Component, Debug, Reflect)]
-pub struct ConfirmedHistory<C> {
-    /// The tick of every entry: an explicit state, or an anchor of proven non-change.
-    entries: TickBuffer<()>,
-    /// The explicit states, each at an entry's tick, each one the server sent or a seed.
-    explicit: TickBuffer<HistoryState<C>>,
-}
-impl<C: PartialEq> ConfirmedHistory<C> {
-    /// Records a state the server sent at `tick`, always explicit; replaces an explicit
-    /// state or an anchor at `tick`.
-    pub fn insert(&mut self, tick: NetTick, state: HistoryState<C>);
-    pub fn insert_present(&mut self, tick: NetTick, value: C);
-    pub fn insert_removed(&mut self, tick: NetTick);
-}
-impl<C> ConfirmedHistory<C> {
-    /// Proof that the state did not change at `tick`: an anchor, which a later explicit
-    /// state before it moves onto, as completion proves "unchanged since the tick before".
-    pub fn add_unchanged(&mut self, tick: NetTick) -> bool;     // unchanged signature
-    pub fn push_unchanged(&mut self, tick: NetTick) -> Option<NetTick>;  // unchanged
-}
-```
-
-Invariants:
-
-- An anchor is made only by `add_unchanged` or `push_unchanged`, the paths that carry external proof.
-- A state the server sent is always explicit, so no later insert can move it.
-- The front entry is explicit, as today.
-
-What holds them: `insert` never calls `insert_anchor`, and `insert_anchor` keeps its `debug_assert`.
-
-Cost: one more stored `C` per received value equal to its predecessor. Replicon sends only changed components, so that happens only on an A→B→A run or a re-entry snapshot. It is bounded by the same window prune as today.
-
-The A2 follow-up applies only if the stepper test in Plan batch 1 confirms A2:
-
-```rust
-// net-replication/src/confirmed_history/mod.rs
-/// An explicit state with the Replicon tick of the message that wrote it, so a message older
-/// than the writer at the same `NetTick` does not replace it.
-#[derive(Debug, Reflect)]
-struct Received<C> { state: HistoryState<C>, message_tick: RepliconTick }
-// explicit: TickBuffer<Received<C>>
-// insert(tick, message_tick, state): at an existing explicit entry of `tick`, replaces it only
-// when `message_tick.is_newer(existing.message_tick)`; seeds and `clear_until_tick` keep the
-// writer's tick.
-```
 
 ```rust
 // host/src/pace/shared_pace.rs   (new file, one type; beside `Pace`, so `host`'s console reads it too)
@@ -3809,7 +3449,7 @@ struct Received<C> { state: HistoryState<C>, message_tick: RepliconTick }
 pub struct SharedPace(pub Arc<Pace>);
 ```
 
-The `pace: Arc<Pace>` fields of `ServerLoad`, `ServerPace`, `Paced` and `MatchConsole` go. Their systems take `Res<SharedPace>`, and `MatchConsole::answer`, which holds `&mut World` (part 08), reads it there. `ServerPacePlugin` and `LocalPacePlugin` take no `Arc` field, and `ServerAppSetup::build` inserts `SharedPace` once. `SharedPace` lives in `host` because `net` sits above it and the console, a `host` type, reads it; a type of `net` would leave the console its own `Arc`, a second holder in one world.
+The `pace: Arc<Pace>` fields of `ServerPace`, `Paced` and `MatchConsole` go. Their systems take `Res<SharedPace>`, and `MatchConsole::answer`, which holds `&mut World` (part 08), reads it there. `ServerPacePlugin` and `LocalPacePlugin` take no `Arc` field, and `ServerAppSetup::build` inserts `SharedPace` once. `SharedPace` lives in `host` because `session` sits above it and the console, a `host` type, reads it; a type of `session` would leave the console its own `Arc`, a second holder in one world.
 
 ```rust
 // net-timeline/src/clock/mod.rs   (changed: one method)
@@ -3827,60 +3467,38 @@ impl Clock {
 ```
 Server App (World)                                    ownership
 ├─ owns SharedPace ── shared Arc<Pace> ──┐            (kept across threads only for ServerRun::Local)
-├─ owns ServerLoad { frame_started: Option<net_core::Instant>, window }
-├─ owns ServerPace { session, rate, told }
+├─ owns ServerLoad { frame_started: Option<net_core::Instant>, next_tick, window }
+├─ owns ServerPace { session, sustained_hz: Option<NonZeroU32>, rate, told }
 ├─ owns Paced { paused }                 (Local only)
 └─ owns MatchConsole                     (reads SharedPace in `answer`; holds no Arc<Pace>)
 Client App (World) ── owns SharedPace ───┘  thread boundary: Arc<Pace> (atomics) crosses
-
-Entity (predicted / interpolated)
-└─ owns ConfirmedHistory<C> { entries: TickBuffer<()>, explicit: TickBuffer<HistoryState<C>> }
 ```
 
 ##### Call graph (changed paths)
 
 ```
-Replicon receive pass (PreUpdate, newest message first)
-└─ write fn (net-prediction history_receive / net-interpolation)            [fallible: BevyError]
-   └─ ConfirmedHistory::receive_whole(ctx, rule_fns, entity, message, f)    net-replication
-      └─ ConfirmedHistory::record(entity, tick, state)
-         └─ ConfirmedHistory::insert(tick, state)      → always explicit (TickBuffer::insert)
-   └─ HistoryDiffReceiver::receive(...)                                     net-replication
-      └─ ConfirmedHistory::write(..) → insert_present → explicit
-
-RollbackCheck::scan_mismatches::<C>  (only installed for replicated C)       net-prediction
-└─ ConfirmedHistory::add_unchanged(at)                → anchor (proof by completion)
-update_confirmed_history::<C,P>                                              net-interpolation
-└─ ConfirmedHistory::push_unchanged(server_complete_tick) → anchor
-
 PredictionPlugin::finish → prediction_registry::install(app)                 net-prediction
 └─ deferred install fn(&mut App) for C
    ├─ add_prediction_systems::<C>(app)
    └─ if app.world().resource::<ComponentRegistry>().contains(&ComponentTypeId::of::<C>()):
         add survey_check_targets::<C>, scan_mismatches::<C> (and survey_pending_diffs::<C> for diffs)
 
-ServerLoad::start(Res<Clock>, ResMut<ServerLoad>)    First                   net
+ServerLoad::start(Res<Clock>, ResMut<ServerLoad>)    First                   session
 └─ Clock::os_now() -> Option<Instant>                                         net-timeline
-ServerLoad::end(Res<Clock>, Res<Time<Real>>, Option<Res<Session>>, Res<SharedPace>, ResMut<ServerLoad>)  Last
-└─ Pace::set_sustained(..)                                                    host
+ServerLoad::end(Res<Clock>, Res<Time<Real>>, Option<Res<Session>>, ResMut<ServerPace>, ResMut<ServerLoad>)  Last
+└─ ServerPace::sustain(..)                                                    session
 ```
 
 ##### Module layout
 
-- `net-replication/src/confirmed_history/mod.rs`: `ConfirmedHistory`, with `Received` if A2 is confirmed.
-- `host/src/pace/shared_pace.rs`: `SharedPace`, published from `host`'s `lib.rs`. `net/src/local_pace/mod.rs` keeps `LocalPacePlugin`, `Paced`, `ClockRate` and `frame_most`.
+- `host/src/pace/shared_pace.rs`: `SharedPace`, published from `host`'s `lib.rs`. `session/src/local_pace/mod.rs` keeps `LocalPacePlugin`, `Paced`, `ClockRate` and `frame_most`.
 - `net-timeline/src/clock/mod.rs`: `Clock::os_now`.
 - No other module moves. No module dependency changes direction, and no cycle is added.
 
 ##### Decisions
 
-- **A received state is always explicit, and only a proof of no change is an anchor.** An anchor promises "unchanged since the state before", which completion proves (`ServerMutateTicks`), and that promise legitimately moves with a late earlier state. A received value is a fact of its own tick. Refused:
-  - Value-equality compression of received values. It saves one clone per rare equal receipt and makes a fact depend on arrival order, which Replicon's newest-first application (`bevy_replicon` `client.rs`, `BufferedMutations::insert`) makes common.
-  - A provenance tag on each anchor. That is a second shape of one fact, kept only to save the same rare clone.
-
-  Practice: Netcode for Entities and GGPO keep each received snapshot as received (the GGPO developer guide: a saved state "should create a buffer containing enough information to restore the current state", https://github.com/pond3r/ggpo/blob/master/doc/DeveloperGuide.md). Gaffer on Games' snapshot interpolation buffers each snapshot by its sequence and never folds two snapshots together (https://gafferongames.com/post/snapshot_interpolation/).
 - **Whether a predicted component is replicated is decided at install.** The deferred install reads the sealed `ComponentRegistry` once and adds the survey and the scan only for replicated components (AGENTS.md Direction, "a fact fixed at install or load is a fact of the schedule"). Refused: the run-time check, which re-asks a sealed fact on every frame.
-- **One owner of the pace per world.** `SharedPace` is the world's one handle; the `Arc` exists for the thread boundary alone. Refused: an `Arc` clone per resource, which spreads one state across four owners in one world (Rust API Guidelines favour clear single ownership; the user rules, "Shared ownership … stands only when no single owner can exist").
+- **One owner of the pace per world.** `SharedPace` is the world's one handle; the `Arc` exists for the thread boundary alone. Refused: an `Arc` clone per resource, which spreads one state across three owners in one world (Rust API Guidelines favour clear single ownership; the user rules, "Shared ownership … stands only when no single owner can exist").
 - **The session layer reads OS time through the stack's `Clock`.** `Clock::os_now` gives the OS read on an OS clock and none on a driven one, so a stepper or harness run is deterministic (11-net-stack/time.md, One clock per app, owned by the stack; 11-net-stack/testing.md, Deterministic simulation from one seed). Refused:
   - `Time<Real>`, which only gives the frame's start, not the end of its work.
   - A raw `Instant::now()`, which no driver controls.
@@ -3906,14 +3524,14 @@ Items:
 
 Files:
 
-- `crates/session/host/src/{pace/shared_pace.rs, lib.rs}`, `crates/network/net/src/local_pace/mod.rs`
-- `crates/network/net/src/sim_server/{server_app_setup.rs, server_load.rs, server_pace/mod.rs}`
+- `crates/session/host/src/{pace/shared_pace.rs, lib.rs}`, `crates/session/session/src/local_pace/mod.rs`
+- `crates/session/session/src/sim_server/{server_app_setup.rs, server_load.rs, server_pace/mod.rs}`
 - `crates/network/net-timeline/src/clock/{mod.rs, tests.rs}`
 
 Items:
 
-- [ ] `server_app_setup.rs:111-116,174` — four `Arc` clones in one world. Target: insert `SharedPace` once; `ServerLoad`, `ServerPace` and `Paced` drop their `pace` field and read `Res<SharedPace>`; `ServerPacePlugin` and `LocalPacePlugin` lose their `pace` field. `MatchConsole::new` loses its pace parameter (its read moves into `answer` with P08-B3; until then it reads `SharedPace` from the world it is given).
-- [ ] `server_load.rs:50` — `Instant::now()`. Target: `Clock::os_now()`; `frame_started: Option<campfire_net_core::Instant>`; on a driven clock no window closes with a rate.
+- [ ] `server_app_setup.rs:113-122,177` — three `Arc` clones in one world. Target: insert `SharedPace` once; `ServerPace` and `Paced` drop their `pace` field and read `Res<SharedPace>`; `ServerPacePlugin` and `LocalPacePlugin` lose their `pace` field. `MatchConsole::new` loses its pace parameter (its read moves into `answer` with P08-B3; until then it reads `SharedPace` from the world it is given).
+- [ ] `server_load.rs:35` — `Instant::now()`. Target: `Clock::os_now()`; `frame_started: Option<campfire_net_core::Instant>`; on a driven clock no window closes with a rate.
 - [ ] `clock/tests.rs` — `os_now` is `None` on `Frame` and a value at or after `frame()` on `Os`.
 - [ ] `server_load` tests — a driven clock takes no sustained rate after a window, and an OS clock takes one (the existing window math, with exact expectations).
 
@@ -3921,7 +3539,7 @@ Items:
 
 Files:
 
-- `crates/network/net/src/sim_server/server_session/live_match.rs` and its callers in `crates/network/net/src/sim_server/{mod.rs, server_session/mod.rs}`
+- `crates/session/session/src/sim_server/server_session/live_match.rs` and its callers in `crates/session/session/src/sim_server/{mod.rs, server_session/mod.rs}`
 - `crates/network/net-replication/src/{pre_spawned/mod.rs, pre_spawned_receiver_plugin.rs, history_diff_receiver/mod.rs}`
 - `crates/network/net-prediction/src/{visual_correction.rs, replay_spawns/mod.rs}`
 - `crates/network/net-interpolation/src/interpolation_timeline/mod.rs`
@@ -3933,7 +3551,7 @@ Items:
 
 - [ ] `live_match.rs:538` — `pub(in crate::sim_server)`. Target: `pub(crate)`, the next rung of the ladder that reaches `sim_server/mod.rs`.
 - [ ] `pre_spawned/mod.rs:104-111`, `pre_spawned_receiver_plugin.rs:55-71` — `assert!(is_some)` plus `unwrap`. Target: `let Some(tick) = … else { panic!(…) };` with the same message.
-- [ ] `history_diff_receiver/mod.rs:398` — `as usize`. Target: `usize::from(..)`.
+- [ ] `history_diff_receiver/mod.rs:415` — `as usize`. Target: `usize::from(..)`.
 - [ ] `visual_correction.rs:66`, `replay_spawns/mod.rs:243`, `interpolation_timeline/mod.rs:83` — `#[cfg(test)] impl` mid-file. Target: an `impl` only its own file's tests call moves into that file's test module; one another module's tests call moves into a `#[cfg(test)] mod reach_in` at the file's end, before the test module (02-engine-core.md, Names), whose rule is that a module gated by `test` is `samples` or `reach_in`.
 - [ ] `live_match.rs:349-350` — stale comment and fallible lookup. Target: `leaves.get_mut(link).expect("a link's receivers are required components of its side")`, comment removed.
 - [ ] `despawn_replicated/mod.rs:26-39` — unbounded recursion. Target: an explicit work stack (a `Vec<Entity>`), the hierarchy walk's shape; its bound is the entity count, as no entity is pushed twice.
@@ -3941,9 +3559,9 @@ Items:
 
 #### 6. Seen outside the part
 
-- `docs/design/11-net-stack/time.md:368-369`: the tail of "An input is stamped for the frame's last tick" holds text from "A client behind steps…": "Practice: NTP steps a large offset and slews a small one. Refused: a lead the server acknowledges…". The text is misplaced.
+- `docs/design/11-net-stack/time.md:189-190`: the tail of "An input is stamped for the frame's last tick" holds text from "A client behind steps…": "Practice: NTP steps a large offset and slews a small one. Refused: a lead the server acknowledges…". The text is misplaced.
 - `crates/network/net-timeline/src/local_timeline_shift.rs:7-9`: the contract says that data indexed by local ticks must shift. `net-replication`'s `PreSpawnedReceiver::unmatched` holds local simulated ticks and does not shift, by intent: its ticks are the hash's, in server space. The contract's text does not say so.
-- `crates/network/net-core/src/tick_buffer.rs:126-135`: `insert` replaces at an equal tick with no notion of writer order. Any caller that applies newest first inherits A2's hazard.
+- `crates/network/net-core/src/tick_buffer.rs:126-135`: `insert` replaces at an equal tick with no notion of writer order. `ConfirmedHistory` orders by its message's Replicon tick since the first batches; any other caller that applies newest first inherits the hazard.
 
 ### Part 11 — network, lower layers
 
@@ -3953,29 +3571,15 @@ Scope: `source/crates/network/{net-channels,net-packets,net-port-map,net-udp,net
 
 These crates are in good health. Every parser of untrusted bytes I read is bounds-checked and returns an error instead of panicking. Packet numbers are 64-bit internally and expand from 16 bits as RFC 9000 §A.3 does, and message ids compare by i16 wrapping distance with tests at the wrap. The 64-packet window, the ACK delay, the 9/8 loss threshold, PTO and persistent congestion, NewReno, the Retry with 1,200-byte padding, the GCRA admission, the stateless-reset budget and the PCP/NAT-PMP matching all follow their RFCs.
 
-There are no module cycles in production code. The only one is `driven_net ↔ map_io` in port-map, and it is test-only. Every crate dependency respects layering.md: `net-stack` takes `net-socket` only behind its `udp` feature.
+There are no module cycles in production code. The only one is `driven_net ↔ map_io` in port-map, and it is test-only. Every crate dependency respects layering.md: since the foundation's review, `net-stack` takes no IO crate, and the crate that names an IO adds its plugin.
 
-What is left traces to four root causes:
+The review's R1, a ready list a hostile peer could grow past its channel's count, is fixed (11-net-stack/transport.md, A channel holds a count of messages). What is left traces to three root causes:
 
-- **R1:** the receive budget covers held partials and gaps but not the lists of delivered messages, so a hostile peer still grows a link's memory.
 - **R2:** the types at the two seams (`Established` and `PacketSessionQueues`) do not encode which side holds what, so runtime `panic!`/`expect` calls guard shapes a type could hold.
 - **R3:** a few loops and queues have no stated bound.
 - **R4:** gaps in the docs and tests: one design line is stale, and the port-map parsers lack the seeded mutation test the design asks of every parser.
 
 #### 2. Findings
-
-##### R1 — Delivered messages are neither bounded nor charged
-
-- `net-channels/src/channel_receiver/mod.rs:424`, `:462`, `:487`, `:490` — **Correctness / Resources.**
-  - **Defect.** Every `ready.push_back` grows a `VecDeque` reserved at `max_messages` (`:147`, `:158`, `:163`), but nothing stops it growing past that count. A message moved into `ready` also releases its budget charge (`origin.release(budget)`, `:423`, `:456`, `:485`).
-  - **How a peer exploits it.** A peer can deliver more than the count in one receiver frame:
-    - Unordered unreliable messages carry no id at all.
-    - On reliable channels, `pending` advances as messages are delivered, so the window check (`:365`, distance < count from `pending`) admits another full count from the next packet of the same frame.
-  - **Only remaining limit.** The packet session's 64 payloads per frame. That is 64 × ~1,180 one-byte messages (an empty unreliable message is a 1-byte length prefix), about 75,000 `ChannelMessage` entries per frame per channel per link.
-  - **Cost.** About 3.6 MB of `VecDeque` growth (≈48 B each). It is allocated on the receive hot path, and its capacity is never shrunk, so it stays for the link's life. Each entry is a `Bytes` slice of the 256 KiB datagram-arena chunk, which pins that chunk and forces the arena to allocate new ones.
-  - **Design.** transport.md "A channel holds a count of messages" reserves the receiver's ready lists at the count "so a burst after a gap grows no list in its frame", but the code holds that only for honest peers.
-  - **Practice.** renet's `ReceiveChannelUnreliable::process_message` drops a message past `max_memory_usage_bytes`; yojimbo bounds `messageReceiveQueueSize`.
-  - **CONFIRMED** by reading: no check exists on `ready.len()`.
 
 ##### R2 — Seam types that do not hold their shape
 
@@ -4025,7 +3629,7 @@ What is left traces to four root causes:
 - `net-bytes/src/reader/mod.rs:98` — **Resources.** `read_varint` takes its 1–7 tail bytes through `split_len`, a `Bytes::split_to`. That costs an atomic refcount increment and decrement for every multi-byte varint on the receive path: each message length ≥ 64, each fragment field. A copy straight out of the buffer (`copy_to_slice`) does the same job with no refcount traffic.
 - `net-endpoint/src/endpoint/mod.rs:60` — **Structure.** `Endpoint` holds `Arc<EndpointRuntime>`, and `EndpointRuntime` holds `Arc<SharedCore>` (`net-packets/src/endpoint_runtime/mod.rs:26`). That is two shared layers for one shared core: the runtime is only the core's `Arc`, a `Clone` IO handle and a `bool`.
 
-**Count by lens:** Correctness 2 (R1 ready lists, R3 wait spin), Resources 4 (R3 conditioner, chunked reparse, varint refcount, plus the resource half of R1), Types 1, Interfaces 1, Code 1, Structure 1, Design-vs-code 1, Tests 1.
+**Count by lens:** Correctness 1 (R3 wait spin), Resources 3 (R3 conditioner, chunked reparse, varint refcount), Types 1, Interfaces 1, Code 1, Structure 1, Design-vs-code 1, Tests 1.
 
 #### 3. Shared ownership
 
@@ -4046,7 +3650,7 @@ No `Rc`, `RefCell`, `OnceLock`, `LazyLock`, `static mut` or `thread_local!` in t
 
 #### 4. Proposal
 
-Root causes removed: R1 (the receiver's lists bounded at the channel's count), R2 (the seams typed), R3 (bounds stated), R4 (the document fixed, mutation tests added).
+Root causes removed: R2 (the seams typed), R3 (bounds stated), R4 (the document fixed, mutation tests added).
 
 ##### Data structures
 
@@ -4105,17 +3709,6 @@ impl SessionQueues<'_> {
 - **Invariant:** each crate reaches only its side. `net-channels` and `net-transport` take `FrameQueues`; `net-packets` takes `SessionQueues`. The view types hold this.
 - `opened()` goes, which removes the second route.
 
-```rust
-// net-channels/src/channel_receiver/mod.rs: ReceiveState unchanged in shape; push_completed gains
-/// The most messages each ready list holds: the channel's count (11-net-stack/transport.md, A channel holds a count of messages).
-fn push_completed(&mut self, message: ChannelMessage, origin: Origin, slots: usize,
-                  budget: &mut ReceiveBudget) -> BufferOutcome;
-```
-- **Invariant:** `ready.len() <= setup.max_messages_len()` on every list, so no push grows a list past its reserve. The rule for the message that would pass the count:
-  - **Reliable (ordered or unordered):** `BufferOutcome::OverBudget`. The packet is refused and gets no ACK, and the sender sends it again once the reader drained the list. This is the existing third way a packet ends.
-  - **Unordered unreliable:** the message is dropped (`Stored`), and the drop is counted in `ChannelReceived` as `dropped`.
-  - **Sequenced:** unchanged, its list holds one message.
-- `ReceiveSide::deliver_unmarked` keeps its `debug_assert_eq!(.., Stored)`, which still holds.
 - `PacketSession::hand_over(&mut self, queues: SessionQueues<'_>, ..)` and `take_over(.., queues: SessionQueues<'_>, ..)` change their signatures only. The same goes for `Host::queues` (it returns `&mut PacketSessionQueues`; callers take `.session()` or `.frame()`) and `OpenedSession::carry`.
 - `ServerSide::connection_id` becomes a draw of at most 16 tries, with an `unreachable!` past them that names the 2^-63 odds.
 - `UdpIo::wait`: a failed wait panics with its `ErrorReport`, as a failed wake does (udp.md gains the decision *A wait that fails ends the process*). The IO thread's panic then reaches `Endpoint::drive` through `worker.check()`.
@@ -4141,8 +3734,6 @@ Link (net-link)
 └─ owns PacketSessionQueues
    ├─ borrow &mut → FrameQueues   (transport systems, one frame step)
    └─ borrow &mut → SessionQueues (EndpointCore::frame_start/frame_end, under the core lock)
-ChannelReceiver
-└─ owns ReceiveState { ready: VecDeque<ChannelMessage> (bound: max_messages, never grows) }
 ```
 
 ##### Call graph (changed paths)
@@ -4151,9 +3742,6 @@ ChannelReceiver
 ReceiveSide::read(&mut self, queues: FrameQueues<'_>, now) -> Result<Option<TickInstant>, ReceiveError>
 ├─ FrameQueues::pop_opened() -> Option<OpenedPayload>
 ├─ ReceiveSide::read_packet(kind, Bytes) -> Result<PacketOutcome, ReceiveError>
-│  └─ ChannelReceiver::receive_single / receive_fragment -> Result<BufferOutcome, ReceiveError>
-│     └─ ReceiveState::push_completed(message, origin, slots, budget) -> BufferOutcome
-│        └─ ready.len() == slots → OverBudget (reliable) | drop + count (unreliable)
 ├─ FrameQueues::accept(number)                  [only on Admitted]
 └─ FrameQueues::drop_opened()                   [on Err]
 
@@ -4177,10 +3765,6 @@ EndpointCore::pass(now, mtu, out) -> HoldRest
 
 ##### Decisions
 
-- **The receiver bounds its ready lists at the channel's count.** A reliable message past it refuses its packet, which the sender resends; an unreliable one is dropped.
-  - Refused: a protocol violation for a reliable channel past the count. It is right for an honest peer whose reader drains every frame, but a frame whose reader did not run would unlink an honest peer.
-  - Refused: charging ready messages to the receive budget, which mixes the bound on delivered messages with the bound on held partials.
-  - Source: renet `ReceiveChannelUnreliable::process_message` drops past `max_memory_usage_bytes` (https://github.com/lucaspoffo/renet/blob/master/renet/src/channel/unreliable.rs); yojimbo's `messageReceiveQueueSize` (https://github.com/mas-bandwidth/yojimbo).
 - **An established session's route is a sum type.** It makes illegal states unrepresentable (the user's rule) and removes the runtime `panic!`/`expect` guards.
   - Refused: keeping the `Option`s with a checked constructor. The constructor would only move the same panics.
 - **The queues hand each side a view of its own.** This follows the split-halves pattern of `tokio::sync::mpsc` `Sender`/`Receiver` and quinn-proto's `Endpoint`/`Connection` split, so each crate's compiler holds the seam rule.
@@ -4215,7 +3799,7 @@ Files: `docs/design/11-net-stack/transport.md`, `net-port-map/{Cargo.toml,src/*/
 
 #### 6. Seen outside the part
 
-- `net-messages/src/message_plugin/mod.rs:271-299` (in the part, but the defect sits in the per-type receivers it feeds, outside it): each decoded message goes to a per-type receiver whose list has the same missing bound as R1. That list is the message layer's, cleared each frame by `clear`.
+- `net-messages/src/message_plugin/mod.rs:271-299`: the per-type receivers' bound was declined (Part 2, Declined), as the channel's count bounds them.
 
 ### Part 12 — the importer, half A (`crates/apps/import/src/`: `zero_hour/{stages,rules,modifiers,loss,install,write}`, `zero_hour/{mod,error,archive_path,samples,tests}.rs`, `gltf`, `texture`, `pose`, `quaternion.rs`, `command_line`, `main.rs`, `lib.rs`)
 
@@ -5164,7 +4748,7 @@ The client is in good health where it was measured: the view's hot passes are ch
   - But the step is the effects file's (`EffectBook::step`, `effect_book.rs:265`), and `Lift::rise` and the springs take no step.
   - So a file of 60 steps a second falls with 4 times the gravity in m/s², settles springs twice as fast, and so on.
 - **F15** — `command_panel/mod.rs:298-300` and `power_bar/mod.rs:37-39` — Direction. The corner panel's cell (56×48, "as Zero Hour's buttons of 50 by 44 at 800 by 600") and the power bar's size ("Zero Hour's 278 by 6 … 56 to the game's 50") are one game's pixel sizes. They are the look of every mode that has no control bar.
-- **F16** — `view/match_colors/mod.rs:92` — **design disagreement: the design is wrong.** `FADE_STEPS = 30` quantizes every mode's tag fades to Zero Hour's tint envelope, as 02-engine-core.md, A tag marks its unit decides. That decision names a constant of one game, against AGENTS Direction. The step count belongs in the HUD file's `tag_marks`, with the importer writing 30.
+- **F16** — `view/match_colors/mod.rs:92` — **design disagreement: the design is wrong.** `FADE_STEPS = 30` quantizes every mode's tag fades to Zero Hour's tint envelope, as 12-client.md, A tag marks its unit, decides. That decision names a constant of one game, against AGENTS Direction. The step count belongs in the HUD file's `tag_marks`, with the importer writing 30.
 
 ##### RC6 — Text loses its types on the way to Fluent
 
@@ -5177,7 +4761,6 @@ The client is in good health where it was measured: the view's hot passes are ch
 
 - **F18** — `view/effects/{mod.rs, effect_steps.rs, group_mesh/mod.rs, fire_plays.rs, death_plays.rs, damage_run/mod.rs, drawing_follows.rs, drives.rs, orbit_beams.rs, state_run/mod.rs}` — Interfaces/API symmetry; rust.md ("a file holds all of its major struct's impls"). `impl EffectsPlugin` is spread across 10 files, with the plugin used as a namespace for systems. Every other client module names a system on the type it writes: `Gauged::fill`, `MinimapView::draw`, `UnitDrawings::glide`.
 - **F19** — `view/effects/death_plays.rs:227`, `view/effects/drawing_follows.rs:159,164`, `view/sounds/audio_load.rs:35,46`, `view/sounds/held_plays.rs:71`, `view/sounds/asked_plays.rs:81` — Code. 7 uses of `pub(in path)`, which rust.md's visibility ladder bans.
-- **F20** — `shell/lobby_screen/mod.rs:72,111` and `shell/mod.rs:187` — Shared ownership. `Arc<Signer>` has a single owner, `LobbyState`, and is never cloned (checked by grep).
 - **F21** — `shell/mod.rs:101, 267-293` — Shared ownership. `ShowsMenu { menus: Arc<[Entity]> }` copies one list onto every button of the main menu. The list belongs to the menu's root.
 - **F22** — `connection.rs:136` and `lib.rs:160-163` — I/O. A hosted launch reads the player's settings file twice: once in `Connection::host` for the relays, and again in `launch`.
 - **F23** — `input_mode.rs:12` — Code. The doc names a resource `Aiming`. The resource is `AimedCommand` (`command_panel/aimed_command.rs:21`).
@@ -5190,7 +4773,7 @@ Count by lens:
 
 | Lens | Findings |
 | --- | --- |
-| Structure | 5 (F1, F6, F7, F20, F21) |
+| Structure | 4 (F1, F6, F7, F21) |
 | Interfaces | 1 (F18) |
 | Code | 5 (F2, F5, F8, F19, F23) |
 | Resources | 7 (F3, F9, F10, F11, F12, F13, F22) |
@@ -5205,7 +4788,6 @@ Total: 24.
 | Location | Kind | Verdict | Replacement |
 | --- | --- | --- | --- |
 | `lib.rs:148`, `client_packages.rs:10`, `view/client_data/mod.rs:140`, `client_module/mod.rs:168`, `connection.rs:65` | `Arc<ModePackages>` | Kept. The client's resources, the sim client plugin and a local or hosted server thread all hold it. It is immutable and costly to copy. | — |
-| `lib.rs:156` | `Arc<Signer>` (main key) | Kept for now. `SimClientPlugin` and its `JoinState` (net) hold it, which is outside this part. | — |
 | `connection.rs:35-46, 159-177` | `Arc<ClientDir>` | Kept. `Connection` outlives `app.run()` to publish the log, while the app's sim client holds the directory too. | — |
 | `connection.rs:46`, `client_module/mod.rs:183`, `local_keys.rs:21,26` | `Arc<Pace>` | Kept. It crosses to the local server's thread. | — |
 | `connection.rs:66` | `Arc<LogSeen>` | Kept. The console's thread holds it. | — |
@@ -5214,7 +4796,6 @@ Total: 24.
 | `view/package_source/mod.rs:151` | `Arc<io::Error>` | Kept. Bevy's `AssetReaderError::Io` fixes this shape. | — |
 | `view/sounds/event_files.rs:16`, `view/sounds/sound_play.rs:23,36` | `Arc<EventSources>` | Kept. Immutable decoded audio, shared with the sources on the audio thread. | — |
 | `view/sounds/sound_play.rs:31` | `PlayStop(Arc<AtomicBool>)` | Kept. The stop flag that the audio thread reads. | — |
-| `shell/lobby_screen/mod.rs:72,111`, `shell/mod.rs:187` | `Arc<Signer>` | **Replace** (F20). | An owned `Signer` in `LobbyState` and `ShellLobbySetup`. |
 | `shell/mod.rs:101` | `Arc<[Entity]>` | **Replace** (F21). | A `MainMenus(Vec<Entity>)` component on `MainMenuRoot`; `ShowsMenu { root: Entity, at: usize }`. |
 | `main.rs:32` | `static ALLOCATOR` | Kept. Rust takes the global allocator only as a static. | — |
 
@@ -5404,7 +4985,7 @@ App (window end)                                              ownership
 
 App (shell)
 ├─ owns Res<LobbyState>
-│  └─ owns Signer                      (was Arc<Signer>)
+│  └─ owns Signer
 └─ entity MainMenuRoot
    └─ owns MainMenus(Vec<Entity>)      (buttons: ShowsMenu { root, at } — handle to the root)
 ```
@@ -5457,7 +5038,7 @@ Test seam — client_module::tests: for each capability subset, add the window e
     - `Option<Res<_>>`, which the design refuses and which leaves each reader to branch;
     - Bevy's `If<Res<_>>`, which skips the whole system, wrong for a system whose core work runs anyway;
     - a run condition per capability, which is an `if` per capability.
-  - Sources: 02-engine-core.md, A client module list and The client's part of a capability is its own module; AGENTS Direction, "a capability asks another for its work through a contract below both".
+  - Sources: 12-client.md, A client module list; 12-client.md, The client's part of a capability is its own module; AGENTS Direction, "a capability writes another's state only downward, through the owner's operations".
 - **A system takes what every window holds as `Res`.**
   - Choice: tests insert what production inserts (`test_app::add_match` gains `MatchHud`, `MatchRate`, `MatchNames`, `MarkedUnits`, `CameraRig`), and Bevy's parameter validation fails a test that lacks one.
   - Refused: `Option` and `resource_exists` guards for tests.
@@ -5501,7 +5082,7 @@ Test seam — client_module::tests: for each capability subset, add the window e
 - **The corner looks are HUD data.**
   - Choice: the panel's cell size, the power bar's size and the tag fade's step count come from `client/hud.toml`. The cell and bar sizes are required fields of the sections that place the corner panel and the power bar, so the engine holds no size of its own; `tag_marks.fade_steps: Option<NonZeroU8>`, none for a continuous fade. The importer writes Zero Hour's, and the test packages' `hud.toml` write what they show today.
   - Refused: constants of one game in the engine.
-  - This changes 02-engine-core.md, A tag marks its unit, and is my own reasoning on AGENTS Direction.
+  - This changes 12-client.md, A tag marks its unit, and is my own reasoning on AGENTS Direction.
 - **A file holds its type's impls.**
   - Choice: each effects system moves onto the type it writes, as every other client module does.
   - Refused: `EffectsPlugin` as a namespace across 10 files.
@@ -5537,10 +5118,10 @@ Test seam — client_module::tests: for each capability subset, add the window e
 - [ ] `unit_ring/mod.rs:60`: run only when `MarkedUnits` changed, the avatar's attack target changed, or a marked unit's drawing is new (`Added<Drawing>`).
 - [ ] `tag_marks/mod.rs:145`: keep `FadingMarks::roots` sorted and use `binary_search`, as `flashed` already does.
 
-**B8 — Layout, ownership and small fixes** (F18, F19, F20, F21, F22, F23, F24). Files: `view/effects/*`, `view/sounds/{audio_load.rs, held_plays.rs, asked_plays.rs}`, `shell/{mod.rs, lobby_screen/mod.rs, lobby_screen/tests.rs, setup_screen/tests.rs}`, `connection.rs`, `lib.rs`, `input_mode.rs`.
+**B8 — Layout, ownership and small fixes** (F18, F19, F21, F22, F23, F24). Files: `view/effects/*`, `view/sounds/{audio_load.rs, held_plays.rs, asked_plays.rs}`, `shell/{mod.rs, lobby_screen/mod.rs, lobby_screen/tests.rs, setup_screen/tests.rs}`, `connection.rs`, `lib.rs`, `input_mode.rs`.
 - [ ] `impl EffectsPlugin` across 10 files: move each system onto the type it writes.
 - [ ] 7× `pub(in crate::view::…)` become `pub(super)` or `pub(crate)` in the internals modules.
-- [ ] `Arc<Signer>` becomes `Signer`, and `ShowsMenu.menus: Arc<[Entity]>` becomes `MainMenus` on the root.
+- [ ] `ShowsMenu.menus: Arc<[Entity]>` becomes `MainMenus` on the root.
 - [ ] `connection.rs:136`: `Connection::open` returns the settings it read, and `launch` reuses them.
 - [ ] `input_mode.rs:12`: `Aiming` becomes `AimedCommand`.
 - [ ] Shell tests: replace `sleep` polling with `threads::Spin::until`, the workspace's one bounded wait, naming what each waits for, its `done` bound widened from `Fn` to `FnMut` (`spin.rs:16`) so the predicate can run `app.update()`, as its loop calls it serially (part 15's predicates decision) (part 08's F16 takes the relays' tests the same way; timed at ≤0.29 s each, so no split is needed). A frame count is refused: the relay and the child answer on their own threads, so no number of frames bounds them.
@@ -5552,7 +5133,7 @@ Test seam — client_module::tests: for each capability subset, add the window e
 
 - `session/client-files/src/chassis.rs`: the chassis data lacks the ride's constants that the client hard-codes (F14). The fix spans this crate.
 - `docs/design/02-engine-core.md`, A tag marks its unit: it adopts Zero Hour's 30 fade steps as an engine rule (F16).
-- `network/net/src/sim_client/mod.rs:113-139`: `SimClientPlugin::build` inserts the match's resources (`MatchRate`, books) at build. The client's `resource_exists` guards (F3) rely on that order without a test that states it.
+- `session/session/src/sim_client/mod.rs:113-139`: `SimClientPlugin::build` inserts the match's resources (`MatchRate`, books) at build. The client's `resource_exists` guards (F3) rely on that order without a test that states it.
 
 ### Part 15 — test infrastructure and checks
 
@@ -5563,7 +5144,7 @@ Scope: `source/crates/test/{harness,rules,test-packages,net-harness,measure}`, `
 The fixtures are sound and mostly shared: one `FixedSession`/`FixedMatch` driver, one `InProcessMatch` on the stepper, one `LogCheck`, one allocator audit, a golden with a behaviour column and unit samples. The xtask is small, typed and tested. The defects come from five causes:
 
 1. **Checks that pass without proving they ran, or that promise more than they check.** No structural rule reports what it examined. The nextest filter rule matches words, not test paths. The Zero Hour check keeps a stale import whenever someone forgets to bump a hand-kept version.
-2. **The build tasks and profiles drift from their design and from the template.** `cargo benches` turns on no `internals`. The `checks` profile's `lto = false` is not the "no LTO" the design states. Several differences from the template carry no reason.
+2. **The build tasks and profiles drift from their design and from the template.** `cargo benches` turns each crate's `internals` on since the first batches; the `checks` profile's `lto = false` is not the "no LTO" the design states. Several differences from the template carry no reason.
 3. **A Zero Hour play is not one unit.** Each play is spelled in about eight places: the `Play` variant, its `PlayOutcome` variant, the dispatch arm, the judge arm, a `Golden` field, a `Measured` field, a `CheckFailure` variant, and a result type in a 2,675-line `pins.rs`.
 4. **The play API forces workarounds.** `Fn` predicates force `Cell`s, an `Rc<Cell>` carries each play's work out, and the session setup is copied across plays.
 5. **Three tests run past the 1 s bound when run alone.**
@@ -5610,13 +5191,7 @@ The fixtures are sound and mostly shared: one `FixedSession`/`FixedMatch` driver
 
 ##### D. Build tasks and profiles drift from their design and from the template (root cause 2)
 
-- **Bug, PLAUSIBLE (high):** `checks/xtask/src/lanes/mod.rs:242–262`. Lens: Correctness.
-  - `bench_run` runs `cargo bench -p <each bench crate> --bench * --jobs N` with no `--features`. Every `[[bench]]` has `required-features = ["internals"]`, for example `crates/apps/client/Cargo.toml:185` and `checks/zero-hour-check/Cargo.toml:107`.
-  - Nothing in the selection turns on `campfire-client/internals` or `campfire-zero-hour-check/internals`: no manifest depends on either crate (grep).
-  - Cargo refuses a target selected by name or glob whose required features are off ("target … requires the features"), so `cargo benches` fails. Even where it builds, a bench crate's `internals` is on only through some other crate's dependency edge. That contradicts 02-engine-core.md, *One selection for every run*: "each with `internals`". The code is wrong.
-  - The test `lanes/tests.rs:307` pins the featureless line.
-  - To confirm: `cargo xtask benches -- --list`.
-- `Cargo.toml:308–312` sets `[profile.checks] lto = false`. In Cargo, `false` means thin-*local* LTO and `"off"` means no LTO ([Cargo profiles, lto](https://doc.rust-lang.org/cargo/reference/profiles.html#lto)). 02-engine-core.md, *The Zero Hour check runs the asserts*, says "no LTO". Lens: design/code mismatch; the code is wrong for the decision's own reason, a 3 s rebuild.
+- `Cargo.toml:311–315` sets `[profile.checks] lto = false`. In Cargo, `false` means thin-*local* LTO and `"off"` means no LTO ([Cargo profiles, lto](https://doc.rust-lang.org/cargo/reference/profiles.html#lto)). 02-engine-core.md, *The Zero Hour check runs the asserts*, says "no LTO". Lens: design/code mismatch; the code is wrong for the decision's own reason, a 3 s rebuild.
   - The template measured thin-local LTO at 30 of 51 s of a dev rebuild.
   - `profile.dev` already uses `"off"`.
 - Template differences with no stated reason. The template says these go to the issue log.
@@ -5649,7 +5224,7 @@ Counted by lens:
 | Idiom | 1 (B-Fn) |
 | Reuse | 1 (B-session copies) |
 | Simplicity | 1 (F) |
-| Correctness | 5 (C-stamp, C-filters, C-cycles text, D-benches, D-checks lto) |
+| Correctness | 4 (C-stamp, C-filters, C-cycles text, D-checks lto) |
 | Tests | 4 (C-rules prove, E×3) |
 | Config/template | 1 group (5 entries) |
 
@@ -5675,7 +5250,7 @@ Counted by lens:
 ##### Root causes the target removes
 
 1. A rule or check whose "none found" is not proven: rules return what they examined, and the filter rule checks real test paths.
-2. Tasks drifted from the design: the bench features, the `checks` LTO, and an import key nobody can forget to bump.
+2. Tasks drifted from the design: the `checks` LTO, and an import key nobody can forget to bump.
 3. A play spelled in eight places: one `CheckPlay` type per play, one list.
 4. API shapes that force interior mutability and copies.
 5. Tests past the bound.
@@ -5810,9 +5385,6 @@ enum PathMatch<'a> { Exact(&'a str), Prefix(&'a str), Segment(&'a str), Contains
 - A filter's sides each select at least one `TestId`. The rule panics on a form it cannot read, as it does today. No regex crate is needed, because the configuration writes only `=`, `^…::` and `(^|::)…::`.
 
 ```rust
-// checks/xtask/src/lanes/mod.rs
-pub(crate) fn bench_run(&self, crates: &[String], jobs: BenchJobs, criterion: &[OsString]) -> [BuildStep; 2];
-// adds `--features <crate>/internals,…` for each crate
 // checks/zero-hour-check/src/import_stamp.rs — unchanged; the guard is a test (see Decisions)
 ```
 
@@ -5849,9 +5421,6 @@ ImportCheck::plays(&mut self)                         [main thread, in Play orde
 
 every_rule::the_workspace_keeps_every_rule()
 └─ Parallel::map(RULES) -> rule.check(&Workspace) -> Examined   (panic = broken; Examined(0) = broken)
-
-Lanes::bench_run(crates, jobs, criterion) -> [bench-build, benches]
-└─ cargo bench -p c… --features c1/internals,c2/internals… --bench * --jobs N [--no-run]
 ```
 
 ##### Module layout
@@ -5867,7 +5436,6 @@ Lanes::bench_run(crates, jobs, criterion) -> [bench-build, benches]
 - `crates/test/rules/src/`:
   - `every_rule.rs` gains `Examined`.
   - `nextest_filters.rs` gains `TestId`/`PathMatch` and reads the `[[test]]` table from `manifest.rs`.
-- `checks/xtask/src/lanes/mod.rs`: `bench_run`'s features.
 
 ##### Decisions
 
@@ -5902,19 +5470,15 @@ Lanes::bench_run(crates, jobs, criterion) -> [bench-build, benches]
   - The choice: build each package's `TestId`s from the `syn` pass and select them with the three forms the configuration writes. nextest itself matches `test()` against the binary-relative path ([nextest filtersets](https://nexte.st/docs/filtersets/reference/)).
   - Refused: `cargo nextest list` in the rule, which builds every test binary (`cargo rules` must stay at about 1 s, per 02-engine-core.md *The rules run alone*).
   - Refused: a regex dependency, which the written forms don't need.
-- **`cargo benches` turns `internals` on per crate.**
-  - The choice: `--features <crate>/internals` for each selected crate, as 02-engine-core.md *One selection for every run* says, and `rust.md` ("`--features internals` beside a project's own feature set").
-  - Refused: `--all-features`, which turns on the bench crates' other features too.
 - **`checks` builds with `lto = "off"`.** That is the "no LTO" the decision names. In Cargo, `false` is thin-local LTO ([Cargo profiles](https://doc.rust-lang.org/cargo/reference/profiles.html#lto)). The plays' time is to be re-measured in the batch.
 
 #### 5. Plan
 
-##### Batch 1 — the unsound checks and the bench task
+##### Batch 1 — the unsound checks
 
-Files: `checks/xtask/src/lanes/{mod.rs,tests.rs}`, `source/Cargo.toml`, `crates/test/rules/src/{nextest_filters.rs,manifest.rs}`, `crates/apps/import/src/zero_hour/…` (its test) and `docs/design/{02-engine-core.md,09-zero-hour.md}`.
+Files: `source/Cargo.toml`, `crates/test/rules/src/{nextest_filters.rs,manifest.rs}`, `crates/apps/import/src/zero_hour/…` (its test) and `docs/design/{02-engine-core.md,09-zero-hour.md}`.
 
-- [ ] `lanes/mod.rs:242`: `bench_run` passes no features, so required-features benches fail or build without `internals`. Add `--features <crate>/internals` for each crate, and update the pin in `lanes/tests.rs:307`. Confirm with `cargo xtask benches -- --list`.
-- [ ] `Cargo.toml:311` `[profile.checks] lto = false` is thin-local. Set it to `"off"` per the design, and record the plays' time in 02-engine-core.md *The Zero Hour check runs the asserts*.
+- [ ] `Cargo.toml:314` `[profile.checks] lto = false` is thin-local. Set it to `"off"` per the design, and record the plays' time in 02-engine-core.md *The Zero Hour check runs the asserts*.
 - [ ] `nextest_filters.rs:39–140`: the word-membership check passes stale filters and ignores `binary()`. Replace it with `TestId` and `PathMatch`, so each filter side selects at least one test.
 - [ ] `import_stamp.rs:40` relies on a hand-raised `OUTPUT_VERSION`. Add the import crate's test that pins the version beside its output digest. In 09-zero-hour.md *A check keeps an unchanged import*, drop "as CI's" and name the test.
 
