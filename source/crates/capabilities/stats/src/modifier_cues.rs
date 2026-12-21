@@ -38,6 +38,9 @@ pub(crate) trait ModifierCue:
     /// The instance's modifier.
     fn id(self) -> ModifierId;
 
+    /// The instance's source; none for an instance of no source.
+    fn source(self) -> Option<StableId>;
+
     /// The action, of a modifier's actions, cast at the moment.
     fn action(actions: &ModifierActions) -> Option<ActionId>;
 
@@ -91,11 +94,20 @@ impl<C: ModifierCue> ModifierCues<C> {
         self.0.push(cue);
     }
 
-    /// Runs, of each cue since the last run, in the order they came, its modifier's action of the
-    /// moment, as `cast` casts it, at its carrier, in a match that runs scripts. A cue whose
-    /// instance is gone, or that `cast` finds none to act for, runs none.
+    /// Runs, of each cue since the last run, by its instance's carrier, modifier and source, its
+    /// modifier's action of the moment, as `cast` casts it, at its carrier, in a match that runs
+    /// scripts: not in the order they came, which the order a pass met its units gives, and Bevy
+    /// promises none (02-engine-core.md, Structural rules). A cue whose instance is gone, or that
+    /// `cast` finds none to act for, runs none.
     pub(crate) fn run(world: &mut World) {
-        let cues = mem::take(&mut world.resource_mut::<Self>().0);
+        let mut cues = mem::take(&mut world.resource_mut::<Self>().0);
+        let instance = |cue: &C| (cue.carrier(), cue.id(), cue.source());
+        cues.sort_unstable_by_key(instance);
+        debug_assert!(
+            cues.windows(2)
+                .all(|two| two[0] == two[1] || instance(&two[0]) != instance(&two[1])),
+            "the cues of one instance in a run are one cue"
+        );
         if !cues.is_empty() {
             let now = world.resource::<SimTick>().start();
             let actions = world
@@ -172,6 +184,10 @@ impl ModifierCue for ModifierStart {
         self.id
     }
 
+    fn source(self) -> Option<StableId> {
+        self.source
+    }
+
     fn action(actions: &ModifierActions) -> Option<ActionId> {
         actions.start
     }
@@ -203,6 +219,10 @@ impl ModifierCue for ModifierExpiry {
 
     fn id(self) -> ModifierId {
         self.id
+    }
+
+    fn source(self) -> Option<StableId> {
+        self.source
     }
 
     fn action(actions: &ModifierActions) -> Option<ActionId> {

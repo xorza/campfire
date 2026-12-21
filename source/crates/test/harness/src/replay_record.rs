@@ -5,17 +5,19 @@ use campfire_protocol::SessionLog;
 use campfire_runner::{Replay, ResumeAt};
 use campfire_threads::Parallel;
 
+use crate::archetype_shuffle::ArchetypeShuffle;
 use crate::copy_check::CopyCheck;
 use crate::hash_trail::HashTrail;
 
 /// The record of a match a test or a check plays, tick by tick, for its replay: a copy of its
 /// state checked after each tick, and the trail of its hashes, which the replay of its log must
-/// give again.
+/// give again, its entities shuffled in their archetypes after each tick, as its replay's are not.
 #[derive(Debug)]
 pub struct ReplayRecord<'p> {
     packages: &'p ModePackages,
     copy: CopyCheck,
     trail: HashTrail,
+    shuffle: ArchetypeShuffle,
 }
 
 impl<'p> ReplayRecord<'p> {
@@ -25,14 +27,18 @@ impl<'p> ReplayRecord<'p> {
             packages,
             copy: CopyCheck::of(game),
             trail: HashTrail::default(),
+            shuffle: ArchetypeShuffle::default(),
         }
     }
 
-    /// Records the tick `game` just ran, once its copy checks; its state's hash.
+    /// Records the tick `game` just ran, once its copy checks, then shuffles its entities in
+    /// their archetypes for the next; its state's hash.
     pub fn tick(&mut self, game: &mut Match) -> StateHash {
         let hashes = self.copy.check(game);
         self.trail.record_hashes(hashes);
-        hashes.total
+        let total = hashes.total;
+        self.shuffle.shuffle(game);
+        total
     }
 
     /// Asserts that each segment of `log`, the match's published log, replays apart, one on each

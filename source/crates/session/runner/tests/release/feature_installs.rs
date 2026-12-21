@@ -22,8 +22,8 @@ fn installed(books: Books) -> Vec<String> {
 #[test]
 fn a_feature_installs_its_passes_only_in_a_match_whose_books_have_it() {
     // A mode of no data installs no pass of a feature; one of each fact installs each pass of
-    // its feature, and every other system alike: the channels' and the toggles', the slow
-    // weapons' hits, the toggles that cost an attack, the turrets' aim, the supply's count, the
+    // its feature, and every other system alike: the channels' and the toggles', the toggles
+    // that cost an attack, the turrets' aim, the supply's count, the
     // modifiers' intervals, the regen and the sight.
     let none = installed(Release::empty_books(
         Match::TEST_RATE,
@@ -38,7 +38,6 @@ fn a_feature_installs_its_passes_only_in_a_match_whose_books_have_it() {
     let passes = [
         "campfire_abilities::channels::Channeling::predict_channels",
         "campfire_abilities::toggles::Toggles::run_toggles",
-        "campfire_combat::attacks::hits::Hits::land_held",
         "campfire_combat::attacks::striking::Striking::pay_attack_toggles",
         "campfire_combat::turret::aiming::Aiming::aim<campfire_declarations::role_form::ServerForm>",
         "campfire_production::player_supply::PlayerSupply::refresh",

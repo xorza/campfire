@@ -3,14 +3,15 @@
 
 use std::any::TypeId;
 
-use bevy_ecs::component::Component;
 use bevy_ecs::world::{EntityRef, World};
 use campfire_actions::{ActionProgress, AttackAim};
 use campfire_areas::Area;
 use campfire_capabilities::{MatchKind, MatchSetup, Release};
 use campfire_common::{SegmentSeed, Tick};
 use campfire_declarations::{CapabilitySet, MatchFacts, Role};
-use campfire_harness::{ArchetypeWatch, FixedMatch, Golden, MatchRecord, MatchUnits, ProvingMatch};
+use campfire_harness::{
+    ArchetypeShuffle, ArchetypeWatch, FixedMatch, MatchRecord, MatchUnits, ProvingMatch,
+};
 use campfire_math::{Distance, Num, Vec3};
 use campfire_mode::internals::ModeWorldInternals;
 use campfire_navigation::UnpartedPairs;
@@ -81,7 +82,8 @@ struct Coin {
 }
 
 /// The removed-component messages of a world after a tick: those it holds, and those it was
-/// ever given, as their counts say.
+/// ever given, as their counts say, but the archetype shuffle's, which a record writes between
+/// ticks.
 #[derive(Debug)]
 struct Removals {
     held: usize,
@@ -91,7 +93,9 @@ struct Removals {
 impl Removals {
     fn of(world: &World) -> Self {
         let (mut held, mut written) = (0, 0);
-        for (_, messages) in world.removed_components().iter() {
+        let shuffled = ArchetypeShuffle::part(world);
+        let removals = world.removed_components().iter();
+        for (_, messages) in removals.filter(|&(&part, _)| Some(part) != shuffled) {
             held += messages.len();
             written += messages.oldest_message_count() + messages.len();
         }
@@ -114,7 +118,13 @@ fn hero(world: &World, player_slot: u32) -> (StableId, EntityRef<'_>) {
 /// entity is of a kind.
 fn assert_sound(fixed: &FixedMatch, tick: u64, set: CapabilitySet) {
     let world = fixed.game();
-    let unlisted = Release::unlisted_components(set, world);
+    // The archetype shuffle's part, which a record moves each unit by between ticks, no unit
+    // holds past it.
+    let shuffled = ArchetypeShuffle::part(world)
+        .and_then(|part| world.components().get_info(part))
+        .map(|info| info.name().to_string());
+    let mut unlisted = Release::unlisted_components(set, world);
+    unlisted.retain(|name| Some(name) != shuffled.as_ref());
     assert!(unlisted.is_empty(), "tick {tick}: {unlisted:?}");
     let unlisted = Release::unlisted_resources(set, world, &[TypeId::of::<Session>()]);
     assert!(unlisted.is_empty(), "tick {tick}: {unlisted:?}");
@@ -471,39 +481,6 @@ mod scripted_match {
         assert_eq!(seen.first_strike, Some(160));
         assert_eq!(seen.sunk, []);
     }
-}
-
-/// A component no system reads, which moves the unit that carries it to another archetype.
-#[derive(Component, Debug)]
-struct Inert;
-
-/// The match plays alike whatever order Bevy's queries give units in. A query walks each
-/// archetype's units in the order they joined it; so each tick, before it runs, every unit joins
-/// the archetype with `Inert` anew, from the highest stable id down, and queries meet the units of
-/// one archetype in reverse id order. Both goldens must still hold.
-#[test]
-fn the_proving_match_plays_alike_in_reverse_query_order() {
-    let proving = ProvingMatch::load();
-    let mut fixed = proving.start();
-    let mut golden = Golden::new(proving.packages(), ProvingMatch::PLAYERS);
-    let mut units = Vec::new();
-    for _ in 0..ProvingMatch::TICKS {
-        let world = fixed.game_mut();
-        units.clear();
-        units.extend(
-            world
-                .resource::<EntityIndex>()
-                .iter()
-                .map(|(_, entity)| entity),
-        );
-        for &entity in units.iter().rev() {
-            world.entity_mut(entity).remove::<Inert>().insert(Inert);
-        }
-        proving.play_tick(&mut fixed);
-        let game = fixed.game();
-        golden.record(game, game.state_hash());
-    }
-    golden.compare("proving");
 }
 
 #[test]

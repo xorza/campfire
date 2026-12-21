@@ -14,11 +14,14 @@ use campfire_capabilities::Release;
 use campfire_declarations::{EntityKind, KindVisitor};
 use campfire_sim::{EntityIndex, StableId};
 
+use crate::archetype_shuffle::ArchetypeShuffle;
+
 /// The parts each entity of a running match held as a tick first found it, by its stable id:
 /// after that, its parts change only by the parts of the states its kind declares, as each part
 /// comes with the spawn as AGENTS.md's Direction asks. Each tick, it notes each entity whose parts
 /// changed otherwise, and each entity new to it whose spawn moved it between archetypes more than
-/// once, a move of its kind's states alone apart, as each insert that adds parts is a move.
+/// once, a move of its kind's states alone apart, as each insert that adds parts is a move; the
+/// archetype shuffle's moves are none of its parts'.
 #[derive(Debug, Default)]
 pub struct ArchetypeWatch {
     /// Each kind's state parts, by the kind's component.
@@ -69,6 +72,7 @@ impl ArchetypeWatch {
         // an observer of many parts once for each of them a move adds: so it observes each part
         // the world registered, and counts a move once by the archetype it left.
         let moves = Arc::clone(&watch.moves);
+        let shuffled = ArchetypeShuffle::part(world);
         let observer = Observer::new(move |added: On<'_, '_, AddEvent>| {
             let trigger = added.trigger();
             let left = trigger.old_archetype.map(Archetype::id);
@@ -82,6 +86,7 @@ impl ArchetypeWatch {
             .components()
             .iter_registered()
             .map(|(id, _)| id)
+            .filter(|&part| Some(part) != shuffled)
             .collect();
         world.spawn(observer.with_components(parts));
         watch

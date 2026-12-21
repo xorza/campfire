@@ -53,10 +53,9 @@ Each root cause shows across several parts, and the target removes each one stru
 
    **Target:** a restored part is checked by the same predicate its live counterpart relies on. Every queue, list and package-set limit states its bound, and reaching that bound is a handled case.
 3. **Order is taken from storage or arrival instead of a stated key.** Examples:
-   - Grant runs, auras and mines walk archetype or `Entity` order into queues that run scripts and take ids (06).
    - A mode's order sends the first unit's resolved directive to its whole group (04).
 
-   **Target:** `Ordered` everywhere the structural rule names (02-engine-core.md, Structural rules). The archetype-shuffle test runs every scripted match, not only the goldens.
+   **Target:** `Ordered` everywhere the structural rule names (02-engine-core.md, Structural rules).
 4. **Threads that must not wait do wait.** Examples:
    - The server's frame publishes reports from the whole journal with an fsync (08).
    - A replay's report is encoded and written durably on the frame (08).
@@ -136,8 +135,6 @@ Rated as described under [Scope and method](#scope-and-method). Each part's sect
 
 | Part | Where | Defect, and what would confirm it |
 | --- | --- | --- |
-| 06 | `stats/src/grant_pass.rs:41`, `grants.rs:255`, `modifier_cues.rs:97-117`, `held_pass.rs:199`, `combat/src/mines.rs:154,281,376` | Archetype or `Entity` order reaches script and id order. The mines' plain-query walk is a confirmed breach of the `Ordered` rule; that it changes an outcome needs the shuffle test the part names. |
-| 06 | `combat/src/lib.rs:604-614` vs `mines.rs:395-407` | `Hits::land_held` is installed only for slow or direct-splash weapons. A match with only end-action mines grows its held hits without bound. |
 | 04 | `capabilities/src/order/order_effect.rs:103-125` | A group gets its first unit's resolved directive, so a second builder may get the first builder's place. |
 | 11 | `net-socket/src/udp_io.rs:181` | A persistent poller error spins the IO thread at full CPU. |
 | 07 | `vision/src/stealths.rs:66` | `expect` on a `StealthRider` that a rider leaving after `Lead` leaves stale. |
@@ -196,13 +193,13 @@ Each part's own decisions, with their sources, are in its section of Part 3. The
 - **Every bound is stated and its end is a handled case.** The first batches carried it out for the ready lists, `ScriptLimits`' ceilings and the slot grants; the chain history and the connection id's redraw remain. A peer's excess is refused or dropped and counted, as renet's `ReceiveChannelUnreliable` and yojimbo's `messageReceiveQueueSize` do. A package's excess is refused at the load. Parts 08 and 11 carry out what remains.
 - **One close protocol for the buffer writers.** `threads::ClosingWorker` waits `EXIT_WAIT`, then leaves the worker; `LatestWriter`, `AppendWriter` and `StreamWriter` move onto it (part 01). Refused: a bounded drop written by hand in each writer, a protocol each new writer must remember. `Exchange` keeps its own bounded wait, `wait_within`, and its holder's `leave` (02-engine-core.md, An exit waits two seconds for a disk).
 - **No thread that hands out work waits on a disk or terminal.** Report publishing, a replay's report and the snapshot read at a load move onto the checkpoint and report workers. The console tap becomes a `store` worker stream that drops an event line when its buffer is full and keeps up to `LINES_MAX` replies on a lane of its own (part 08, which gives `store`'s `StreamWriter` its `standard_output`, `put_with` and `put_kept`).
-- **Script order is stable-id order.** A consumer that runs scripts in the order of a queue sorts the queue by stable id before it runs it, so every producer, present or future, is covered at one point (`ModifierCues::run`, `GrantPass`); a producer that feeds several consumers walks `Ordered` (the mines), as 02-engine-core.md, Structural rules, asks of a system that takes ids or runs scripts; and the archetype shuffle runs over every scripted match. Refused: `Ordered` in each of the eight grant pushers, eight places a new pusher must remember. Parts 06 and 15 carry it out; the source is Bevy's own statement that query order is unspecified ([Query](https://docs.rs/bevy/latest/bevy/ecs/system/struct.Query.html)).
+- **Script order is stable-id order.** A consumer that runs scripts in the order of a queue sorts the queue by stable id before it runs it, so every producer, present or future, is covered at one point; a producer that feeds several consumers walks `Ordered`, as 02-engine-core.md, Structural rules, asks of a system that takes ids or runs scripts. Refused: `Ordered` in each of the eight grant pushers, eight places a new pusher must remember. Part 06 carried it out for the modifiers' cues and the mines (02-engine-core.md, The archetype shuffle; 04-capabilities/stats.md, A run of the starts or the expiries casts by instance); part 15 carries it out for its own; the source is Bevy's own statement that query order is unspecified ([Query](https://docs.rs/bevy/latest/bevy/ecs/system/struct.Query.html)).
 
 ## Part 2 — Plan
 
 The batches are those of Part 3, named `P<part>-B<n>`, in the order below. A batch keeps its part's files and items. Each batch ends as AGENTS.md's Workflow says: `cargo xtask check`, the tests of its packages, then `cargo xtask gate` before its commit. Waves go most impactful first. Within a wave, batches are independent unless an arrow says otherwise.
 
-2. **Wrong results in play:** P06-B1, P06-B2, P04-B1, P14-B1, P14-B2, P12-B1, P13-B1, P13-B2.
+2. **Wrong results in play:** P04-B1, P14-B1, P14-B2, P12-B1, P13-B1, P13-B2.
 3. **Threads that must not wait:** P08-B1, P08-B2; P10-B3 → P08-B3; P11-B3.
 4. **Checks that prove they ran:** P15-B1, P15-B2, P15-B3, P07-B2.
 5. **Deltas instead of rebuilds:** P02-B2 → P02-B2b, P05-B2, P05-B3, P07-B3, P07-B4, P04-B4, P10-B2, P14-B6, P14-B7, P09-B1, P08-B4, P08-B5, P08-B6.
@@ -215,7 +212,6 @@ The batches are those of Part 3, named `P<part>-B<n>`, in the order below. A bat
 Each item was seen by one reviewer in another part's scope, and the owning part's plan does not hold it.
 
 - [ ] **Script, `Ctx` is cloned per damage and per cast only to get around a borrow** (seen by 06, in `combat` and `script`). Lend it instead.
-- [ ] **Tests, the archetype shuffle runs only the goldens** (06). Run it on every scripted match, so order paths that only Zero Hour reaches are guarded. This goes with P06-B1.
 - [ ] **Docs, `docs/design/11-net-stack/time.md:189-190` holds a paragraph in the wrong place, and the `LocalTimelineShift` contract's wording is wrong** (10).
 - [ ] **Import, `client/cue_import/mod.rs:92` folds the map's name into a loss's text** (12). The map becomes a field of the loss.
 - [ ] **Import, `stages/skirmish_ai_file/mod.rs:175-178` carries the sentinel team-script strings into `stages`** (13). It takes the `Option` that P13-B4 introduces.
@@ -234,6 +230,12 @@ The user took these, each folded into its part with its options refused; the fir
 - **Change-scan measurements (P02-B8).** Measuring the passes `change-scans.md` lacks takes a profiling run, which runs only when the user asks for benches (AGENTS.md, Code). Until then the gap is an issue-log entry.
 
 ## Changed
+
+- **P06-B1, `grants.rs`, `grant_pass.rs` and `held_pass.rs`, the grant runs and the aura's visits in stable-id order.** Not taken: `ModifierCues::run` sorts its cues by carrier, modifier and source, and the cues are all a grant or an aura pass hands on in its order, as each unit's apply touches only its own modifiers and the due indexes, which order by tick and stable id; the sort at the one consumer covers both passes and every later source.
+
+- **P06-B1, the shuffle's test and the mines' order test.** The archetype shuffle runs in `ReplayRecord::tick`, after each tick of every scripted match and of each Zero Hour play under `--record`, so the replay of the unshuffled log names the tick an order reaches the state, in place of a test of its own; the proving match's shuffle test goes. The mines' order is tested by their spends' `on_damage_taken`, as `TestWeapon` has no `ends`.
+
+- **P06-B2, the test of a held hit's landing.** The mine's weapon spends its unit's life, a suicide, in place of `ends`, which `TestWeapon` has none of; the held suicide lands and `Combat::held_hits` returns to 0.
 
 - **P04-B2, `call_timers.rs`, the count of a call's timers.** A call counts the match's timers as it began, which hold what the batch's earlier calls applied, with its own sets and cancels kept in `CallTimers` on the mode's frame part, in place of the held timers plus the batch's queued names: a call's effects apply before the next call begins, so the queue of earlier calls is empty by then, and a cancel the call queued frees its name. The restore check is split into a world-free `Timers::sound`, which the bound's test reaches at `MOST + 1`, as no test mode declares 4,097 names.
 
@@ -1666,34 +1668,12 @@ Scope: `source/crates/capabilities/{combat,projectiles,abilities,items,stats}`, 
 
 Overall the part is in good shape. Damage math rounds in one named way at every step (`Rounding::NearestEven`, `Floor` where the design says "rounded down", `Ceiling` for periods). Change detection is handled with care (`set_if_neq`, `bypass_change_detection`, `Touched`). Scratch buffers live in `Local`s, data is flat (`Modifiers` keeps instances, ends and shares as three flat vectors), and no module cycles in any of the five crates.
 
-The defects trace to four root causes:
+The defects trace to two root causes:
 
-1. **Storage order leaks into script order.** Several producers walk Bevy query order or `Entity` order, not `Ordered`, and push into sequences that run scripts or take ids in push order: grant runs and their start cues, the aura pass's start cues, and the mines' damage, ends and held hits. This breaks the structural rule "a system that spends something shared, takes ids or runs scripts walks its units through `Ordered`". The archetype-shuffle test covers only the goldens, not Zero Hour's mines or upgrade starts.
-2. **Zero Hour constants are baked into a generic capability.** Three of them, and the design document sanctions two (combat.md lines 24 and 116).
-3. **Install gates are worked out by hand for each producer**, not from what fills the resource they serve. One gate misses a producer, so a held hit may never land.
-4. **Two god functions and misplaced impls:** `Striking::strike` is about 340 lines and `DamagePass::deal` about 190, and `Weapon`/`WeaponNames` impls sit in `combat_books.rs`. On top of that, the published surface is wider than its callers.
+1. **Zero Hour constants are baked into a generic capability.** Three of them, and the design document sanctions two (combat.md lines 24 and 116).
+2. **Two god functions and misplaced impls:** `Striking::strike` is about 340 lines and `DamagePass::deal` about 190, and `Weapon`/`WeaponNames` impls sit in `combat_books.rs`. On top of that, the published surface is wider than its callers.
 
 #### 2. Findings
-
-##### A. Storage order leaks into script order (determinism)
-
-- `stats/src/grants.rs:255` and `stats/src/grant_pass.rs:41`, fed by `stats/src/type_passive.rs:99`, `stats/src/action_passives.rs:82`, `stats/src/upgrade_grants.rs:64`, `stats/src/player_grants.rs:106`, `items/src/item_holds.rs:32`, `combat/src/part_hold.rs:54`, `combat/src/deployment.rs:215` and `combat/src/in_second_life.rs:30`.
-  - Lens: Correctness (determinism).
-  - Defect: each pusher iterates its query (`for … in &units`) in archetype order and opens one `GrantRun` per unit in that order. `GrantPass::run` applies the runs in push order. Each new instance whose modifier names a `start_action` pushes a `ModifierStart` cue (`stats/src/modifier_dues.rs:76`). `ModifierCues::run` (`stats/src/modifier_cues.rs:97-117`) then casts the cues "in the order they came".
-  - Effect: when a research grants an upgrade with a `start_action` to several units in one tick, the casts run in archetype order. So do the ids any spawn in them takes, and the order of their effects. Archetype order differs between a live world (table swap-removes) and a restored one, which writes entities in stable-id order (02-engine-core.md:248). Bevy promises no iteration order ([Query docs](https://dev-docs.bevyengine.org/bevy/prelude/struct.Query.html); [bevy#12400](https://www.github.com/bevyengine/bevy/pull/12400/files): "archetype ID order, but … adding and removing components moves entities around").
-  - Verdict: PLAUSIBLE. To confirm, play two units of one type that gain an upgrade whose modifier's `start_action` spawns a unit in the same tick, with one unit moved to another archetype first, and compare the spawned ids.
-- `stats/src/held_pass.rs:199` and `stats/src/held_pass.rs:257`.
-  - Lens: Correctness (determinism).
-  - Defect: the aura pass sorts `visits: Vec<Entity>` by `Entity`, not by stable id. `carried.add` for a new held instance pushes start cues in that order. Entity indices are recycled, and a restore assigns them in stable-id order, so cue order differs between a live run and a replay from a snapshot.
-  - Verdict: PLAUSIBLE. To confirm, use two units entering an aura whose modifier has a `start_action`, after an earlier despawn has recycled a lower entity index.
-- `combat/src/mines.rs:154` (`touch`), `:281` (`drain`) and `:376` (`fall`).
-  - Lens: Correctness (determinism), and a breach of the Structural rule (02-engine-core.md:208).
-  - Defect: the three systems iterate `&mut mines` in archetype order and push into four ordered sequences:
-    - Source-less upkeep damage goes into `PassQueue`. `PassQueue::begin` sorts by `(source, order)`, so every `None` source ties and keeps the archetype order. The pass then runs `on_damage_taken`, kill and takedown hooks in that order (`combat/src/pass_queue.rs:80`).
-    - `Due<ShotEnd>`, which `ShotEnd::run` runs as scripted `on_end` lists in push order (`combat/src/shot_end.rs:29`).
-    - `Due<SplashShot>`.
-    - Same-tick `HeldHits`: `hold` inserts after equal ticks, so those hits land in archetype order.
-  - Verdict: PLAUSIBLE. To confirm, use two mines of a weapon with `ends`, or with a mode `on_damage_taken` hook, after one mine toggled `Orphaned`.
 
 ##### B. Zero Hour constants in a generic capability (Direction: "A capability … names no game, genre or constant of one game")
 
@@ -1708,14 +1688,6 @@ The defects trace to four root causes:
   - Lens: Direction.
   - Defect: the idle turn back to rest is fixed at half the turn rate (`[1, 2].map(|divisor| …)`), which is `TurretAI`'s rule.
   - The design is wrong too: `docs/design/04-capabilities/combat.md:24` ("back toward 0 at half of it when idle") makes it an engine rule.
-
-##### C. Install gates worked out by hand for each producer
-
-- `combat/src/lib.rs:604-614` against `combat/src/mines.rs:395-407`.
-  - Lens: Correctness.
-  - Defect: `Hits::land_held` is installed only when `slow || direct_splash`. `Mines::fall` also fills `HeldHits`, with `HeldStrike::End` for a weapon of `ends` and `HeldStrike::Unit` for a suicide. `MineSpec` does not require a mine's weapon to splash (`combat/src/mine_spec.rs:100-112` rejects only a non-attack, a projectile and a slow weapon).
-  - Effect: in a match whose only weapon is a no-splash mine weapon with `ends` or `suicide`, the held hits never land. `HeldHits` then grows for the rest of the match, which breaks "Everything has a bound", and the ends never run.
-  - Verdict: PLAUSIBLE. To confirm, load such a mine type alone, damage it until a mine falls, and check that `Combat::held_hits(world)` stays above 0 on the following ticks.
 
 ##### D. God functions, misplaced impls, published surface
 
@@ -1767,12 +1739,6 @@ The defects trace to four root causes:
 
 ##### G. Tests
 
-- Determinism gap, the same paths as A.
-  - Lens: Tests (Gaps).
-  - Defect: no test runs mines, upgrade or aura `start_action` cues, or same-tick held hits under the archetype shuffle. The shuffle plays the goldens only (02-engine-core.md:680), and they hold none of these.
-- Never-landing gap, the same path as C.
-  - Lens: Tests (Gaps).
-  - Defect: no test plays a mine weapon of no splash that `ends` or suicides, in a match with no slow or direct-splash weapon.
 - `capabilities/capabilities/tests/stats/mod.rs:718-900`.
   - Lens: Tests (Setup).
   - Defect: the second-life and undying tests sit under `stats/`, but they test `combat/src/damage_pass.rs:358-470` and use `combat`'s fixtures. A reader of combat's tests does not find them.
@@ -1824,53 +1790,10 @@ None of these is serialized: books are package data and are not in the snapshot.
 
 ##### Root causes the target removes
 
-1. Storage order reaching script order. Script-running consumers order their own input by stable id, and the producers that feed several consumers walk `Ordered`.
-2. Game constants in a capability. They become data that the Zero Hour import writes.
-3. Hand-derived install gates. A gate is derived from the resource's producers, kept beside the resource.
-4. God functions and misplaced impls. Each step becomes its own function in the type's own file.
+1. Game constants in a capability. They become data that the Zero Hour import writes.
+2. God functions and misplaced impls. Each step becomes its own function in the type's own file.
 
 ##### Data structures
-
-```rust
-// stats/src/grants.rs — a run names its own range, so runs can be reordered.
-#[derive(Debug, Clone, Copy)]
-struct GrantRun {
-    entity: Entity,
-    unit: StableId,
-    grants: Range<u32>,   // was `start: u32`, its end read from the next run
-}
-impl Grants {
-    /// Orders the runs by unit stable id, stably, so one unit's parts keep their push order.
-    pub(crate) fn order(&mut self);
-}
-```
-
-- Invariant: runs are ordered by `unit` when `GrantPass::run` starts; it calls `order()` first.
-- Invariant: within one unit, runs keep their push order. The sort is stable (`sort_by_key`).
-
-```rust
-// stats/src/modifier_cues.rs
-pub(crate) trait ModifierCue: Copy {
-    // existing items …
-    /// Where the cue runs among the tick's: by carrier, then modifier, then source.
-    fn order(&self) -> (StableId, ModifierId, Option<StableId>);
-}
-impl<C: ModifierCue> ModifierCues<C> {
-    pub(crate) fn run(world: &mut World); // sorts its cues by `order` before it casts
-}
-```
-
-- Invariant: one instance per (carrier, id, source) (stats.md "One instance per id and source"), so the key is total and `sort_unstable_by_key` is exact.
-
-```rust
-// stats/src/held_pass.rs — visits keyed by stable id
-// Local<'_, Vec<Keyed>> (campfire_sim::Keyed { id, entity }) sorted by `id`, replacing Local<Vec<Entity>>.
-```
-
-```rust
-// combat/src/mines.rs — the three systems take Local<'_, Ordered> and walk `order.sort(…)`,
-// as Dying::die does (combat/src/dying.rs:69-77).
-```
 
 ```rust
 // combat/src/death_way_data.rs (package data) / on_death/mod.rs (spec)
@@ -1929,17 +1852,8 @@ Unchanged types are `PassQueue`, `HeldHits`, `Modifiers`, `CarriedMut`, `Weapon`
 
 ```
 World (server)                                    ownership
-├─ owns Res<Grants>
-│  ├─ owns Vec<Grant>
-│  └─ owns Vec<GrantRun{grants: Range<u32>}>     (ordered by unit before the pass)
-├─ owns Res<ModifierCues<ModifierStart>> / <ModifierExpiry>
-│  └─ owns Vec<C>                                (sorted by C::order at run)
 ├─ owns Res<ById<UnitType, Turret>>   └─ owns Turret{idle: TurnStep, swept: Ticks}
-├─ owns Res<ById<UnitType, OnDeath>>  └─ owns DeathWay{middle: MiddleShare}
-└─ HeldPass system
-   └─ owns Local<Vec<Keyed>>                     (was Local<Vec<Entity>>)
-Mines::{touch, drain, fall} systems
-   └─ owns Local<Ordered>                        (new, each)
+└─ owns Res<ById<UnitType, OnDeath>>  └─ owns DeathWay{middle: MiddleShare}
 ```
 
 All shared-ownership cases are kept, as in the table in section 3.
@@ -1947,18 +1861,6 @@ All shared-ownership cases are kept, as in the table in section 3.
 ##### Call graph (changes only)
 
 ```
-StatsSystems::Grant* → GrantPass::run(…)                          stats/grant_pass.rs
-├─ Grants::order(&mut self)                                         stats/grants.rs
-└─ for UnitGrants in &Grants → CarriedMut::apply(…)
-   └─ ModifierDues::start(id, source) → ModifierCues::push         stats/modifier_dues.rs
-StatsSystems::Start → ModifierCues::<C>::run(&mut World)            stats/modifier_cues.rs
-├─ cues.sort_unstable_by_key(C::order)
-└─ UnslottedCast::run(batch, ctx)                                   [scripts]
-CombatSystems::Strike → Mines::touch(…, Local<Ordered>)             combat/mines.rs
-├─ Ordered::sort(iter of Keyed) -> &[Keyed]                          sim
-└─ OwnShot::fire(ShotAt, (&mut Due<SplashShot>, Option<&mut Due<ShotEnd>>), &mut PassQueue, Tick)
-CombatSystems::Hits → (Hits::land_held, Hits::take_hits).chain()    combat/attacks/hits.rs
-   (installed on every server; land_held returns at once when !HeldHits::lands_by(now))
 CombatSystems::Strike → Striking::strike::<F>(…)                     combat/attacks/striking.rs
 ├─ Striking::aimed(&EntityIndex, &Query, AttackAim) -> Option<AimedAt>
 ├─ Striking::fire_projectile(ProjectileShot, &mut Shots)
@@ -1975,43 +1877,14 @@ There are no new files. `combat/src/combat_books.rs` keeps the `impl Combat` rul
 
 ##### Decisions
 
-- **Script consumers order their own input by stable id.** `ModifierCues::run` sorts by `(carrier, id, source)` and `GrantPass` orders runs by unit, so every producer, present or future, is covered at one point.
-  - Refused: `Ordered` in each of the eight grant pushers, which is eight places a new pusher must remember; that matches the Direction's "what can be forgotten is a type".
-  - Refused: relying on query order, which Bevy does not promise ([Query docs](https://dev-docs.bevyengine.org/bevy/prelude/struct.Query.html), [bevy#12400](https://www.github.com/bevyengine/bevy/pull/12400/files)).
-  - Mines are the exception, as one producer feeds four different consumers. They walk `Ordered`, as the project's own rule says (02-engine-core.md:208) and `Dying::die` does.
-  - Sorting the expiry cues too can move a golden where two units expired at different past ticks in one run; that is the one-time cost of one rule.
 - **Game timings become data the import writes.** `MiddleShare`, `idle_share` and `sweep_hold_ms`, as AGENTS.md Direction requires ("What a game expects is configuration"). The neutral defaults are a deterministic 50 % middle and an idle turn at full rate. The test packages whose deaths or turrets meet them write today's values, `[35, 65]` and `0.5`, so the batch moves no golden (AGENTS.md Workflow, Steps).
 - **`MiddleShare` comes in through its check.** `#[serde(try_from = "[u8; 2]")]` calls `MiddleShare::new`, so the file's `[35, 65]` is checked where it is read and the private fields stay private. Refused: a derived `Deserialize` of the struct, which builds an unchecked value and reads `{ least, most }`, not the pair the import writes ([serde container attributes](https://serde.rs/container-attrs.html#try_from)).
   - Refused: keeping them as constants that the design cites, which makes every game's turret and death play Zero Hour.
   - combat.md:24 and :116 change to say the import writes Zero Hour's values (`TurretAI`, `SlowDeathBehavior`).
-- **`land_held` installs on every server.** It is chained with `take_hits` inside the same `UnitGrid::before_reading`, so it adds no grid refresh, and it returns on `!lands_by(now)`.
-  - Refused: adding `|| mines` to the gate, which is one more hand-derived predicate the next producer will miss.
-  - Refused: a run condition, whose `HeldHits` read is the same cost as the early return.
 - **Steps as private associated functions over one read context (`Struck`, `AimedAt`).** This follows the project rule "Each operation has one home" and rust.md's private free and associated functions.
   - Refused: a trait of damage stages behind `dyn`, which is dynamic dispatch for a closed sequence (CLAUDE.md "A closed set is a sum type…").
 
 #### 5. Plan
-
-##### Batch 1: deterministic script order (stats, items, combat mines)
-
-Files: `stats/src/{grants.rs, grant_pass.rs, modifier_cues.rs, held_pass.rs}` and `combat/src/mines.rs`, plus tests in `capabilities/capabilities/tests/{stats,combat}`.
-
-- [ ] `stats/src/grants.rs:67-71`, `:182-196` and `:255-275`: a run's end is read from the next run, so runs cannot be reordered. Change to `GrantRun.grants: Range<u32>` and `Grants::order`.
-- [ ] `stats/src/grant_pass.rs:41`: grant runs are applied in push (archetype) order. Call `grants.order()` first.
-- [ ] `stats/src/modifier_cues.rs:97-117`: cues run in push order. Add `ModifierCue::order`, and sort in `run`.
-- [ ] `stats/src/held_pass.rs:196-200`: visits are sorted by `Entity`. Change to `Local<Vec<Keyed>>` sorted by stable id.
-- [ ] `combat/src/mines.rs:154`, `:281` and `:376`: the three systems iterate in archetype order. Add `Local<Ordered>` and walk `order.sort(…)`.
-- [ ] Tests:
-  - Extend `tests/stats/mod.rs` with two carriers of a type passive with a `start_action`, one moved to another archetype first; assert the casts run in stable-id order.
-  - Extend `tests/combat/mines.rs` with two mines of a weapon of `ends`; assert the `on_end` order follows the mines' stable ids after an archetype move.
-- [ ] Run `cargo xtask gate`. Bless the goldens if expiry order moves, and say so in the commit.
-
-##### Batch 2: held hits always land (combat)
-
-Files: `combat/src/lib.rs` and `capabilities/capabilities/tests/combat/mines.rs`.
-
-- [ ] `combat/src/lib.rs:604-614`: `land_held` is gated on `slow || direct_splash` and misses `Mines::fall`. Install `(land_held, take_hits).chain()` on every server.
-- [ ] Test: a mine weapon of no splash with `ends`, alone in the match. After a fall, `Combat::held_hits` returns to 0 the next tick and the end ran.
 
 ##### Batch 3: Zero Hour timings as data (combat, import, docs)
 
@@ -2046,7 +1919,6 @@ Files: each crate's `lib.rs`, `combat/src/assists.rs`, `combat/src/weapon/mod.rs
 #### 6. Seen outside the part
 
 - `crates/capabilities/core/script/src/scripts/ctx.rs:23`: `Ctx(Rc<CtxShared>)` with `RefCell<Frame>` is cloned per landed damage (`combat/src/damage_pass.rs:207`) and per cast (`abilities/src/casts.rs:464`, `:647`) just to hold a borrow. It is cheap, but the clone exists only to work around the borrow of `batch`.
-- `docs/design/02-engine-core.md:680`: the archetype shuffle runs only the goldens, so Zero Hour-only order dependencies (mines, upgrades with `start_action`) are unguarded.
 - `crates/sim/sim/src/due_index/mod.rs:115-124`: `take_due` orders by tick, then stable id, not by stable id alone. Consumers that run scripts in that order (expiries) inherit an order that depends on when each unit fell due.
 
 ### Part 07 — production and its kin

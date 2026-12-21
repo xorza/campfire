@@ -5,6 +5,7 @@
 // in none (07-determinism-core.md, One step: an `i128`, rounded once).
 #![warn(clippy::float_arithmetic)]
 
+mod archetype_shuffle;
 mod archetype_watch;
 mod copy_check;
 mod error;
@@ -21,6 +22,7 @@ mod replay_record;
 mod scripted;
 mod scripted_mode;
 
+pub use crate::archetype_shuffle::ArchetypeShuffle;
 pub use crate::archetype_watch::ArchetypeWatch;
 pub use crate::error::ProbeWriteError;
 pub use crate::fixed_session::FixedSession;

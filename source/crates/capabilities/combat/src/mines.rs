@@ -12,7 +12,9 @@ use campfire_declarations::ById;
 use campfire_geometry::Placed;
 use campfire_math::{Distance, Num, RngStream, Rounding, Vec3};
 use campfire_script::LivingUnit;
-use campfire_sim::{MatchRate, Position, SimComponent, SimRng, SimWorld, StableId, TickClock};
+use campfire_sim::{
+    Keyed, MatchRate, Ordered, Position, SimComponent, SimRng, SimWorld, StableId, TickClock,
+};
 use campfire_states::{NotSent, Replication};
 use campfire_stats::UnitStats;
 use campfire_units::{
@@ -62,6 +64,7 @@ pub(crate) struct Touch {
 
 /// What the touch pass reads of a mine.
 type MineUnit = (
+    Entity,
     &'static StableId,
     (
         &'static Position,
@@ -79,6 +82,7 @@ type MineUnit = (
 
 /// What the drain reads of an orphaned mine.
 type DrainedMine = (
+    Entity,
     &'static StableId,
     &'static UnitType,
     &'static Life,
@@ -87,6 +91,7 @@ type DrainedMine = (
 
 /// What the fall pass reads of a mine whose life changed.
 type FallingMine = (
+    Entity,
     &'static StableId,
     &'static Position,
     (&'static UnitType, &'static Team, Option<&'static Owner>),
@@ -129,13 +134,13 @@ impl Mines {
             Res<'_, ById<UnitType, MineSpec>>,
         ),
         (actions, weapons): (Res<'_, ActionBook>, Res<'_, ById<ActionId, Weapon>>),
-        ((mut splashes, mut ends), mut queue, mut touching): (
+        ((mut splashes, mut ends), mut queue, (mut touching, mut order)): (
             (
                 ResMut<'_, Due<SplashShot>>,
                 Option<ResMut<'_, Due<ShotEnd>>>,
             ),
             ResMut<'_, PassQueue>,
-            Local<'_, Vec<Touch>>,
+            (Local<'_, Vec<Touch>>, Local<'_, Ordered>),
         ),
         (targets, near, bodies): (
             Targets<'_, '_>,
@@ -145,14 +150,16 @@ impl Mines {
         mut mines: Query<'_, '_, MineUnit, (Without<Dead>, Without<Unfinished>, Acting)>,
     ) {
         let now = clock.start();
-        for (
-            &id,
-            (position, body, tags),
-            (&unit_type, &team, owner),
-            (stats, life, orphan),
-            mut mines,
-        ) in &mut mines
-        {
+        let ordered = mines.iter().map(|(entity, &id, ..)| Keyed { id, entity });
+        for &Keyed { entity, .. } in order.sort(ordered) {
+            let (
+                _,
+                &id,
+                (position, body, tags),
+                (&unit_type, &team, owner),
+                (stats, life, orphan),
+                mut mines,
+            ) = mines.get_mut(entity).expect("a mine of the order");
             let spec = specs
                 .get(unit_type)
                 .expect("a unit of mines is of a type of a mine");
@@ -273,12 +280,15 @@ impl Mines {
             Res<'_, MatchRate>,
             Res<'_, ById<UnitType, MineSpec>>,
         ),
-        mut queue: ResMut<'_, PassQueue>,
+        (mut queue, mut order): (ResMut<'_, PassQueue>, Local<'_, Ordered>),
         mut mines: Query<'_, '_, DrainedMine, (With<Orphaned>, Without<Dead>)>,
     ) {
         let now = clock.start();
         let hz = Num::from_int(NonZeroI64::from(rate.hz()).get()).expect("a tick rate is a number");
-        for (&id, &unit_type, &life, mut mines) in &mut mines {
+        let ordered = mines.iter().map(|(entity, &id, ..)| Keyed { id, entity });
+        for &Keyed { entity, .. } in order.sort(ordered) {
+            let (_, &id, &unit_type, &life, mut mines) =
+                mines.get_mut(entity).expect("a mine of the order");
             let spec = specs
                 .get(unit_type)
                 .expect("a unit of mines is of a type of a mine");
@@ -368,12 +378,15 @@ impl Mines {
             Res<'_, SimRng>,
             Res<'_, ById<UnitType, MineSpec>>,
         ),
-        weapons: Res<'_, ById<ActionId, Weapon>>,
+        (weapons, mut order): (Res<'_, ById<ActionId, Weapon>>, Local<'_, Ordered>),
         mut held: ResMut<'_, HeldHits>,
         mut mines: Query<'_, '_, FallingMine, (Changed<Life>, Without<Dead>)>,
     ) {
         let now = clock.start();
-        for (&id, position, (&unit_type, &team, owner), (stats, &life), mut mines) in &mut mines {
+        let ordered = mines.iter().map(|(entity, &id, ..)| Keyed { id, entity });
+        for &Keyed { entity, .. } in order.sort(ordered) {
+            let (_, &id, position, (&unit_type, &team, owner), (stats, &life), mut mines) =
+                mines.get_mut(entity).expect("a mine of the order");
             let spec = specs
                 .get(unit_type)
                 .expect("a unit of mines is of a type of a mine");

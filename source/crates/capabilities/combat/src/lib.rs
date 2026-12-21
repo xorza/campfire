@@ -531,7 +531,7 @@ impl Module for Combat {
     /// the server, despawns no unit, forgets no attacker it never held, pays no toggle and counts
     /// no streak; it predicts a respawn that is due. The server gives each shot of a weapon of
     /// barrels its launch once it struck, and sets off each mine at the units that touch it after
-    /// the strikes. The turrets' aim, the slow weapons' hits, the pay of toggles that cost an
+    /// the strikes. The turrets' aim, the pay of toggles that cost an
     /// attack, the barrels, the mines, the streaks and the target gains install only in a match
     /// whose books have them, and so do the death actions (02-engine-core.md, Books before the
     /// install).
@@ -539,9 +539,6 @@ impl Module for Combat {
         let turrets = cx
             .book::<ById<UnitType, Turret>>()
             .is_some_and(|turrets| !turrets.is_empty());
-        let slow = cx
-            .book::<ById<ActionId, Weapon>>()
-            .is_some_and(|weapons| weapons.values().any(Weapon::is_slow));
         let direct_splash = cx.book::<ById<ActionId, Weapon>>().is_some_and(|weapons| {
             weapons
                 .values()
@@ -598,20 +595,14 @@ impl Module for Combat {
             Starts::start_attacks::<ClientForm>,
         );
         cx.add(CombatSystems::Respawn, Dying::respawn);
-        // A slow weapon's hits land, a splash's as it reads the grid, before the deliveries', as
-        // a detonation's, whose weapon splashes at once (04-capabilities/combat.md, A detonation
-        // is an effect).
-        if slow || direct_splash {
-            cx.server(
-                CombatSystems::Hits,
-                UnitGrid::before_reading((Hits::land_held, Hits::take_hits).chain()),
-            );
-        } else {
-            cx.server(
-                CombatSystems::Hits,
-                UnitGrid::before_reading(Hits::take_hits),
-            );
-        }
+        // The held hits land, a splash's as it reads the grid, before the deliveries', as a
+        // detonation's, whose weapon splashes at once (04-capabilities/combat.md, A detonation is
+        // an effect): on every server, as a slow weapon, a splash and a mine's fall each hold
+        // them, and a tick of none returns at once.
+        cx.server(
+            CombatSystems::Hits,
+            UnitGrid::before_reading((Hits::land_held, Hits::take_hits).chain()),
+        );
         // A mine's life falls or rises as the tick's damage and heals are dealt.
         if mines {
             cx.server(

@@ -223,7 +223,10 @@ fn abilities_match() -> Match {
 
 /// A match of stats, combat and abilities whose modifiers, by name in package 0, run
 /// `source`, as `scripted` declares them.
-fn abilities_match_with_modifiers(source: &str, modifiers: &[(&str, ModifierData)]) -> Match {
+pub(crate) fn abilities_match_with_modifiers(
+    source: &str,
+    modifiers: &[(&str, ModifierData)],
+) -> Match {
     let declared = [Capability::Stats, Capability::Combat, Capability::Abilities];
     let mut game = Abilities::match_of(ScriptLimits::ROOMY, &declared);
     Abilities::load_stats(&mut game);

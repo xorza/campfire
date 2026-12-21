@@ -38,8 +38,8 @@ use campfire_stats::{
 use campfire_units::internals::Spawn;
 use campfire_units::{Dead, Life, Owner, TagData, UnitTypeCore, Units};
 use campfire_values::{
-    Block, DamageKind, DeathKind, FilterData, ModifierId, Number, PackageIndex, Rank, Ranked, Stat,
-    Team, TrackId, TypeScope, UnitTags,
+    Block, DamageKind, DeathKind, FilterData, ModifierId, Number, PackageIndex, PackagePath, Rank,
+    Ranked, Stat, Team, TrackId, TypeScope, UnitTags,
 };
 
 use crate::abilities::{
@@ -1122,6 +1122,57 @@ fn a_modifier_s_start_casts_its_action_once_from_its_source_or_its_carrier() {
     let (unbranded, branded) = ([false, false], [true, true]);
     assert_eq!(ticks, [unbranded, unbranded, unbranded, branded, branded]);
     assert!(Abilities::failed_calls(&mut game).is_empty());
+}
+
+#[test]
+fn modifiers_starts_cast_by_their_carriers_ids_not_the_order_they_came_in() {
+    // A mark of no source whose start casts `mark`, whose resolve fails: the failures list the
+    // casts in the order they ran. Three carriers take it in one tick, the highest id first.
+    let mark = ModifierData {
+        start_action: Some(DeclaredName::new("mark").unwrap()),
+        ..scripted(None, &[])
+    };
+    let mut game = abilities_match_with_modifiers("", &[("marked", mark)]);
+    let failing = r#"fn on_resolve(ctx, caster, target) { throw "mark"; }"#;
+    let script = Units::compile_hooked(&mut game, failing).unwrap();
+    let all = Targeting::Unit(vec![FilterData::parse("all").unwrap()]);
+    let mut data = ActionData {
+        section: Box::new(StartActionData::default()),
+        ..ActionData::of(all, CastData::default())
+    };
+    data.keys.script = Some(PackagePath::parse("scripts/mark.rhai").unwrap());
+    let action = Actions::load(
+        &mut game,
+        PackageIndex::MODE,
+        "mark",
+        &data,
+        Some(script),
+        1,
+    );
+    let marked = Stats::modifier(&game, PackageIndex::MODE, "marked").unwrap();
+    ById::<ModifierId, ModifierActions>::amend(&mut game, |_, book| {
+        let actions = ModifierActions {
+            interval: None,
+            start: Some(action.unwrap()),
+            expire: None,
+        };
+        book.set(marked, actions);
+    });
+    let carriers = [0, 3, 6].map(|x| {
+        Spawn::named(&game, "caster", (x, 0, 0))
+            .team(Team::new(0))
+            .place(&mut game)
+    });
+    assert!(carriers.is_sorted());
+    for &carrier in carriers.iter().rev() {
+        Stats::apply(&mut game, carrier, marked, None);
+    }
+    game.step();
+    let resolve = Release::hook("on_resolve");
+    assert_eq!(
+        Abilities::calls(&mut game),
+        carriers.map(|carrier| (carrier, resolve))
+    );
 }
 
 #[test]

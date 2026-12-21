@@ -1,25 +1,34 @@
 //! A type's mine (04-capabilities/combat.md, A mine is a unit its toucher sets off).
 
+use campfire_abilities::Abilities;
 use campfire_math::Distance;
 use campfire_names::Filters;
 use campfire_units::Orphaned;
 
 use super::*;
+use crate::abilities::{abilities_match_with_modifiers, scripted};
 
 /// A weapon of 10 damage: of a splash of 3 m to every enemy when `splash`, else to the unit it
 /// strikes.
 fn mine_weapon(game: &mut Match, splash: bool) -> ActionId {
     let splash = splash.then(|| Splash::new(Num::int(3), Filter::of_match(game, "enemies"), true));
     let weapon = TestWeapon {
-        damage: WeaponDamage::amount([Num::int(10)]),
         splash: splash.map(Option::unwrap),
+        ..weapon_of_ten(game)
+    };
+    Combat::add_weapon(game, weapon)
+}
+
+/// A weapon of 10 damage to the unit it strikes, at an enemy.
+fn weapon_of_ten(game: &Match) -> TestWeapon {
+    TestWeapon {
+        damage: WeaponDamage::amount([Num::int(10)]),
         ..TestWeapon::new(
             Filter::of_match_relations(game, RelationSet::Enemies),
             ActionRange::meters(Num::ZERO),
             Ticks::ZERO,
         )
-    };
-    Combat::add_weapon(game, weapon)
+    }
 }
 
 /// A field of 4 mines of `weapon` at the origin of team 0, of a body of radius 2 and 100 life,
@@ -208,4 +217,59 @@ fn an_orphaned_mine_of_a_drain_ditches_the_mines_it_drains_and_keeps_no_least() 
     game.run_until(11);
     assert_eq!(healths(&game, [mine, toucher]), [0, 90]);
     assert!(game.get::<Dead>(game.unit_entity(mine)).is_some());
+}
+
+#[test]
+fn mines_spend_their_life_in_stable_id_order_whatever_their_archetypes() {
+    // Two fields at the origin, each touched by the enemy in tick 0, so each spends its life by a
+    // damage of no source, whose hook fails: the failures list the spends in the order the pass
+    // dealt them, which is the order the mines met their toucher. The lower id's part, inserted
+    // after the higher id's spawn, puts it in a later archetype, which a query meets after.
+    let log = r#"fn on_damage_taken(ctx, m, d) { throw "taken"; }"#;
+    let mut game = abilities_match_with_modifiers(log, &[("log", scripted(None, &[]))]);
+    let weapon = mine_weapon(&mut game, false);
+    let [first, ..] = place_mine(&mut game, weapon, None, None);
+    let mine = *game.part::<UnitType>(first);
+    let second = Spawn::of(mine, (0, 0, 0)).place(&mut game);
+    assert!(first < second);
+    for mine in [first, second] {
+        Abilities::give(&mut game, mine, "log");
+    }
+    game.insert_parts(first, Apart);
+    game.step();
+    let taken = Release::hook("on_damage_taken");
+    assert_eq!(
+        Abilities::calls(&mut game),
+        [(first, taken), (second, taken)]
+    );
+    assert_eq!(healths(&game, [first, second]), [75, 75]);
+}
+
+#[test]
+fn a_mine_of_no_splash_lands_the_suicide_its_fall_holds() {
+    // A weapon of no splash that spends 5 of its unit's life: alone in the match, nothing but the
+    // mine's fall holds a hit. 30 of damage takes it to 70, ⌈4 · 70 / 100⌉ = 3 mines; the one it
+    // lost holds its suicide, which lands in the next tick, the mine at 65, ⌈4 · 65 / 100⌉ = 3.
+    let mut game = fight_match();
+    let weapon = TestWeapon {
+        suicide: Some(Num::int(5)),
+        ..weapon_of_ten(&game)
+    };
+    let weapon = Combat::add_weapon(&mut game, weapon);
+    let [mine, toucher, ..] = place_mine(&mut game, weapon, None, None);
+    move_to(&mut game, toucher, (0, 0, 20));
+    game.run_until(1);
+    Combat::damage(&mut game, None, mine, 30, DamageCause::Upkeep);
+    game.run_until(2);
+    assert_eq!(healths(&game, [mine]), [70]);
+    assert_eq!(
+        (game.part::<Mines>(mine).left(), Combat::held_hits(&game)),
+        (3, 1)
+    );
+    game.run_until(3);
+    assert_eq!(healths(&game, [mine]), [65]);
+    assert_eq!(
+        (game.part::<Mines>(mine).left(), Combat::held_hits(&game)),
+        (3, 0)
+    );
 }
