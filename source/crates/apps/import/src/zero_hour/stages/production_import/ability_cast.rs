@@ -319,7 +319,7 @@ impl AbilityEffect {
 impl AbilityCast {
     /// Its keys, cast while its unit's tags pass `when`, its name `message`, none for an action no
     /// button shows.
-    pub(crate) fn keys(&self, when: Option<TagFilterData>, message: Option<&str>) -> ActionKeys {
+    pub(crate) fn keys(&self, when: Option<TagFilterData>, message: Option<&TextId>) -> ActionKeys {
         let ms = |ms: u64| {
             let ms = i64::try_from(ms).expect("a time the import holds");
             (ms > 0).then(|| Ranked::One(Number::from(ms)))
@@ -338,7 +338,7 @@ impl AbilityCast {
         // (04-capabilities/actions.md, An action may start cooling).
         let charges = self.reload_ms > 0 && self.kind == AbilityKind::Cast;
         ActionKeys {
-            name: message.and_then(TextId::new),
+            name: message.cloned(),
             range: Some(Ranked::One(RangeField::Range(self.range))),
             windup_ms: ms(self.windup_ms),
             cooldown_ms: ms(u64::from(self.reload_ms)),

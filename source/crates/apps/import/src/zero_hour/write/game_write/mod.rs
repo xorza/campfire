@@ -116,8 +116,8 @@ use crate::zero_hour::stages::upgrade_import::{UpgradeImport, UpgradeSources};
 use crate::zero_hour::stages::veterancy_import::VeterancyImport;
 use crate::zero_hour::types::import_names::ImportNames;
 use crate::zero_hour::types::import_team::SLOTS;
+use crate::zero_hour::types::mode_texts::ModeTexts;
 use crate::zero_hour::types::stores::Stores;
-use crate::zero_hour::types::text_pattern::TextPattern;
 use crate::zero_hour::types::unit_types::{ImportedTypes, WrittenUnits};
 use crate::zero_hour::write::game_write::texture_write::TextureWrite;
 use crate::zero_hour::write::rules_package;
@@ -193,7 +193,7 @@ struct WrittenMaps {
     roads: BTreeMap<MapName, RoadPieces>,
     bridges: BTreeMap<MapName, MapBridgeCounts>,
     textures: BTreeSet<ArchivePath>,
-    texts: BTreeMap<String, TextPattern>,
+    texts: ModeTexts,
     /// The modifiers of the upgrades the maps' objects are given.
     granted: BTreeSet<DeclaredName>,
 }
@@ -274,7 +274,7 @@ impl<'r> GameWrite<'r> {
             .filter(|button| button.place.is_some())
             .cloned()
             .collect();
-        let production = ProductionImport::of(cx, &added)?;
+        let mut production = ProductionImport::of(cx, &added)?;
         let crates = CrateImport::plan(game, &mut names, &mut stores.losses)?;
         WeaponEnd::plan(game, &mut names)?;
         Ejection::plan(game, &mut names)?;
@@ -414,6 +414,11 @@ impl<'r> GameWrite<'r> {
         let priority = rules_package::priority(game.ai.priority_step)?;
         let type_modifiers =
             types.modifiers(&game.names, &mut stores.modifiers, &mut stores.additions)?;
+        let mut texts = std::mem::take(&mut production.texts);
+        texts.extend(panel.texts);
+        texts.extend(layout_texts);
+        texts.extend(maps.texts);
+        texts.extend(std::mem::take(&mut effects.cues.texts));
         let mode = ModeImport {
             start: &start,
             colors: &colors,
@@ -439,17 +444,7 @@ impl<'r> GameWrite<'r> {
             cues: &effects.cues,
         };
         let units = types.units_file(&stores.additions, &type_modifiers, &game.names);
-        self.write_mode(
-            mode,
-            &units,
-            &[
-                &production.texts,
-                &panel.texts,
-                &layout_texts,
-                &maps.texts,
-                &effects.cues.texts,
-            ],
-        )?;
+        self.write_mode(mode, &units, &texts)?;
         let package = self.writer.finish()?;
         Ok(GameWritten {
             package,
@@ -551,7 +546,7 @@ impl<'r> GameWrite<'r> {
             roads: BTreeMap::new(),
             bridges: BTreeMap::new(),
             textures: BTreeSet::new(),
-            texts: BTreeMap::new(),
+            texts: ModeTexts::default(),
             granted: BTreeSet::new(),
         };
         let mut paths = BTreeMap::<MapName, ArchivePath>::new();
@@ -659,14 +654,14 @@ impl<'r> GameWrite<'r> {
                 written.scripts.insert(name.clone(), file);
             }
             if let Some(starts) = imported.starts {
-                let id = format!("map-{name}");
+                let id = TextId::new(&format!("map-{name}"))
+                    .expect("`map-` and a map's name are a text's id");
                 let shown = (file.name.as_deref()).and_then(|label| game.strings.get(label));
                 let text = shown.unwrap_or(&map.dir).to_owned();
                 written.texts.insert(id.clone(), text.into());
                 let picture = map.picture();
                 let picture = self.install.contains(&picture).then_some(picture);
                 let drawn = (picture.as_ref()).map(game_path::texture).transpose()?;
-                let id = TextId::new(&id).expect("`map-` and a map's name are a text's id");
                 let preview = MapPreview::new(id, starts.size, drawn, starts.starts)
                     .expect("a skirmish map's starts are some, on its play area");
                 self.writer
@@ -970,7 +965,7 @@ impl<'r> GameWrite<'r> {
         sources: ShellSources<'_>,
         panels: &mut Panels,
         losses: &mut LossLog,
-    ) -> Result<BTreeMap<String, TextPattern>, ZeroHourError> {
+    ) -> Result<ModeTexts, ZeroHourError> {
         let Panels {
             panel,
             hud,
@@ -984,7 +979,7 @@ impl<'r> GameWrite<'r> {
             strings: &game.strings,
             panel,
             losses,
-            texts: BTreeMap::new(),
+            texts: ModeTexts::default(),
         };
         if let Some(layouts) = &game.end_layouts {
             let end = EndImport::convert(layouts, game, &mut import)?;
@@ -1527,7 +1522,7 @@ impl<'r> GameWrite<'r> {
         &mut self,
         mode: ModeImport<'_>,
         units: &WrittenUnits,
-        texts: &[&BTreeMap<String, TextPattern>],
+        texts: &ModeTexts,
     ) -> Result<(), ZeroHourError> {
         self.writer
             .write(ModeFile::path(), mode.data().as_bytes())?;

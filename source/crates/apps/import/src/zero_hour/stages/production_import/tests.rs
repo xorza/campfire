@@ -30,7 +30,7 @@ use crate::zero_hour::loss::hole_drop_cause::HoleDropCause;
 use crate::zero_hour::loss::import_loss::ImportLoss;
 use crate::zero_hour::loss::variation_drop_cause::VariationDropCause;
 use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
-use crate::zero_hour::samples::declared;
+use crate::zero_hour::samples::{declared, text_id};
 use crate::zero_hour::stages::combat_import::CombatImport;
 use crate::zero_hour::stages::production_import::ability_cast::{
     AbilityEffect, AbilityKind, EffectCase, Persistence, Spending,
@@ -856,7 +856,7 @@ fn a_dropped_button_leaves_no_type_text_or_science_and_a_button_twice_gives_its_
     assert_eq!(types, ["center", "jeep"]);
     let actions: Vec<&str> = import.actions.keys().map(DeclaredName::as_str).collect();
     assert_eq!(actions, ["train_jeep"]);
-    let texts: Vec<&str> = import.texts.keys().map(String::as_str).collect();
+    let texts: Vec<&str> = import.texts.iter().map(|(id, _)| id.as_str()).collect();
     assert_eq!(texts, ["action-train-jeep"]);
     assert_eq!(import.sciences, BTreeSet::from(["SCIENCE_Jeep".to_owned()]));
     let center = TypeName::named("center");
@@ -1199,7 +1199,7 @@ fn an_overcharge_is_a_toggle_of_its_plant_that_drains_its_life_and_holds_its_bon
         let id = declared(&format!("overcharge_{plant}"));
         let commands = produced.stores.additions.commands(&TypeName::named(plant));
         assert_eq!(commands, std::slice::from_ref(&id), "{plant}");
-        let message = format!("action-overcharge-{plant}");
+        let message = text_id(&format!("action-overcharge-{plant}"));
         let expected = ImportedAction {
             keys: made.keys(&names.life, &message),
             made: MadeSection::Toggle,
@@ -2670,7 +2670,7 @@ fn a_power_of_a_marker_s_burst_is_a_cast_of_its_building_and_its_sciences_raise_
         public: true,
     };
     let expected = ImportedAction {
-        keys: cast.keys(Some(names.when()), shared, "action-power-repair"),
+        keys: cast.keys(Some(names.when()), shared, &text_id("action-power-repair")),
         made: MadeSection::Cast(cast),
     };
     assert_eq!(import.actions[&id], expected);
@@ -2758,7 +2758,7 @@ fn a_power_of_a_marker_s_burst_is_a_cast_of_its_building_and_its_sciences_raise_
             }),
         );
     let expected = ImportedAction {
-        keys: cast.keys(Some(held), own, "action-power-scan"),
+        keys: cast.keys(Some(held), own, &text_id("action-power-scan")),
         made: MadeSection::Cast(cast),
     };
     assert_eq!(import.actions[&scan], expected);
@@ -2903,7 +2903,7 @@ fn a_power_of_a_marker_s_weapon_bonus_lands_its_level_s_area_of_a_timed_modifier
         public: false,
     };
     let expected = ImportedAction {
-        keys: cast.keys(Some(names.when()), reload, "action-power-frenzy"),
+        keys: cast.keys(Some(names.when()), reload, &text_id("action-power-frenzy")),
         made: MadeSection::Cast(cast),
     };
     assert_eq!(import.actions[&id], expected);
@@ -3050,7 +3050,11 @@ fn a_power_of_a_marker_s_stealth_grant_lands_an_area_of_a_modifier_of_no_end() {
         public: false,
     };
     let expected = ImportedAction {
-        keys: cast.keys(Some(names.when()), reload, "action-power-scrambler"),
+        keys: cast.keys(
+            Some(names.when()),
+            reload,
+            &text_id("action-power-scrambler"),
+        ),
         made: MadeSection::Cast(cast),
     };
     assert_eq!(import.actions[&id], expected);
@@ -3171,7 +3175,7 @@ fn a_cash_hack_is_a_steal_of_its_level_and_a_bounty_an_upgrade_of_its_center() {
         holder: CooldownHolder::Player,
         public: false,
     };
-    let keys = cast.keys(Some(names.when()), reload, "action-power-hack");
+    let keys = cast.keys(Some(names.when()), reload, &text_id("action-power-hack"));
     assert_eq!(
         keys.targeting,
         Targeting::Unit(vec![
@@ -3332,7 +3336,7 @@ fn a_spy_power_gives_its_caster_the_tag_of_its_spy_for_its_base_time() {
         holder: CooldownHolder::Unit,
         public: false,
     };
-    let keys = cast.keys(None, reload, "action-power-spy");
+    let keys = cast.keys(None, reload, &text_id("action-power-spy"));
     assert_eq!(keys.targeting, Targeting::None);
     let expected = ImportedAction {
         keys,
@@ -3599,7 +3603,11 @@ fn a_power_of_a_list_of_units_spawns_its_level_s_count_at_its_aim() {
     };
     let names = PowerNames::of("Ambush").unwrap();
     let expected = ImportedAction {
-        keys: cast.keys(Some(names.when()), reload(240_000), "action-power-ambush"),
+        keys: cast.keys(
+            Some(names.when()),
+            reload(240_000),
+            &text_id("action-power-ambush"),
+        ),
         made: MadeSection::Cast(cast),
     };
     assert_eq!(import.actions[&ambush], expected);
@@ -3644,7 +3652,11 @@ fn a_power_of_a_list_of_units_spawns_its_level_s_count_at_its_aim() {
     });
     let keys = ActionKeys {
         cooldown_of: Some(ambush),
-        ..cast.keys(Some(names.when()), reload(240_000), "action-power-ambush-2")
+        ..cast.keys(
+            Some(names.when()),
+            reload(240_000),
+            &text_id("action-power-ambush-2"),
+        )
     };
     let expected = ImportedAction {
         keys,
@@ -3665,7 +3677,11 @@ fn a_power_of_a_list_of_units_spawns_its_level_s_count_at_its_aim() {
         open_within: None,
     });
     let expected = ImportedAction {
-        keys: cast.keys(Some(names.when()), reload(90_000), "action-power-drone"),
+        keys: cast.keys(
+            Some(names.when()),
+            reload(90_000),
+            &text_id("action-power-drone"),
+        ),
         made: MadeSection::Cast(cast),
     };
     assert_eq!(import.actions[&drone], expected);
@@ -3747,7 +3763,7 @@ fn a_construct_power_is_a_build_of_its_start_that_lives_its_time_and_becomes_its
     let names = PowerNames::of("Sneak").unwrap();
     let keys = ActionKeys {
         windup_ms: Some(Ranked::One(Number::from(0))),
-        ..reload.keys(Some(names.when()), "action-power-sneak")
+        ..reload.keys(Some(names.when()), &text_id("action-power-sneak"))
     };
     let build = BuildData {
         unit_type: declared("start"),
@@ -3869,7 +3885,7 @@ fn a_power_whose_list_orders_an_attack_is_a_cast_of_its_buildings_attack_under_i
         public: true,
     };
     let expected = ImportedAction {
-        keys: cast.keys(None, own, "action-power-storm"),
+        keys: cast.keys(None, own, &text_id("action-power-storm")),
         made: MadeSection::Cast(cast),
     };
     assert_eq!(produced.import.actions[&id], expected);
@@ -4006,7 +4022,7 @@ fn a_power_whose_list_fires_a_neutron_missile_is_a_cast_of_the_missile_whose_end
         public: true,
     };
     let expected = ImportedAction {
-        keys: cast.keys(None, own, "action-power-nuke"),
+        keys: cast.keys(None, own, &text_id("action-power-nuke")),
         made: MadeSection::Cast(cast),
     };
     assert_eq!(produced.import.actions[&id], expected);
@@ -4136,7 +4152,7 @@ fn a_cannons_power_is_a_cast_of_its_beam_which_its_building_drives() {
         public: true,
     };
     let expected = ImportedAction {
-        keys: cast.keys(None, own, "action-power-uplink"),
+        keys: cast.keys(None, own, &text_id("action-power-uplink")),
         made: MadeSection::Cast(cast),
     };
     assert_eq!(produced.import.actions[&id], expected);
@@ -4552,7 +4568,7 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
         public: false,
     };
     let expected = ImportedAction {
-        keys: shared.keys(Some(carpet.when()), "action-power-carpet"),
+        keys: shared.keys(Some(carpet.when()), &text_id("action-power-carpet")),
         made: MadeSection::Strike(PowerStrike::new(vec![run.clone()], Vec::new())),
     };
     assert_eq!(import.actions[&carpet.id], expected);

@@ -799,11 +799,11 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
     assert_eq!(format!("{actions:#?}"), format!("{expected:#?}"));
     // The names, of the string table's labels, their hotkeys' markers dropped and `&&` an
     // `&`, braces escaped as Fluent reads them; the power plant's, the ranger's and the
-    // pathfinder's labels the table lacks, so their objects' names; the dozer's description, its
-    // second line indented; then the chat's labels, the control bar's lines, the money's of its
-    // format string and the site's, whose label the table lacks, of its percent alone, the
-    // labels the end's windows show, and the texts of the setup's rows, none of them in the
-    // table.
+    // pathfinder's labels the table lacks, so their objects' names; then, by their ids, the
+    // chat's labels, the control bar's lines, the money's of its format string and the site's,
+    // whose label the table lacks, of its percent alone, the labels the end's windows show, the
+    // texts of the setup's rows, none of them in the table, and the dozer's description, its
+    // second line indented.
     let apart: Vec<String> = (1..=48)
         .map(|place| format!("team-apart-{place} = Apart {place}\n"))
         .collect();
@@ -826,7 +826,6 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
          action-train-americainfantrypathfinder = AmericaInfantryPathfinder\n\
          action-train-americainfantryranger = AmericaInfantryRanger\n\
          action-train-americavehicledozer = Dozer\n\
-         tip-action-train-americavehicledozer = Builds structures\n    Repairs them\n\
          chat-allies = Allies\nchat-everyone = Everyone\n\
          control-bar-funds = $ { $money }\ncontrol-bar-site = { $percent }\n\
          diplomacy-alive = PlayerAlive\ndiplomacy-dead = PlayerDead\n\
@@ -850,7 +849,8 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
          setup-team-1 = 1\n\
          setup-team-2 = 2\n\
          setup-team-3 = 3\n\
-         setup-team-4 = 4\n"
+         setup-team-4 = 4\n\
+         tip-action-train-americavehicledozer = Builds structures\n    Repairs them\n"
     );
     // The buttons dropped, each by its cause, in the order the sets are read: the dozer's, then
     // the barracks', which the dozer's set makes, the research of no upgrade last.

@@ -1,6 +1,7 @@
 use super::*;
 use crate::zero_hour::format::wnd::wnd_file::WndFile;
 use crate::zero_hour::format::wnd::wnd_file::samples::{self, banner, score_screen};
+use crate::zero_hour::samples::text_id;
 use crate::zero_hour::stages::layout_import::samples::{Sources, causes, sign};
 
 fn layout(text: &str) -> ArchiveLayout {
@@ -115,13 +116,13 @@ fn a_layout_converts_its_windows_images_and_texts_and_drops_what_the_client_does
     );
     assert_eq!(
         texts,
-        BTreeMap::from([
+        ModeTexts::from([
             (
-                "label-gui-mainmenu".to_owned(),
+                text_id("label-gui-mainmenu"),
                 TextPattern::from("Main Menu")
             ),
             (
-                "label-gui-unitsbuilt".to_owned(),
+                text_id("label-gui-unitsbuilt"),
                 TextPattern::from("Units Built")
             ),
         ])

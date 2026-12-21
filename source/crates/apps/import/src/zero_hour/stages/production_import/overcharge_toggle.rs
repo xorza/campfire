@@ -39,14 +39,14 @@ impl OverchargeToggle {
     }
 
     /// Its keys: no target, its name `message`, and its drain of the pool `life`.
-    pub(crate) fn keys(&self, life: &DeclaredName, message: &str) -> ActionKeys {
+    pub(crate) fn keys(&self, life: &DeclaredName, message: &TextId) -> ActionKeys {
         let share = |share: Num| Ranked::One(Number::Value(Scalar::Decimal(share)));
         let cost = SecondCost::Share(ShareCost {
             share: share(self.drain),
             off_below: self.floor.map(share),
         });
         ActionKeys {
-            name: TextId::new(message),
+            name: Some(message.clone()),
             toggle: Some(Toggle::CostPerSecond(BTreeMap::from([(
                 life.clone(),
                 cost,

@@ -1,4 +1,3 @@
-use std::collections::BTreeMap;
 use std::num::NonZeroU16;
 
 use campfire_client_files::{
@@ -23,6 +22,7 @@ use crate::zero_hour::loss::panel_drop_cause::PanelDropCause;
 use crate::zero_hour::loss::window_drop_cause::WindowDropCause;
 use crate::zero_hour::rules::archive_layout::ArchiveLayout;
 use crate::zero_hour::stages::panel_import::PanelImport;
+use crate::zero_hour::types::mode_texts::ModeTexts;
 use crate::zero_hour::types::text_pattern::TextPattern;
 
 /// The conversion of the game's window layouts to the client's (09-zero-hour.md, A layout
@@ -37,7 +37,7 @@ pub(crate) struct LayoutImport<'a, F> {
     pub(crate) strings: &'a StringTable,
     pub(crate) panel: &'a mut PanelImport,
     pub(crate) losses: &'a mut LossLog,
-    pub(crate) texts: BTreeMap<String, TextPattern>,
+    pub(crate) texts: ModeTexts,
 }
 
 /// The left margin of a static text not centered, `TextData::leftMargin`'s 7 pixels.
@@ -654,7 +654,7 @@ impl<F: Fn(&str) -> Option<ArchivePath>> LayoutImport<'_, F> {
             self.drop(window, WindowDropCause::Label);
             return None;
         };
-        self.texts.insert(id.to_string(), text.into());
+        self.texts.insert(id.clone(), text.into());
         Some(id)
     }
 
@@ -663,7 +663,7 @@ impl<F: Fn(&str) -> Option<ArchivePath>> LayoutImport<'_, F> {
     pub(crate) fn row_text(&mut self, id: TextId, label: &str) -> TextId {
         let own = || label.split_once(':').map_or(label, |(_, own)| own);
         let text = self.strings.get(label).unwrap_or_else(own);
-        self.texts.insert(id.to_string(), text.into());
+        self.texts.insert(id.clone(), text.into());
         id
     }
 
@@ -683,7 +683,7 @@ impl<F: Fn(&str) -> Option<ArchivePath>> LayoutImport<'_, F> {
                 (self.losses).drop(Dropped::of(label, PanelDropCause::LineText));
                 TextPattern::arguments(arguments)
             });
-        self.texts.insert(id.to_string(), pattern);
+        self.texts.insert(id.clone(), pattern);
         id
     }
 
@@ -730,7 +730,7 @@ fn drawn(icons: ByState<Option<PanelIcon>>) -> ByState<WindowDraw> {
 
 #[cfg(test)]
 pub(crate) mod samples {
-    use std::collections::BTreeMap;
+    use crate::zero_hour::types::mode_texts::ModeTexts;
 
     use campfire_client_files::{PanelIcon, PixelRect};
     use campfire_values::PackagePath;
@@ -778,7 +778,7 @@ pub(crate) mod samples {
                 strings: &self.strings,
                 panel,
                 losses,
-                texts: BTreeMap::new(),
+                texts: ModeTexts::default(),
             }
         }
     }

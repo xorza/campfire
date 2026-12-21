@@ -118,10 +118,10 @@ impl PowerReload {
     /// as it comes and waits while it is disabled (04-capabilities/actions.md, An action may start
     /// cooling), and every player sees it under `PublicTimer` (04-capabilities/actions.md, A
     /// cooldown may be public).
-    pub(crate) fn keys(self, when: Option<TagFilterData>, message: &str) -> ActionKeys {
+    pub(crate) fn keys(self, when: Option<TagFilterData>, message: &TextId) -> ActionKeys {
         let own = self.holder == CooldownHolder::Unit;
         ActionKeys {
-            name: TextId::new(message),
+            name: Some(message.clone()),
             range: Some(Ranked::One(RangeField::Range(ActionRange::Global))),
             cooldown_ms: Some(Ranked::One(Number::from(i64::from(self.reload_ms)))),
             cooldown_holder: self.holder,
@@ -223,7 +223,7 @@ impl PowerCast {
         &self,
         when: Option<TagFilterData>,
         reload: PowerReload,
-        message: &str,
+        message: &TextId,
     ) -> ActionKeys {
         let params = match self {
             Self::Heal { stat, .. } => {

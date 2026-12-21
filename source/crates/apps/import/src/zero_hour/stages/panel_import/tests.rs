@@ -2,6 +2,8 @@ use campfire_values::PackagePath;
 
 use super::*;
 use crate::zero_hour::format::csf::string_table::samples::csf;
+use crate::zero_hour::samples::text_id;
+use crate::zero_hour::types::text_pattern::TextPattern;
 
 /// The labels of the buttons: the dozer's marks `d`, the sell's `s`, the stop's a digit, and the
 /// guard's nothing; and the dozer's description.
@@ -159,8 +161,8 @@ fn a_set_places_its_converted_buttons_and_commands_with_their_images_and_keys() 
     );
     assert_eq!(
         panel.texts,
-        BTreeMap::from([(
-            "tip-action-train-americavehicledozer".to_owned(),
+        ModeTexts::from([(
+            text_id("tip-action-train-americavehicledozer"),
             TextPattern::from("Builds\nRepairs")
         )])
     );

@@ -11,6 +11,7 @@ pub(super) mod exit_bones;
 pub(crate) mod import_names;
 pub(crate) mod import_team;
 pub(crate) mod imported_type;
+pub(crate) mod mode_texts;
 pub(crate) mod model_bones;
 pub(crate) mod mover_import;
 pub(crate) mod needed_upgrades;

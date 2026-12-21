@@ -8,6 +8,7 @@ use crate::zero_hour::format::wav::samples::wav;
 use crate::zero_hour::samples::declared;
 use crate::zero_hour::stages::production_import::script_button::{ButtonGives, NamedOrder};
 use crate::zero_hour::stages::production_import::script_press::{PressTakes, PressedOrder};
+use crate::zero_hour::types::text_pattern::TextPattern;
 
 /// A map's file of `cues` and no script.
 fn file(sounds: &[&str], music: &[&str], captions: &[&str]) -> MapScriptsFile<ScriptCues> {
@@ -174,9 +175,9 @@ fn the_maps_cues_are_made_once_a_speech_with_its_subtitle_and_the_rest_are_lost(
     );
     assert_eq!(
         import.texts,
-        BTreeMap::from([
-            (subtitle.to_string(), TextPattern::from("Go!")),
-            (caption.to_string(), TextPattern::from("Objective\nDone")),
+        ModeTexts::from([
+            (subtitle, TextPattern::from("Go!")),
+            (caption, TextPattern::from("Objective\nDone")),
         ])
     );
     let losses = losses.finish();

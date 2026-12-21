@@ -56,7 +56,7 @@ use crate::zero_hour::stages::veterancy_import::VeterancyImport;
 use crate::zero_hour::types::additions::Additions;
 use crate::zero_hour::types::crush_import::CrushImport;
 use crate::zero_hour::types::import_team::ImportTeam;
-use crate::zero_hour::types::text_pattern::TextPattern;
+use crate::zero_hour::types::mode_texts::ModeTexts;
 
 /// The operations of a script call, and of each pool's calls of a tick: twice the most one think
 /// of the Zero Hour check's bots or one frame of its missions' scripts runs, rounded up, as a
@@ -644,8 +644,8 @@ pub(crate) fn priority(step: Option<f32>) -> Result<Option<ModePriorityPatch>, Z
 }
 
 /// The imported package's text in its own language: the names its mode data gives, and each text
-/// of each map of `texts`, an action's name or a window's label by its message.
-pub(crate) fn mode_text(texts: &[&BTreeMap<String, TextPattern>]) -> String {
+/// of `texts`, an action's name or a window's label by its message.
+pub(crate) fn mode_text(texts: &ModeTexts) -> String {
     let mut text = String::from(
         "mode-name = Zero Hour\nchoice-faction = Faction\nchoice-start = Start\nchoice-rank = Rank\n\
          choice-start-place = Start place\nchoice-color = Color\n",
@@ -653,7 +653,7 @@ pub(crate) fn mode_text(texts: &[&BTreeMap<String, TextPattern>]) -> String {
     for team in ImportTeam::all() {
         writeln!(text, "{} = {}", team.text_id(), team.text()).expect("text writes into a string");
     }
-    for (id, value) in texts.iter().copied().flatten() {
+    for (id, value) in texts {
         writeln!(text, "{id} = {}", value.fluent()).expect("text writes into a string");
     }
     text

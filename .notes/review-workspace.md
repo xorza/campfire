@@ -158,7 +158,7 @@ Each part's own decisions, with their sources, are in its section of Part 3. The
 
 The batches are those of Part 3, named `P<part>-B<n>`, in the order below. A batch keeps its part's files and items. Each batch ends as AGENTS.md's Workflow says: `cargo xtask check`, the tests of its packages, then `cargo xtask gate` before its commit. Waves go most impactful first. Within a wave, batches are independent unless an arrow says otherwise.
 
-6. **Types and one route:** P12-B4, P12-B5, P13-B3, P13-B4, P13-B5, P13-B6, P14-B3, P14-B5, P06-B3, P14-B9.
+6. **Types and one route:** P12-B5, P13-B3, P13-B4, P13-B5, P13-B6, P14-B3, P14-B5, P06-B3, P14-B9.
 7. **Granularity and layout:** P06-B4, P14-B4, P12-B6 → P12-B7, P12-B8, P12-B9, P12-B10, P13-B7, P13-B8, P13-B9, P13-B10, P15-B4 → P15-B5, P02-B6, P07-B6, P05-B4.
 8. **Small items:** P01-B1, P01-B2, P01-B3, P02-B7, P02-B8, P03-B5, P04-B5, P04-B6, P04-B7, P06-B5, P07-B5, P09-B5, P09-B6, P09-B7, P10-B4, P11-B4, P14-B8, P15-B6, P12-B11.
 
@@ -185,6 +185,7 @@ The user took these, each folded into its part with its options refused; the fir
 
 ## Changed
 
+- **P12-B4, `ModeTexts`.** As planned, with a `holds` beside the asserting `insert`, as the production stage meets an action's text once per button and keeps the first, as it keeps the first action; the logic-error case is the type's own test, as `mode_text` no longer merges; and the mode's text now writes every stage's texts in one order of their ids.
 - **P12-B3, typed effect lists and moved tables.** The actions' `ListHook`, already the enum of an action's lists, is the one list, `ActionKeys::LISTS` and the launch lists' keys derived from it, and each list goes into its table by `ListHook::insert`, as half the sites build their table with its delivery or add a list only when it holds effects, where one `table_with` would take every list at once; the merge borrows the stages' tables as `Cow`s, which needs no stage's result moved; and a start action is `StartAction`, its effects compared as data, a drone's spawn among them.
 - **P12-B2, losses through the lent log.** The map import writes each of its own drops to the lent log by the map's name as it meets it; the scripts' conversion keeps its sets of dropped parts, which its tests read, and the map import drains them at once by a destructure of every field, so a set it adds and no loss names fails to build; and the cue import's caption loss takes the map as its field too, the item no single part owned.
 - **P09-B3, units in the client files' keys.** A sink's and a collapse's delay and a sink's rate carry their unit in their types since P09-B2, `SpanS` and `Speed`, so only the step, the wreck's gravity and rest and the press's three numbers gained a suffix; the test packages hold no client file, so only the tests' texts were rewritten.
@@ -1842,9 +1843,6 @@ The half is in good health where it is generic: `gltf`, `texture`, `pose` and `q
 
   The engine already has the one list, `ActionKeys::LISTS` (`crates/capabilities/core/actions/src/action_keys.rs:107`). A misspelt key compiles, and only the import's load check can find it.
 - `import/zero_hour/write/rules_package/mod.rs:519-525` — Resources/RAM. Every crate, crush, modifier, death, start and release action table is `.clone()`d into `merged_actions`, although the stage results are dead after `data`. Each action's table is copied once per import: small, but a needless second copy of every action.
-- `import/zero_hour/stages/upgrade_import/mod.rs:271-277` — Types. Two minefield starts are compared as `TomlTable`s (`held != &start.table`), i.e. through their serialized form rather than their data.
-- `import/zero_hour/stages/{production_import/mod.rs:90, panel_import/mod.rs:83, layout_import/mod.rs:40}` and `write/game_write/mod.rs:196` — Types. Texts are `BTreeMap<String, TextPattern>` keyed by a `TextId`'s text. Each consumer then calls `TextId::new(&id).expect(..)` (`production_import/mod.rs:1013,1236`, `panel_import/mod.rs:355`, `game_write/mod.rs:681`).
-- `import/zero_hour/write/rules_package/mod.rs:656-666` — Correctness/Reuse. `mode_text` writes five maps' texts with no check that their ids are disjoint. Disjointness rests on prefix conventions (`map-`, `label-`, `tip-action-`, `caption-`, the action message), whereas actions merge through one asserted insert (*Actions merge by one checked insert*). PLAUSIBLE as a latent bug. A duplicate id writes one Fluent message twice; to confirm, check what the client's Fluent bundle does with an overriding message.
 
 ##### Root cause 4 — states the code never needs
 
@@ -1985,24 +1983,7 @@ pub(crate) struct EffectSettings { pub(crate) wrecks: WreckGround, pub(crate) tr
 impl EffectSettings { pub(crate) fn of(rules: &ZeroHourRules) -> Self; }
 ```
 
-```rust
-// import/zero_hour/types/mode_texts.rs   (new, beside TextPattern)
-/// The mode's texts by their ids, each id once.
-#[derive(Debug, Default)]
-pub(crate) struct ModeTexts(BTreeMap<TextId, TextPattern>);
-impl ModeTexts {
-    /// Takes `pattern` under `id`; the same pattern again is the one text; another is a logic
-    /// error (assert), as each stage's ids carry their own prefix.
-    pub(crate) fn insert(&mut self, id: TextId, pattern: TextPattern);
-    pub(crate) fn iter(&self) -> btree_map::Iter<'_, TextId, TextPattern>;
-}
-/// Merges by `insert`, so a stage's texts join by `texts.extend(stage.texts)`.
-impl Extend<(TextId, TextPattern)> for ModeTexts;
-impl IntoIterator for ModeTexts;            // moves out, for the merge
-impl<'a> IntoIterator for &'a ModeTexts;    // as `iter`
-```
-
-This replaces every `texts: BTreeMap<String, TextPattern>` (production, panel, layouts, `WrittenMaps`, and `CueImport` outside the part), and the `TextId::new(..).expect` calls go with it.
+`ModeTexts` is built since Batch 4.
 
 ```rust
 // import/zero_hour/stages/upgrade_import/module_effect.rs   (new)
@@ -2184,11 +2165,6 @@ The module graph after the change:
 #### 5. Plan
 
 Each batch leaves `cargo xtask check` and `cargo xtask test --in campfire-import` green. A batch that moves the fixture fingerprint re-blesses it, with `OUTPUT_VERSION` raised where the output changes.
-
-##### Batch 4: `ModeTexts`
-Files: `import/zero_hour/types/mode_texts.rs` (new), `import/zero_hour/stages/{production_import/mod.rs, panel_import/mod.rs, layout_import/mod.rs, shell_import/setup_import.rs}`, `import/zero_hour/client/cue_import/mod.rs` (other part), `import/zero_hour/write/{game_write/mod.rs, rules_package/mod.rs}`
-- [ ] `texts: BTreeMap<String, TextPattern>` (four stage results and `WrittenMaps`) becomes `ModeTexts`, which removes the `TextId::new(..).expect` re-parses.
-- [ ] `rules_package/mod.rs:656` — `mode_text` merges unchecked. It takes one `ModeTexts`, merged by `extend`. Extend `rules_package/tests.rs:419` with the logic-error case, a `#[should_panic]` beside `two_stages_actions_of_one_id_are_a_logic_error`.
 
 ##### Batch 5: `GameLayouts`, one `TextureWrite`, one `AiValues`
 Files: `import/zero_hour/rules/{game_layouts.rs (new), zero_hour_rules.rs, mod.rs}`, `import/zero_hour/mod.rs`, `import/zero_hour/write/game_write/mod.rs`, `import/zero_hour/stages/skirmish_ai_file/mod.rs`

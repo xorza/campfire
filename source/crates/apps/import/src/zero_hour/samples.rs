@@ -2,12 +2,18 @@
 
 use campfire_combat::BonusData;
 use campfire_common::DeclaredName;
+use campfire_values::TextId;
 
 use crate::zero_hour::rules::rules_names::RulesNames;
 
 /// `name`, a name a package declares.
 pub(crate) fn declared(name: &str) -> DeclaredName {
     DeclaredName::new(name).unwrap()
+}
+
+/// `id`, the id of a text of a package.
+pub(crate) fn text_id(id: &str) -> TextId {
+    TextId::new(id).unwrap()
 }
 
 /// A weapon's rate bonus of every weapon's stats, the veterancy's, the propaganda towers', the

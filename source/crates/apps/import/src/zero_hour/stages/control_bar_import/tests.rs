@@ -11,7 +11,7 @@ use crate::zero_hour::samples::declared;
 use crate::zero_hour::stages::layout_import::samples::{Sources, sign};
 use crate::zero_hour::stages::panel_import::PanelImport;
 use crate::zero_hour::stages::shortcut_import::FactionShortcuts;
-use crate::zero_hour::types::text_pattern::TextPattern;
+use crate::zero_hour::types::mode_texts::ModeTexts;
 
 /// The bar's layout and America's shortcut bar's.
 fn layouts() -> BarLayouts {
@@ -75,7 +75,7 @@ fn faction(name: &str, side: &str) -> FactionStart {
 struct Converted {
     bar: Result<Option<ControlBarImport>, ZeroHourError>,
     losses: Vec<(String, PanelDropCause)>,
-    texts: BTreeMap<String, TextPattern>,
+    texts: ModeTexts,
 }
 
 /// The bar of `schemes` for `factions`, of the shortcut bars `shortcuts`.

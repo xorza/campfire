@@ -44,9 +44,9 @@ impl SwitchCast {
     }
 
     /// Its keys: no target, its name `message`, and the tags its unit must hold, `when`.
-    pub(crate) fn keys(when: Option<TagFilterData>, message: &str) -> ActionKeys {
+    pub(crate) fn keys(when: Option<TagFilterData>, message: &TextId) -> ActionKeys {
         ActionKeys {
-            name: TextId::new(message),
+            name: Some(message.clone()),
             when,
             ..ActionKeys::new(Targeting::None)
         }

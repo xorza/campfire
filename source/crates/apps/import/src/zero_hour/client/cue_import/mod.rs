@@ -18,7 +18,7 @@ use crate::zero_hour::map::map_scripts::{LostName, MapScriptsFile};
 use crate::zero_hour::rules::claimed_names::ClaimedNames;
 use crate::zero_hour::stages::production_import::script_button::{ButtonOrders, ScriptButton};
 use crate::zero_hour::stages::production_import::script_press::{PressedOrders, ScriptPress};
-use crate::zero_hour::types::text_pattern::TextPattern;
+use crate::zero_hour::types::mode_texts::ModeTexts;
 
 /// What the package made of the cues of every map's scripts, each once, by the game's name, none
 /// of one it dropped: the sounds, the music and the captions, with the captions' texts by their
@@ -31,17 +31,17 @@ pub(crate) struct CueImport {
     music: BTreeMap<String, Option<NamedMusic>>,
     captions: BTreeMap<String, Option<TextId>>,
     ids: ClaimedNames,
-    pub(crate) texts: BTreeMap<String, TextPattern>,
+    pub(crate) texts: ModeTexts,
 }
 
 impl CueImport {
-    pub(crate) const fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             sounds: BTreeMap::new(),
             music: BTreeMap::new(),
             captions: BTreeMap::new(),
             ids: ClaimedNames::new(NameSpace::Caption),
-            texts: BTreeMap::new(),
+            texts: ModeTexts::default(),
         }
     }
 
@@ -127,9 +127,7 @@ impl CueImport {
         };
         let name = self.ids.claim(&label.to_ascii_lowercase())?;
         let id = TextId::new(&format!("caption-{name}")).expect("a declared name fits a text id");
-        self.texts
-            .entry(id.to_string())
-            .or_insert_with(|| text.into());
+        self.texts.insert(id.clone(), text.into());
         Ok(Some(id))
     }
 

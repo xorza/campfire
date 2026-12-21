@@ -9,7 +9,7 @@ use campfire_math::{Distance, Num};
 use campfire_production::{
     BuildData, BuildStart, ConstructData, DriveData, DriveFastData, DrivenData,
 };
-use campfire_values::{AnyOf, FilterData, Number, Ranked, Share, Stat, TagFilterData};
+use campfire_values::{AnyOf, FilterData, Number, Ranked, Share, Stat, TagFilterData, TextId};
 
 use crate::zero_hour::error::NameError;
 use crate::zero_hour::format::ini::creation_list_ini::{Creation, CreationNugget, IniAttack};
@@ -288,7 +288,7 @@ impl<'r> StartEnd<'r> {
 #[derive(Debug)]
 pub(super) struct MadePower<'r> {
     pub(super) id: DeclaredName,
-    pub(super) message: String,
+    pub(super) message: TextId,
     pub(super) text: String,
     pub(super) action: Option<ImportedAction>,
     pub(super) run_actions: BTreeMap<DeclaredName, ImportedAction>,

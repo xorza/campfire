@@ -13,6 +13,7 @@ use crate::zero_hour::map::map_scripts::CallEntryKind;
 use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
 use crate::zero_hour::modifiers::mode_modifiers::ModifierSource;
 use crate::zero_hour::stages::skirmish_ai_file::ai_script::AiCall;
+use crate::zero_hour::types::text_pattern::TextPattern;
 
 #[test]
 fn a_mode_of_no_weapon_armor_or_action_writes_none_of_their_tables() {
@@ -420,7 +421,8 @@ fn the_rules_package_s_data_declares_each_name_the_import_gives_its_types() {
 fn a_mode_s_text_holds_its_names_then_each_text() {
     // A mode's text holds its names, each of its fifteen players' teams and its 48 teams apart
     // among them, then each action's.
-    let texts = [("action-train-a".to_owned(), TextPattern::from("A & {B}"))].into();
+    let action = TextId::new("action-train-a").unwrap();
+    let texts = ModeTexts::from([(action, TextPattern::from("A & {B}"))]);
     let mut teams = String::new();
     for player in 1..=15 {
         writeln!(teams, "team-player-{player} = Player {player}").unwrap();
@@ -430,7 +432,7 @@ fn a_mode_s_text_holds_its_names_then_each_text() {
         writeln!(teams, "team-apart-{place} = Apart {place}").unwrap();
     }
     assert_eq!(
-        mode_text(&[&texts]),
+        mode_text(&texts),
         format!(
             "mode-name = Zero Hour\nchoice-faction = Faction\nchoice-start = Start\nchoice-rank = Rank\nchoice-start-place = Start place\nchoice-color = Color\n{teams}\
                  action-train-a = A & {{\"{{\"}}B{{\"}}\"}}\n"

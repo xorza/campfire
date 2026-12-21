@@ -247,7 +247,7 @@ impl SetupImport {
             .map(|value| {
                 let id = Self::text_id(&format!("money-{value}"));
                 let text = format.replace("%u", &value.to_string());
-                import.texts.insert(id.to_string(), text.into());
+                import.texts.insert(id.clone(), text.into());
                 ValueRow {
                     value: Scalar::Int(i64::from(*value)),
                     text: id,
