@@ -31,8 +31,8 @@ use campfire_script::{
 };
 use campfire_sim::{Breach, Capability, IdAllocator, SimSystems, SimTick};
 use campfire_units::{
-    AudienceAll, AudienceNone, AudienceOwner, AudienceTeam, BodyForm, Dead, Life, MapBook, Owner,
-    RegionBook, ScriptBook, SpawnAt, SpawnBatch, Spawner, UnitEntity, UnitsSystems,
+    AudienceAll, AudienceNone, AudienceOwner, AudienceTeam, BodyForm, Dead, LeaveCallbacks, Life,
+    MapBook, RegionBook, ScriptBook, SpawnAt, SpawnBatch, Spawner, UnitEntity, UnitsSystems,
 };
 use campfire_values::{Allegiance, Relations, Scalar, UnitType};
 use campfire_vision::VisionSystems;
@@ -358,14 +358,12 @@ impl Module for Mode {
         d.part::<Player, PlayerState<AudienceTeam>>(PlayerState::spawned);
         d.part::<Player, PlayerState<AudienceAll>>(PlayerState::spawned);
         d.component::<IncomeClock>();
+        d.timed::<IncomeClock>();
+        d.callback::<LeaveCallbacks>(Capability::Mode, IncomeClock::leave);
         d.part::<UnitEntity, IncomeClock>(|at| {
             let income = at.of_type::<TypeIncome>()?;
             let now = at.world().resource::<SimTick>().start();
-            let owner = at
-                .world()
-                .get::<Owner>(at.entity())
-                .map(|owner| owner.player_slot());
-            Some(IncomeClock::spawned(now, owner, income))
+            Some(IncomeClock::spawned(now, income))
         });
         d.component::<BountyShare>();
         d.part::<Player, BountyShare>(|at| {

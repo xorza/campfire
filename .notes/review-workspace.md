@@ -51,7 +51,6 @@ Each root cause shows across several parts, and the target removes each one stru
 
    **Target:** disk and terminal output go through `store`'s worker streams, and each worker's close waits `EXIT_WAIT` at most (02-engine-core.md, An exit waits two seconds for a disk). Time comes from the stack's `Clock`.
 5. **Whole recomputation where the change is a delta.** Examples:
-   - `IncomeClock::pay` checks every income unit each tick (04).
    - The minimap recomposes and uploads 256 KiB on every camera move (14).
    - `ComponentRegistry::contains` runs every frame (10), and so do nine `resource_exists::<MatchRate>` checks (14).
 
@@ -161,7 +160,7 @@ Each part's own decisions, with their sources, are in its section of Part 3. The
 
 The batches are those of Part 3, named `P<part>-B<n>`, in the order below. A batch keeps its part's files and items. Each batch ends as AGENTS.md's Workflow says: `cargo xtask check`, the tests of its packages, then `cargo xtask gate` before its commit. Waves go most impactful first. Within a wave, batches are independent unless an arrow says otherwise.
 
-5. **Deltas instead of rebuilds:** P04-B4, P10-B2, P14-B6, P14-B7, P09-B1, P08-B4, P08-B5, P08-B6.
+5. **Deltas instead of rebuilds:** P10-B2, P14-B6, P14-B7, P09-B1, P08-B4, P08-B5, P08-B6.
 6. **Types and one route:** P11-B2, P03-B3, P03-B4, P02-B3, P02-B4, P02-B5, P04-B3, P08-B7, P09-B2 → P09-B3, P09-B4, P12-B2, P12-B3, P12-B4, P12-B5, P13-B3, P13-B4, P13-B5, P13-B6, P14-B3, P14-B5, P06-B3, P14-B9.
 7. **Granularity and layout:** P06-B4, P14-B4, P12-B6 → P12-B7, P12-B8, P12-B9, P12-B10, P13-B7, P13-B8, P13-B9, P13-B10, P15-B4 → P15-B5, P02-B6, P07-B6, P05-B4.
 8. **Small items:** P01-B1, P01-B2, P01-B3, P02-B7, P02-B8, P03-B5, P04-B5, P04-B6, P04-B7, P06-B5, P07-B5, P09-B5, P09-B6, P09-B7, P10-B4, P11-B4, P14-B8, P15-B6, P12-B11.
@@ -190,6 +189,7 @@ The user took these, each folded into its part with its options refused; the fir
 
 ## Changed
 
+- **P04-B4, income as a timed process.** The clock no longer keeps its own copy of the unit's owner, which only a poll needed and which its spawn always made empty, as a part is made before its unit holds its owner, so a snapshot of a unit spawned or changed after the tick's incomes failed its restore; the snapshots' data version rises with it. The capture's bonus is paid as the side changes, not in the tick's pass of incomes, and its test changes sides by `change_side`, the one route, whose existing case already holds a capture between two periods.
 - **P07-B4, one fog key per look kind.** The guard pins the sizes of the three keys, 48, 56 and 56 bytes against 80, as `Taken` is the run cache's own; and the spied seer's test takes the 64th team where it took the 101st, past the most teams the book lets a grid hold, which a set of 64 groups no longer serves.
 - **P05-B3, the order scans.** The beacons' count is a `Local<Vec<usize>>` by player slot, filled at the tick's first beacon order, with no type of its own; and the path lengths are found once a waypoint order, in one pass over the checked orders against the group's movers sorted by entity, rather than kept as each order is checked, as eight sites of two crates push checked orders.
 - **P05-B2, `collisions.rs`, the leave loop.** It visits the leavers the read collected, by their places among the colliders, as the collide query already holds `&mut Leaving`, for which a `Has<Leaving>` says nothing. The rest of the batch is declined.
@@ -991,7 +991,6 @@ Both crates are in good shape where it counts most. The release's module walk is
 
 - **Knowledge of individual modules or kinds is hand-written in the glue instead of declared once.** Examples: `LoadNames::has`'s list of kinds, and the bot module's capability being stated twice in disagreeing forms. Some fixtures sit in the umbrella crate although they need no crate above their own.
 - **Computations are copied rather than shared.** Activity/stuck classification exists three times, the cost-target lookup twice, the decision to load test modifiers twice, and several test helpers are duplicated.
-- **Script-driven work pays per item.** The income pass polls every income unit each tick.
 - **Names and docs have drifted.** There are misplaced or merged doc comments, and genre words.
 - **Tests:** they use inexact asserts in places, and per-file payload helpers sit beside `Match::step_orders`.
 
@@ -1032,12 +1031,6 @@ Both crates are in good shape where it counts most. The release's module walk is
   - Payload helpers of each file wrap `Order::payload` for `step_with`: `tests/orders/mod.rs:130` `move_to`, `tests/orders/groups.rs:270` `orders_of`, `tests/items.rs` `trades`, and `tests/interaction/mod.rs:198` `order`. Meanwhile `Match::step_orders` (`src/release/match.rs:108`) exists.
   - Count: 110 `step_with(` calls against 26 `step_orders(`.
   - 02-engine-core.md *Shared queries* refuses "a helper of each test file".
-
-##### C. Script-driven state and work without a bound or with a cost per item
-
-- `crates/capabilities/mode/src/income_clock.rs:118-170` — Resources/Direction — `IncomeClock::pay` walks every unit of an income each tick. It reads its owner to detect a capture and its clock to find a due period. Direction says "a pass visits what changed".
-  - The engine already has both mechanisms: `TimedProcess` with `DueIndex` (used by `combat::Respawn`, `Decay`, `Deployment`, `PulseTimes`, `areas::Area`), and the side-change path, `UnitsWorld::change_side`, which runs `LeaveCallbacks` with `LeaveCause::Owner` (`core/units/src/units_world/mod.rs:141-148`).
-  - Cost: one query item plus one 32-byte clock copy per income unit per tick. Small at Zero Hour's scale (tens of units), but it is the one per-tick poll in the mode.
 
 ##### E. Names and docs
 
@@ -1153,25 +1146,6 @@ impl UnitDoing {
 - This is the one classification. `MatchProbe::write`, `ProbeState::holds` and `MatchVitals::units` call it, and `MatchProbe::walks_stuck` goes. Invariant: `walks_stuck` implies `activity == Walking`, enforced by `of`, which alone builds it (private fields, `pub(crate)` reads).
 
 ```rust
-// crates/capabilities/mode/src/income_clock.rs
-impl TimedProcess for IncomeClock {
-    const RUNS: TimedRuns = TimedRuns::Server;
-    const KEPT: TimedKept = /* the kind that sets time at spawn and in pay */;
-    type Parts = &'static IncomeClock;
-    type Books = ();
-    fn due(_: &(), clock: &IncomeClock) -> Option<Tick>;   // Some(clock.next)
-}
-impl IncomeClock {
-    /// The leave callback of an owner change: restarts the period and pays a due bonus.
-    fn on_side_change(world: &mut World, units: &[Entity], cause: LeaveCause);
-}
-```
-
-- `pay` then visits only the units `DueIndex<IncomeClock>` gives for the tick. A capture is paid on the side-change path, which is the only way an owner changes (02-engine-core.md, A removal runs its callbacks on the remover's path), so the per-tick owner poll is gone.
-- Invariant: a clock's `owner` equals the unit's `Owner`, already held by `SimComponent::check`.
-
-
-```rust
 // crates/capabilities/capabilities/src/bot/bot_call.rs
 pub struct BotCall {
     key: Option<BotKey>,                     // the driver's bot whose params `values` hold
@@ -1199,8 +1173,6 @@ Moves with no change of shape:
 ```
 World (a match)                                      ownership
 ├─ owns MatchMode ──shared Arc<ModeSpec>── (kept; also held by ModeCall in Ctx's frame)
-├─ owns DueIndex<IncomeClock>                         (new; installed by `d.timed::<IncomeClock>()`)
-├─ owns LeaveCallbacks ── callback IncomeClock::on_side_change   (new registration)
 └─ non-send Ctx
    └─ frame extensions
       ├─ owns ModeCall ──shared Arc<ModeSpec> (kept), owns ModeScript ──Rc<MapFields> (kept)
@@ -1221,11 +1193,6 @@ check(&LoadNames) → LoadNames::has(NameKind, &str) -> Option<bool>
    ├─ NameSets::has
    └─ NameChecks::get(kind) → NameCheck::{PackageOwn → None, Unchecked → None, Composite(f) → Some(f(&tables, name))}
 
-ModeSystems::Income: IncomeClock::pay(SimTick, ById<UnitType,TypeIncome>, DueIndex due items, PlayerRowsMut, Local<Vec<Income>>)
-   [per tick: only due units; no alloc past warmup]
-UnitsWorld::change_side → LeaveCallbacks::run(…, LeaveCause::Owner) → IncomeClock::on_side_change(&mut World, &[Entity], LeaveCause)
-
-
 MatchProbe::write / ProbeState::holds / MatchVitals::units
    └─ UnitDoing::of(ActivityParts, Option<&Progress>, u32) -> UnitDoing
 ```
@@ -1242,7 +1209,7 @@ capabilities/src/
   fixtures/{abilities, actions, areas, production, units}.rs   (stats, vision, navigation, walker_spawn moved out)
   release/…                      internals no longer import fixtures
 mode/src/
-  error.rs, income_clock.rs (TimedProcess, on_side_change), state_access.rs (StateAccess), mode_api.rs
+  error.rs, state_access.rs (StateAccess), mode_api.rs
 ```
 
 Module graph of `capabilities` after the change:
@@ -1273,12 +1240,6 @@ Files: `core/declarations` (`Declarations::name_check`, `NameCheck`, `ignored!`)
 - [ ] `load_names.rs:83-110` — the per-kind `match` — table, then set, then declared `NameCheck`; package scope from `NameKind`.
 - [ ] `fixtures/units.rs:135-140` — the duplicate cost-target lookup — `CostTarget::named_in`.
 - [ ] Add a release test: every `GivenNames` kind of the bound API has a table or a check.
-
-##### Batch 4 — Income as a timed process
-
-Files: `mode/src/income_clock.rs`, `mode/src/lib.rs` (declare `timed` and the leave callback), and the tests of income in `tests/` (`players.rs` or the mode's own).
-
-- [ ] `income_clock.rs:118-170` — the per-tick walk of every income unit — implement `TimedProcess` with `pay` over due units, and pay the capture in `on_side_change`. The existing income cases must keep their exact payments; add a case for a capture between two periods.
 
 ##### Batch 5 — Fixtures to their crates, and one classification
 

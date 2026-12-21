@@ -1,4 +1,4 @@
-data_version 225
+data_version 226
 abilities.scripted_casts 0b2cfc0e80c51bb9
 actions.player_bars e2716b0d68b65468
 actions.player_cooldowns e392c93f37f118db
@@ -49,7 +49,7 @@ mode.caption e158f4cedba9b1af
 mode.choices b10fae13644c0483
 mode.cues 4c6cfc5b409dcde8
 mode.fade 6fa7262e28e6a907
-mode.income_clock f5d54008d949aa1e
+mode.income_clock cf76f820a37f5a27
 mode.match_end 19d8e9ecd9b9852c
 mode.match_picks c02599b99996248e
 mode.match_tallies 3fb9279fdb618779

@@ -460,7 +460,7 @@ fn an_income_pays_each_period_from_its_spawn_and_a_capture_once_after_its_first(
     // A mill of player 0 pays 5 gold each 300 ms, 3 ticks at 10 a second, from its spawn before
     // tick 0, so in ticks 3, 7, 13 and 17 as below, and a capture 20 once its first period
     // ended. Player 1 captures it before tick 4: its clock starts again, so it pays in 7, and the
-    // capture pays 20 in 4. It is unfinished from tick 8 to 12, so tick 10 pays nothing but its
+    // capture pays 20 as it is made. It is unfinished from tick 8 to 12, so tick 10 pays nothing but its
     // clock goes on; player 0 takes it back before tick 14, of no bonus left, so it pays 5 in 17
     // alone. A second mill of player 0 has no owner from tick 1, which keeps its period, so its
     // first ends in 3, paying nothing, and makes its bonus due: player 1 captures it before tick
@@ -492,16 +492,19 @@ fn an_income_pays_each_period_from_its_spawn_and_a_capture_once_after_its_first(
         .owner(PlayerSlot::new(0))
         .place(&mut game);
     let second = game.unit_entity(second);
+    let side = |game: &mut Match, unit, player_slot: Option<u32>| {
+        let owner = player_slot.map(|slot| Owner::new(PlayerSlot::new(slot)));
+        let team = Team::new(player_slot.map_or(0, |slot| u8::try_from(slot).unwrap()));
+        game.change_side(unit, owner, team);
+    };
     let mut paid = Vec::new();
     for tick in 0..18 {
+        let was = held(&game);
         match tick {
-            1 => {
-                game.entity_mut(second).remove::<Owner>();
-            }
+            1 => side(&mut game, second, None),
             4 => {
-                game.entity_mut(mill).insert(Owner::new(PlayerSlot::new(1)));
-                game.entity_mut(second)
-                    .insert(Owner::new(PlayerSlot::new(1)));
+                side(&mut game, mill, Some(1));
+                side(&mut game, second, Some(1));
             }
             8 => {
                 game.entity_mut(mill).insert(Unfinished);
@@ -509,12 +512,9 @@ fn an_income_pays_each_period_from_its_spawn_and_a_capture_once_after_its_first(
             12 => {
                 game.entity_mut(mill).remove::<Unfinished>();
             }
-            14 => {
-                game.entity_mut(mill).insert(Owner::new(PlayerSlot::new(0)));
-            }
+            14 => side(&mut game, mill, Some(0)),
             _ => {}
         }
-        let was = held(&game);
         Mode::tick_inputs(&mut game, &[]);
         let now = held(&game);
         if now != was {
