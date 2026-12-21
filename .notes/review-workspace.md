@@ -55,7 +55,6 @@ Each root cause shows across several parts, and the target removes each one stru
    - `IncomeClock::pay` checks every income unit each tick (04).
    - The minimap recomposes and uploads 256 KiB on every camera move (14).
    - `ComponentRegistry::contains` runs every frame (10), and so do nine `resource_exists::<MatchRate>` checks (14).
-   - The beacon count and `path_after` scan linearly for each order (05).
 
    **Target:** each pass visits what changed (AGENTS.md Direction, "A pass visits what changed"). A fact fixed at install becomes a fact of the schedule.
 6. **Data stays strings or untyped past its boundary.** Examples:
@@ -163,7 +162,7 @@ Each part's own decisions, with their sources, are in its section of Part 3. The
 
 The batches are those of Part 3, named `P<part>-B<n>`, in the order below. A batch keeps its part's files and items. Each batch ends as AGENTS.md's Workflow says: `cargo xtask check`, the tests of its packages, then `cargo xtask gate` before its commit. Waves go most impactful first. Within a wave, batches are independent unless an arrow says otherwise.
 
-5. **Deltas instead of rebuilds:** P05-B3, P07-B3, P07-B4, P04-B4, P10-B2, P14-B6, P14-B7, P09-B1, P08-B4, P08-B5, P08-B6.
+5. **Deltas instead of rebuilds:** P07-B3, P07-B4, P04-B4, P10-B2, P14-B6, P14-B7, P09-B1, P08-B4, P08-B5, P08-B6.
 6. **Types and one route:** P11-B2, P03-B3, P03-B4, P02-B3, P02-B4, P02-B5, P04-B3, P08-B7, P09-B2 → P09-B3, P09-B4, P12-B2, P12-B3, P12-B4, P12-B5, P13-B3, P13-B4, P13-B5, P13-B6, P14-B3, P14-B5, P06-B3, P14-B9.
 7. **Granularity and layout:** P06-B4, P14-B4, P12-B6 → P12-B7, P12-B8, P12-B9, P12-B10, P13-B7, P13-B8, P13-B9, P13-B10, P15-B4 → P15-B5, P02-B6, P07-B6, P05-B4.
 8. **Small items:** P01-B1, P01-B2, P01-B3, P02-B7, P02-B8, P03-B5, P04-B5, P04-B6, P04-B7, P06-B5, P07-B5, P09-B5, P09-B6, P09-B7, P10-B4, P11-B4, P14-B8, P15-B6, P12-B11.
@@ -192,6 +191,7 @@ The user took these, each folded into its part with its options refused; the fir
 
 ## Changed
 
+- **P05-B3, the order scans.** The beacons' count is a `Local<Vec<usize>>` by player slot, filled at the tick's first beacon order, with no type of its own; and the path lengths are found once a waypoint order, in one pass over the checked orders against the group's movers sorted by entity, rather than kept as each order is checked, as eight sites of two crates push checked orders.
 - **P05-B2, `collisions.rs`, the leave loop.** It visits the leavers the read collected, by their places among the colliders, as the collide query already holds `&mut Leaving`, for which a `Has<Leaving>` says nothing. The rest of the batch is declined.
 - **P02-B2, the incremental ground.** `Ground::lower` takes each sample to the lower of its height and its own, so `follow_to` passes the whole list on the monotone path and `LoweredSamples::lower` hands back nothing, and `flatten` reaches the ground through `follow_to`, its one writer; `Ground::lowered` is gone, as the rebuild copies the map's space and lowers it; a coarse cell is found again only where the sample held its highest. The test is a sweep of five spans against `Ground::new`, beside the extended `match_ground.rs` test.
 - **P04-B1, `order_effect.rs:103-125`, the test of a mode order's groups.** The grouping is `UnitTakes::commands`, tested on the units' resolved directives: two places interleaved by id, a unit named twice, another action slot and another owner, in place of two builders at two heights, as the places they find are `BuildPlaces::nearest`'s, which its own tests hold.
@@ -1324,20 +1324,9 @@ Scope: `crates/capabilities/navigation` (104 entries in `src/`, about 26.5 k lin
 
 - The pathing core follows established practice, and the review found no structural defect in it. The planner is a generation-marked grid A* with octile costs and a bucketed open list ([bucket queue / Dial](https://en.wikipedia.org/wiki/Bucket_queue)). It has a 64×64-chunk region layer, as in [0 A.D.'s HierarchicalPathfinder](https://github.com/0ad/0ad/blob/master/source/simulation2/helpers/HierarchicalPathfinder.h) and [HPA*](https://webdocs.cs.ualberta.ca/~mmueller/ps/hpastar.pdf), a per-tick work budget, and scratch kept on the owner. The sim has no `HashMap` order and no floats.
 - The review's one CONFIRMED bug, a restored `HeldOrder` checked only for its slot, is fixed: a held order is checked as the parts it becomes (Part 2, Changed and Decisions).
-- Two order checks scan linearly per order: the beacon count is O(units) per order, and `path_after` is O(movers × checked).
-- Staggered turns run through two mechanisms: an immutable `NextTurn` re-inserted with a hook, and direct `DueIndex::push`.
 - Small drift: a doc comment on the wrong function, a stale field name, an `as usize`, and a test-only second route to `open_cell`. `navigation/src` is 104 flat modules.
 
 #### 2. Findings, by root cause
-
-##### C. Order checks scan linearly per order
-
-- **C1 — Resources.** `orders/src/unit_orders.rs:162-168`: each `PlaceBeacon` order counts the player's units of the rule's type with `owned.iter().filter(..).count()`. With k beacon orders in a tick that is O(k × U). The bound on k is the command limit per tick, not anything near 1.
-- **C2 — Resources.** `orders/src/order_group.rs:221-235`: `path_after` scans every order checked so far for each mover of each waypoint order. A group waypoint of m movers, among c checked orders, costs O(m × c) per tick. A large select followed by a shift-click chain is quadratic.
-
-##### D. Two mechanisms schedule a staggered turn
-
-- **D1 — Structure.** `NextTurn<S>` (`orders/src/next_turn.rs:35-38`) is immutable, and an `on_insert` hook pushes it into its `DueIndex`, which also serves a restore. Scans and thinks reschedule by inserting a new value per turn per unit: `orders/src/acquiring.rs:131-133` through `Commands`, and `orders/src/thinking.rs:114-117` and `131-134` through `entity_mut().insert`. But `acquiring.rs:126-129` pushes directly for a not-yet-due first turn, and `hunting.rs:105-107` and `guarding.rs:196` push directly for their own periods. So the index fills through two routes, and it holds what the component says only by convention ("One way to do each thing"). Each periodic insert also pays a command, a replace and an insert hook per unit per period, where a direct push would do.
 
 ##### E. Drift and small structure
 
@@ -1353,10 +1342,10 @@ Scope: `crates/capabilities/navigation` (104 entries in `src/`, about 26.5 k lin
 
 | Lens | Count | Items |
 | --- | --- | --- |
-| Structure | 4 | D1, E4, E5, E6 |
+| Structure | 3 | E4, E5, E6 |
 | Interfaces | 0 | (E2's visibility is counted under Code) |
 | Code | 3 | E1, E2, E3 |
-| Resources | 3 | C1, C2, E7 |
+| Resources | 1 | E7 |
 
 
 Checked and clean:
@@ -1381,24 +1370,6 @@ The grep covered Rc, Arc, RefCell, Cell, Mutex, RwLock, OnceLock, LazyLock, `sta
 | `navigation/src/route_planner/tests.rs` | `RefCell` | Keep: test only | — |
 
 #### 4. Proposal
-
-##### Data structures
-
-```rust
-// orders/src/unit_orders.rs: the beacon rule's count, taken once a tick on the first beacon order.
-#[derive(Default)]
-struct BeaconCounts {
-    /// Units of the rule's type, by player slot; empty until a tick's first beacon order.
-    by_player: Vec<u32>,
-}
-
-// orders/src/order_group.rs: path lengths as the tick's checked orders build them.
-#[derive(Default)]
-struct PathLengths {
-    /// Sorted by entity; each unit's waypoint count after its last checked order.
-    runs: Vec<(Entity, Option<usize>)>,
-}
-```
 
 ##### Ownership graph
 
@@ -1443,11 +1414,6 @@ navigation/src/
 - **The script view's scratch stays in `RefCell`s.** Every script call reaches the column through a shared `&View`, as Rhai passes a registered function's context shared and P03 keeps `View`'s own interior scratch for the same reason; a borrow lasts one Rust call that calls no script, so the reentry a `RefCell` panics on cannot happen. Refused (the review's first pick): scratch lent `&mut` from the call frame, which no frame holds: the batch's `Ctx` is itself shared; `&mut self` column methods, which the view's `&View` cannot give.
 
 #### 5. Plan
-
-Batch 3 — order scans (orders):
-- [ ] `BeaconCounts` scratch, filled on the tick's first beacon order.
-- [ ] `PathLengths` scratch in `OrderGroup`, updated as each order is checked. Delete `path_after`'s rescan.
-- [ ] Acquire's deferred first turn inserts `NextTurn::new(due)`. Delete the direct push.
 
 Batch 4 — drift and layout (navigation, orders, areas):
 - [ ] Move `give`'s doc onto `give` (`unit_order.rs`).

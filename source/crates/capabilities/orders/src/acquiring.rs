@@ -125,7 +125,7 @@ impl Acquiring {
             };
             let due = next.due_at(id, acquire.period, now);
             if due > now {
-                index.push(due, id, entity);
+                commands.entity(entity).insert(NextScan::new(due));
                 continue;
             }
             commands

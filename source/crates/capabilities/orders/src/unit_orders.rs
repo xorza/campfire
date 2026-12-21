@@ -138,9 +138,12 @@ impl UnitOrders {
             Option<ResMut<'_, BeaconQueue>>,
             Query<'_, '_, (&Owner, &UnitType), Without<Dead>>,
         ),
-        mut group: Local<'_, OrderGroup>,
+        (mut group, mut standing): (Local<'_, OrderGroup>, Local<'_, Vec<usize>>),
     ) {
         debug_assert!(checked.is_clear(), "the last tick applied its orders");
+        // Each player's units of the beacons' type, by its slot, counted at the tick's first order
+        // of a beacon: no order of the tick spawns or kills one.
+        let mut counted = false;
         let now = tick.start();
         dropped.start(now);
         orders.for_each(|order| {
@@ -158,14 +161,20 @@ impl UnitOrders {
                     dropped.take();
                     return;
                 };
+                if !counted {
+                    standing.clear();
+                    for (owner, _) in owned.iter().filter(|&(_, &of)| of == rule.unit) {
+                        let at = owner.player_slot().index();
+                        if standing.len() <= at {
+                            standing.resize(at + 1, 0);
+                        }
+                        standing[at] += 1;
+                    }
+                    counted = true;
+                }
                 let player = order.player_slot;
-                let standing = owned
-                    .iter()
-                    .filter(|&(owner, &unit_type)| {
-                        owner.player_slot() == player && unit_type == rule.unit
-                    })
-                    .count();
-                if standing + beacons.placed_by(player) >= usize::from(rule.most.get()) {
+                let stands = standing.get(player.index()).copied().unwrap_or(0);
+                if stands + beacons.placed_by(player) >= usize::from(rule.most.get()) {
                     dropped.refuse(None, OrderDropCause::TooManyBeacons);
                 } else {
                     beacons.place(player, at, &map);

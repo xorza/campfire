@@ -376,19 +376,38 @@ fn a_waypoint_appends_to_a_move_and_any_other_order_drops_the_path() {
 fn a_path_holds_64_points_past_its_move() {
     // A move and 65 waypoints in one tick: the move's path takes 64, the 65th drops with its
     // cause, and so does one in a later tick (04-capabilities/control.md, A path holds 64 points).
+    // A second unit, in the waypoints' group alone, starts a move of none with the first, so its
+    // path holds the other 64, the 65th's among them: each unit's path counts its own orders.
     let mut game = orders_match();
     let hero = armed(&mut game, fighter_stats(), Some(meter()));
-    let unit = Spawn::of(hero, (0, 0, 0))
-        .team(Team::new(0))
-        .owner(PlayerSlot::new(0))
-        .place(&mut game);
-    let mut walk = vec![OrdersDirective::Move { to: ground(0, 9) }];
-    walk.extend((0..65).map(|x| OrdersDirective::Waypoint { to: ground(x, 2) }));
-    game.step_with(&[(PlayerSlot::new(0), &orders_of(&[unit], &walk))]);
+    let [unit, other] = [0, 4].map(|x| {
+        Spawn::of(hero, (x, 0, 0))
+            .team(Team::new(0))
+            .owner(PlayerSlot::new(0))
+            .place(&mut game)
+    });
+    let order = |units: &[StableId], directive| Order {
+        units: OrderUnits::new(units).unwrap(),
+        directive: Directive::Orders(directive),
+    };
+    let mut walk = vec![order(&[unit], OrdersDirective::Move { to: ground(0, 9) })];
+    walk.extend((0..65).map(|x| {
+        order(
+            &[unit, other],
+            OrdersDirective::Waypoint { to: ground(x, 2) },
+        )
+    }));
+    game.step_with(&[(PlayerSlot::new(0), &Order::payload(&walk))]);
     let path = game.part::<Waypoints>(unit).path().unwrap().to_vec();
     assert_eq!(path.len(), 64);
-    assert_eq!(path[63], Vec3::from((63, 0, 2)));
-    assert_eq!(dropped(&game), [(Some(unit), OrderDropCause::PathFull)]);
+    assert_eq!(path[63].z, Num::int(2));
+    assert_eq!(game.part::<Waypoints>(other).path().unwrap().len(), 64);
+    // The 65th order drops for the first unit, and the second takes it.
+    let drops = game.resource::<DroppedOrders<OrderDropCause>>().iter();
+    let drops: Vec<_> = drops
+        .map(|drop| (drop.unit, drop.cause, drop.untaken))
+        .collect();
+    assert_eq!(drops, [(Some(unit), OrderDropCause::PathFull, false)]);
     let late = [OrdersDirective::Waypoint { to: ground(9, 9) }];
     game.step_with(&[(PlayerSlot::new(0), &orders_of(&[unit], &late))]);
     assert_eq!(dropped(&game), [(Some(unit), OrderDropCause::PathFull)]);
