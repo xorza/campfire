@@ -235,6 +235,7 @@ impl Declarations for ReleaseCatalog {
         non_send,
         loaded,
         stages_run_if,
+        built,
         server_part,
         part_with,
     );

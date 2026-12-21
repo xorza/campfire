@@ -10,9 +10,9 @@ use campfire_threads::Parallel;
 
 use crate::workspace::Workspace;
 use crate::{
-    bans, capabilities, citations, cycles, dev_dependencies, errors, layers, manifests,
-    nextest_filters, platform, re_exports, source_files, suffixes, test_homes, test_modules,
-    test_support, trait_defaults, type_names, world,
+    bans, books, capabilities, citations, cycles, dev_dependencies, errors, layers, locals,
+    manifests, nextest_filters, platform, re_exports, source_files, suffixes, test_homes,
+    test_modules, test_support, trait_defaults, type_names, world,
 };
 
 /// A rule: its name, which is the path of its check, and the check, which panics on what breaks
@@ -30,7 +30,7 @@ macro_rules! rules {
     };
 }
 
-const RULES: [Rule; 56] = rules![
+const RULES: [Rule; 58] = rules![
     bans::each_banned_call_goes_through_its_proxy_alone,
     bans::a_crates_clippy_toml_is_the_workspaces_with_its_own_entries,
     bans::no_tick_reads_removals_that_age_with_the_app,
@@ -38,6 +38,7 @@ const RULES: [Rule; 56] = rules![
     bans::each_crate_a_match_runs_on_bans_floats,
     bans::no_crate_a_match_runs_on_reads_the_wall_clock,
     bans::no_drawing_of_the_match_reads_the_frames_time,
+    books::a_book_is_read_beside_its_world_by_reference,
     capabilities::genre_words::no_capability_names_a_genres_words,
     capabilities::genre_words::no_crate_names_a_game_outside_its_module,
     capabilities::lookups::a_name_is_looked_up_only_by_a_script_call_or_the_load,
@@ -51,6 +52,7 @@ const RULES: [Rule; 56] = rules![
     dev_dependencies::a_dev_dependency_adds_only_test_support,
     errors::every_error_the_workspace_writes_goes_through_its_report,
     layers::each_crate_requires_only_its_own_layer_or_lower,
+    locals::a_tick_systems_local_is_scratch,
     manifests::common_and_each_proxy_depend_on_their_listed_crates_alone,
     manifests::only_common_names_the_crate_of_its_derives,
     manifests::only_a_proxy_depends_on_the_crates_it_proxies,

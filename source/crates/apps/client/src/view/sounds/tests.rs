@@ -248,10 +248,7 @@ fn a_voice_plays_for_the_selections_first_unit_of_one_for_a_unit_the_player_trai
         let parts = (id, UnitType::new(0), place, owner, Team::new(player_slot));
         let mut unit = app.world_mut().spawn(parts);
         if made {
-            unit.insert(MadeAt {
-                producer: id,
-                place: 0,
-            });
+            unit.insert(MadeAt::of(id, 0));
         }
         id
     };

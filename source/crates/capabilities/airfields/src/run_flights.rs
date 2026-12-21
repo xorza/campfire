@@ -8,11 +8,11 @@ use campfire_actions::{ActionBook, ActionTarget, UnslottedCast};
 use campfire_declarations::ById;
 use campfire_deliveries::Deliveries;
 use campfire_math::{Num, Rounding, Vec3};
-use campfire_navigation::FlightData;
+use campfire_navigation::{FliesOff, FlightData};
 use campfire_script::{ActionCast, ScriptsWorld};
 use campfire_sim::{MatchRate, Position, SimTick, StableId};
 use campfire_units::{
-    Dead, Destination, Facing, FliesOff, FlightGoal, MapBook, MoveStep, TurnStep, UnitsWorld, Walk,
+    Dead, Destination, Facing, FlightGoal, MapBook, MoveStep, TurnStep, UnitsWorld, Walk,
 };
 use campfire_values::{ActionId, Rank, UnitType};
 

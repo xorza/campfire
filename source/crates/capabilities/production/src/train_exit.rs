@@ -94,14 +94,7 @@ impl TrainExit {
         let mut at = Self::spawn_at(world, entity, unit_type, point.placed(position, angle));
         at.angle = angle + data.angle;
         let made = at.id;
-        Spawner::spawn(
-            world,
-            at,
-            MadeAt {
-                producer: id,
-                place,
-            },
-        );
+        Spawner::spawn(world, at, MadeAt::new(id, place));
         let mut places = world
             .get_mut::<HeldPlaces>(entity)
             .expect("a producer of places");

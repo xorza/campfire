@@ -90,6 +90,7 @@ impl Declarations for StateClear<'_> {
         non_send,
         loaded,
         stages_run_if,
+        built,
         server_part,
         part_with,
     );

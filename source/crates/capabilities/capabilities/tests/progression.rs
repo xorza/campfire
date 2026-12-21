@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::num::NonZeroU32;
 
+use campfire_actions::SpawnLevel;
 use campfire_capabilities::internals::StatsFixtures;
 use campfire_capabilities::{Match, Release};
 use campfire_codec::Toml;
@@ -17,7 +18,7 @@ use campfire_stats::{
     UnitStats,
 };
 use campfire_units::internals::Spawn;
-use campfire_units::{SpawnLevel, TrackLevel, TrackLevels, UnitTypeCore, Units};
+use campfire_units::{TrackLevel, TrackLevels, UnitTypeCore, Units};
 use campfire_values::{NameId, PackageIndex, Stat, TrackId};
 
 const fn track(at: u8) -> TrackId {

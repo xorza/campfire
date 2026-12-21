@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 
 use crate::bans::{misplaced_exemptions, proxy_foreign_names, wall_clock_reads};
+use crate::books::declared_books;
 use crate::capabilities::genre_words::{genre_words, names_a_game};
 use crate::capabilities::lookups::lookups;
 use crate::capabilities::part_names::declared_parts;
@@ -21,6 +22,7 @@ use crate::test_modules::{FatModule, fat_test_modules, test_gated_internals};
 use crate::trait_defaults::{TraitDefaults, defaults};
 use crate::type_names::declared;
 use crate::world::{TraitName, WorldFirst, crate_trait_names, declared_traits, world_first};
+use crate::wrapped_name::{WrappedName, wrapped_names};
 
 /// What each rule that lexes or parses a source finds in one file, each the rule's own part of
 /// the file, read in one pass on one thread, which lexes and parses each view of the file's code
@@ -35,6 +37,9 @@ pub(crate) struct FileFindings {
     pub(crate) world_first: Vec<WorldFirst>,
     pub(crate) traits: Vec<TraitName>,
     pub(crate) crate_trait_names: Vec<TraitName>,
+    pub(crate) books: BTreeSet<String>,
+    pub(crate) mut_names: Vec<WrappedName>,
+    pub(crate) local_names: Vec<WrappedName>,
     pub(crate) foreign_re_exports: Vec<usize>,
     pub(crate) inner_re_exports: Vec<usize>,
     pub(crate) root_re_exports: BTreeSet<String>,
@@ -75,6 +80,10 @@ impl FileFindings {
             world_first: world_first(file, text),
             traits: declared_traits(text),
             crate_trait_names: crate_trait_names(text),
+            books: declared_books(text),
+            mut_names: wrapped_names(text, "Mut"),
+            local_names: production
+                .map_or_else(Vec::new, |production| wrapped_names(production, "Local")),
             foreign_re_exports: foreign_re_exports(text),
             inner_re_exports: inner_re_exports(path, text),
             root_re_exports: root_re_exports(path, text),

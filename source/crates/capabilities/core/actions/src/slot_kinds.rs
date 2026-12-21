@@ -4,11 +4,11 @@ use std::sync::Arc;
 use campfire_common::DeclaredName;
 use campfire_declarations::{Section, SectionTable};
 use campfire_script::{ApiVersion, Status};
-use campfire_units::NeededLevel;
 use campfire_values::{NameId, Names, NamesError, Rank};
 use serde::Deserialize;
 
 use crate::error::SlotKindsError;
+use crate::needed_level::NeededLevel;
 use crate::slot_kind::SlotKind;
 use crate::slot_kind_data::{SlotKindData, SlotRanks};
 

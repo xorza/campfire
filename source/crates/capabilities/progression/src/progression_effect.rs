@@ -1,5 +1,6 @@
-use bevy_ecs::world::{Mut, World};
+use bevy_ecs::world::World;
 use campfire_common::PlayerSlot;
+use campfire_declarations::BookWorld;
 use campfire_math::Num;
 use campfire_players::PlayersWorld;
 use campfire_script::{Effect, EffectKind, Frame, View};
@@ -288,12 +289,12 @@ impl Effect for ProgressionEffect {
                 let entity = world
                     .player_entity(player)
                     .expect("a player of the session has its entity");
-                world.resource_scope(|world, book: Mut<'_, PerkBook>| {
+                world.with_book(|world, book: &PerkBook| {
                     let mut players = world.query::<PlayerLearns>();
                     let held = players
                         .get_mut(world, entity)
                         .expect("a player of a mode of perks holds its perks and modifiers");
-                    LearnOrders::learn_perk(&book, perk, held).ok();
+                    LearnOrders::learn_perk(book, perk, held).ok();
                 });
             }
             Self::BarPerk { player, perk, bar } => {

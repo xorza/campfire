@@ -340,3 +340,4 @@ engine_tag attack_drive
 engine_tag home_drive
 engine_tag holding
 engine_tag beacon
+built navigation

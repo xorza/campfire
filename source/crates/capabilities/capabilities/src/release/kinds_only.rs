@@ -60,6 +60,7 @@ impl<V: KindVisitor> Declarations for KindsOnly<'_, V> {
         non_send,
         loaded,
         stages_run_if,
+        built,
         server_part,
         part_with,
     );

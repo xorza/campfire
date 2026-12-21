@@ -1,6 +1,6 @@
 use bevy_ecs::component::Component;
 
-use crate::contracts::track_levels::TrackLevel;
+use campfire_units::TrackLevel;
 
 /// The level a unit spawns at on one track at least, as a spawn that inherits its maker's level
 /// gives it: the actions, which spawn it, mark it, and progression's spawn callback grants the

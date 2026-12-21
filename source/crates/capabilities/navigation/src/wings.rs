@@ -7,12 +7,13 @@ use campfire_declarations::ById;
 use campfire_math::{Num, SinCos, Vec3};
 use campfire_sim::{MatchRate, Position};
 use campfire_units::{
-    AccelStep, Dead, Destination, DriveSet, Facing, FliesOff, ForcedMove, MoveStep, OnWings,
-    StatusTags, TurnStep,
+    AccelStep, Dead, Destination, DriveSet, Facing, ForcedMove, MoveStep, OnWings, StatusTags,
+    TurnStep,
 };
 use campfire_values::{Block, Motion, UnitTags, UnitType};
 
 use crate::arrived_at::ArrivedAt;
+use crate::flies_off::FliesOff;
 use crate::flight_data::FlightData;
 use crate::held_place::HeldPlace;
 use crate::movement_model::MovementModel;

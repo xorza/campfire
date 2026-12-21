@@ -7,7 +7,7 @@ use campfire_actions::{
     ProgressDues,
 };
 use campfire_common::Tick;
-use campfire_declarations::ById;
+use campfire_declarations::{BookWorld, ById};
 use campfire_math::{Num, Rounding};
 use campfire_script::{
     ActionCast, CallStart, Ctx, Hook, HookDecl, ScriptBatch, ScriptRole, ScriptsWorld,
@@ -404,7 +404,7 @@ impl DamagePass {
         let clocks = world.get::<ModifierClocks>(entity);
         if clocks.is_some_and(ModifierClocks::is_shielded) {
             let takes_effect = TagEffect::of(world, entity);
-            let absorbed = world.resource_scope(|world, book: Mut<'_, ModifierBook>| {
+            let absorbed = world.with_book(|world, book: &ModifierBook| {
                 CarriedMut::with(world, entity, |carried| {
                     carried.absorb(left, |id| takes_effect.takes(book.tags(id)))
                 })

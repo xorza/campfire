@@ -8,6 +8,8 @@ mod allowlist;
 #[cfg(test)]
 mod bans;
 #[cfg(test)]
+mod books;
+#[cfg(test)]
 mod capabilities;
 #[cfg(test)]
 mod cfg_condition;
@@ -27,6 +29,8 @@ mod file_findings;
 mod gated_items;
 #[cfg(test)]
 mod layers;
+#[cfg(test)]
+mod locals;
 #[cfg(test)]
 mod manifest;
 #[cfg(test)]
@@ -63,3 +67,5 @@ mod type_names;
 mod workspace;
 #[cfg(test)]
 mod world;
+#[cfg(test)]
+mod wrapped_name;

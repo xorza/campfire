@@ -166,19 +166,13 @@ fn a_producer_of_places_makes_each_unit_at_a_free_one_and_its_next_waits_for_one
         (held(&game).holder(0), held(&game).holder(1)),
         (Some(first), Some(second))
     );
-    assert_eq!(
-        game.part::<MadeAt>(first),
-        &MadeAt {
-            producer: barracks,
-            place: 0
-        }
-    );
+    assert_eq!(game.part::<MadeAt>(first), &MadeAt::of(barracks, 0));
     // A restored unit's place is one of its producer's two, which each read of it indexes; of a
     // unit that holds no places it is none, and of a producer that is gone any, as nothing reads
     // it.
     let gone = Production::allocate_id(&mut game);
     let entity = game.unit_entity(first);
-    let restores = |producer, place| MadeAt { producer, place }.check(&game, entity);
+    let restores = |producer, place| MadeAt::of(producer, place).check(&game, entity);
     assert_eq!(
         [(barracks, 1), (barracks, 2), (second, 0), (gone, 9)]
             .map(|(producer, place)| restores(producer, place)),
@@ -350,13 +344,7 @@ fn a_jet_of_a_producer_of_no_runways_flies_from_its_place() {
     assert_eq!(game.part::<FlightGoal>(jet), &FlightGoal::Height);
     assert_eq!(game.part::<Position>(jet).get().y, Num::int(3));
     assert_eq!(game.part::<HeldPlaces>(barracks).holder(0), Some(jet));
-    assert_eq!(
-        game.part::<MadeAt>(jet),
-        &MadeAt {
-            producer: barracks,
-            place: 0
-        }
-    );
+    assert_eq!(game.part::<MadeAt>(jet), &MadeAt::of(barracks, 0));
 }
 
 #[test]
@@ -574,7 +562,7 @@ fn a_jet_rolls_from_a_stop_lifts_by_the_runway_left_and_climbs_out_to_its_approa
     Shop::regive(&mut game, shop.barracks, airfield_of(&airfield));
     let jet = parked_jet(&mut game, shop);
     *game.part_mut::<Destination>(jet) = Destination::to(Some(Vec3::from((80, 0, 0))));
-    let barracks = game.part::<MadeAt>(jet).producer;
+    let barracks = game.part::<MadeAt>(jet).producer();
     let mut held = Vec::new();
     let (phases, places) = {
         let mut phases: Vec<(u64, Sortie)> = Vec::new();
@@ -1004,13 +992,7 @@ fn a_jet_whose_airfield_is_gone_goes_home_to_another_of_a_team_it_regards_as_fri
     assert_eq!(tick(Sortie::Home), Some(49));
     let landed = tick(Sortie::Landing).expect("the jet lands");
     assert_eq!(tick(Sortie::Parked), Some(landed + 23));
-    assert_eq!(
-        game.part::<MadeAt>(jet),
-        &MadeAt {
-            producer: second,
-            place: 0
-        }
-    );
+    assert_eq!(game.part::<MadeAt>(jet), &MadeAt::of(second, 0));
     assert_eq!(game.part::<HeldPlaces>(second).holder(0), Some(jet));
     assert_eq!(game.part::<Position>(jet).get(), Vec3::from((-30, 0, 4)));
 }
@@ -1271,13 +1253,7 @@ fn a_hurt_jet_ordered_to_an_allied_airfield_takes_a_place_there_and_goes_home() 
     let dock = OrdersDirective::Dock { target: second };
     Production::give_orders(&mut game, 0, &[(jet, dock)]);
     assert_eq!(game.part::<Sortie>(jet), &Sortie::Home);
-    assert_eq!(
-        game.part::<MadeAt>(jet),
-        &MadeAt {
-            producer: second,
-            place: 0
-        }
-    );
+    assert_eq!(game.part::<MadeAt>(jet), &MadeAt::of(second, 0));
     assert_eq!(game.part::<HeldPlaces>(first).holder(0), None);
     assert_eq!(game.part::<HeldPlaces>(second).holder(0), Some(jet));
     assert_eq!(game.part::<FieldDock>(jet).get(), None);
@@ -1291,7 +1267,7 @@ fn a_hurt_jet_ordered_to_an_allied_airfield_takes_a_place_there_and_goes_home() 
     let back = OrdersDirective::Dock { target: first };
     Production::give_orders(&mut game, 0, &[(jet, back)]);
     assert_eq!(game.part::<Sortie>(jet), &Sortie::Home);
-    assert_eq!(game.part::<MadeAt>(jet).producer, first);
+    assert_eq!(game.part::<MadeAt>(jet).producer(), first);
     assert_eq!(game.part::<HeldPlaces>(second).holder(0), None);
     assert_eq!(game.part::<Destination>(jet).get(), approach(10));
 }
@@ -1349,13 +1325,7 @@ fn a_stranded_jet_circles_where_its_airfield_stood_and_loses_its_life_until_an_a
     );
     game.step();
     assert_eq!(game.part::<Sortie>(jet), &Sortie::Home);
-    assert_eq!(
-        game.part::<MadeAt>(jet),
-        &MadeAt {
-            producer: second,
-            place: 0
-        }
-    );
+    assert_eq!(game.part::<MadeAt>(jet), &MadeAt::of(second, 0));
     for _ in 0..5 {
         game.step();
     }

@@ -5,10 +5,11 @@ use campfire_airfields::Run;
 use campfire_capabilities::Order;
 use campfire_common::Tick;
 use campfire_harness::MatchUnits;
+use campfire_navigation::FliesOff;
 use campfire_orders::OrdersDirective;
 use campfire_package::ModePackages;
 use campfire_sim::StableId;
-use campfire_units::{FliesOff, Life};
+use campfire_units::Life;
 
 use crate::failure::CheckFailure;
 use crate::match_play::{self, BaseStarts, MatchPlay, PlayTools};

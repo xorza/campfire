@@ -744,22 +744,6 @@ The first reading listed thirteen more as the owner's. The second took ten on th
 
 Each batch is one commit, leaves `cargo xtask gate` green, and names the decisions it rewords. A batch that changes the network crates, the server, the host or the client's start also runs `cargo xtask lan`.
 
-### Batch 8 — The capabilities' promises, held by types
-
-`P07-B1` gives production the one keeper of its places; this batch adds what it leaves.
-
-Files: `crates/capabilities/core/{declarations,script,actions,names}/`, `crates/capabilities/{capabilities,navigation,combat,production,progression,airfields}/`, `crates/test/rules/`, `docs/design/`.
-
-- [ ] `declarations/src/book.rs` — `resource_scope` hands `Mut<Book>` → `BookWorld::with_book`; the four sites call it (`combat/src/damage_pass.rs:407`, `production/src/trains.rs:276`, `production/src/construction/mod.rs:78`, `progression/src/progression_effect.rs:291`). A `rules` test refuses `Mut<'_, …Book>` outside `declarations`, with a sample that fails it.
-- [ ] `capabilities/src/release/mod.rs:279-281,592` — the build names one capability's step → `Declarations::built`; `Navigation::declare` declares `load_map`; the `Installer` gathers; `ignored!` gains the word. Test: a release with no navigation runs no step, and the declaration audit names `built`.
-- [ ] `script/src/scripts/view/unit.rs:58-70`, `script/src/scripts/error.rs:42` — a stale row is caught in a debug build alone → `Err(ApiError::Stale)` in every build. Test: a handle whose row another unit took fails its call with `Stale`, and reads nothing.
-- [ ] `script/src/scripts/view/view_column.rs:22`, `declarations/src/declarations.rs:109`, `units/src/script/view_reader.rs:400-406`, the ten columns (`actions/src/actions_column.rs:75-88` first) — a column fetches its book at its first batch and compares pointers after → `ViewColumn::new(&World)`, which `ViewReader::add_source` calls with the world it is given (`capabilities/src/release/installer.rs:199`) in place of `C::default()`. *Suspected* that no production path replaces a book after the build: the one found is the `internals`' `BookLoad::load_into`, which then runs before the column is built.
-- [ ] `production/src/made_at.rs:19-22` — public fields on half of a pairing → private, with `producer()` and `place()`.
-- [ ] `names/src/kind_names.rs:27-28,77-80` — a gated trait method, which can move → an extension trait in the file's `internals` mod.
-- [ ] `rules` — a system's `Local` is scratch by convention → a test that each `Local<T>` names a type of an allow-list of scratch kinds (`QueryState`, `SystemState`, the scratch buffers by name), with a sample that fails it.
-- [ ] `units/src/contracts/` — eleven of the 66 contracts join two crates that already have an edge (*suspected*: the count of the capabilities' reader, not read again) → each is read against the reworded rule: one whose every reader requires its provider moves to the provider's crate; one with a reader below or beside the provider stays.
-- [ ] `docs/design/02-engine-core.md`, Contracts through `units`, and `AGENTS.md`, Direction, "a capability asks another for its work through a contract below both, never by writing its state" — both reworded to the downward rule, with what enters `units/contracts`: a contract whose two parties have no edge between them. The 0 A.D. source stays, read as it is: a component takes another's interface and calls it.
-
 ### Batch 9 — Replicon's importers are a list, the stack's clock, the patch's end
 
 Files: `crates/network/{net-replication,net-packets,net-port-map,net-endpoint}/`, `crates/base/threads/src/job.rs`, `crates/test/rules/`.
@@ -807,6 +791,13 @@ Documents alone; ends with `cargo rules`.
 - **Batch 6, the client's test keys:** `TestKey::numbered` gives the lobby's 257 players their keys, so the client names no key pair of the curve's.
 - **Batch 7, the local client's rate:** the suspicion was wrong: the client reads only the rate its server tells (`sim_client/client_pace`), never `Pace::rate`, so the client is unchanged and its test is the one it has; the server's asked rate is `ServerPace::asked_rate`, beside the field `rate` it ticks at, and the load writes it through `ResMut<ServerPace>`.
 
+- **Batch 8, the build's steps.** `BuiltSteps`, a visitor of the declarations in `release/built_steps.rs`, gathers each `built` step, as the walk that installs a match and the internals' `install_mode` both run them; the `Installer` ignores the word, as it inserts what the walk declares and a step runs once the whole match is built.
+- **Batch 8, the book rule.** It refuses a `Mut` of every type that implements `Book`, `ById` among them, which the rule reads from the sources, so the two `ById<UnitType, Responses>` reads of `combat/src/response_limits.rs` take `with_book` too; a `Mut` of a lifetime and of none are one case.
+- **Batch 8, the `Local` rule.** It reads the crates a tick runs, `math`, `sim` and the capabilities, the apps' frames restoring nothing; its allow-list is vectors, `Ordered`, `QueryState`, `SystemState`, the eleven scratch structs by name and a mode's queue of events `Q`, which `ModeHooks::answer` swaps back each run.
+- **Batch 8, the contracts.** Read against the reworded rule, four move to their owner's crate: `NeededLevel` and `SpawnLevel` to `actions`, `FliesOff` to `navigation`, whose state name becomes `navigation.flies_off` at data version 225, and `LevelRaised` to `stats`. The rest stay: each has a reader below or beside its owner (`Disguise`, `DriveSet`, `UnitSight`, the pools' and stats' ids), its owner is `units` itself (`Lifespan`, `TimedDeath`, `Stuck`, `Tethered`, `Orphaned`, `FaceGoals`), or another contract of `units` names it (`PoolCost`, `WalkPace`, `ArrivedShort`).
+
 ## Declined
 
 - **Batch 2, `ServerIdentity { presented, reset }` and the `Zeroizing` temporary in `UdpLinks::identity`.** The identity does not keep the root secret for the endpoint's life: `UdpServer::endpoint(self, …)` consumes it as it builds the endpoint, and `ServerSecret` wraps `Secret<32>`, which zeroes itself as it drops; the server's `Signer` holds the same root for the process's life regardless.
+- **Batch 8, `ViewColumn::new(&World)`.** A test's `BookLoad` replaces a book after the walk that declares the columns and before the install (`declarations/src/book.rs`, `assert_open`), so a column that took its books as it was made would read the one replaced; `begin`'s comparison of one pointer per read is the cache kept from its one source. The suspicion that the load runs before the column is built was wrong.
+- **Batch 8, `AnyTable::clone_table` out of the trait.** A method a `dyn AnyTable` calls lives in its trait's table, so an extension trait in `internals` reaches it only as a supertrait, gated on the trait's line, the same mid-file gate; it stays, as a struct's gated field does (`rust.md`, Tests and benches).

@@ -14,9 +14,10 @@ use campfire_declarations::ServerForm;
 use campfire_deliveries::Deliveries;
 use campfire_geometry::Placed;
 use campfire_math::{Distance, Num, RngStream, Vec3};
+use campfire_navigation::FliesOff;
 use campfire_script::ScriptsWorld;
 use campfire_sim::{Position, SimRng, SimTick, StableId};
-use campfire_units::{Dead, FliesOff, GridBuild, MapBook, OrderKind, UnitOrdered, UnitsNear, Walk};
+use campfire_units::{Dead, GridBuild, MapBook, OrderKind, UnitOrdered, UnitsNear, Walk};
 use campfire_values::{TagSet, Team, UnitTags};
 use campfire_vision::SeenTargets;
 

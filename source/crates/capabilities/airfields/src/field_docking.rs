@@ -76,7 +76,7 @@ impl FieldDocking<'_, '_> {
             return false;
         }
         sortie.is_none_or(|sortie| {
-            let own = made.is_some_and(|made| made.producer == field);
+            let own = made.is_some_and(|made| made.producer() == field);
             let free = held.and_then(HeldPlaces::free).is_some();
             let allied = self.relations.get().between(team, held_by) == Relation::Friendly;
             sortie.flies() && allied && (own || free)

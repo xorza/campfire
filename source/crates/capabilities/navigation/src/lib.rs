@@ -19,9 +19,9 @@ use campfire_math::{Num, Vec3};
 use campfire_script::{ApiVersion, EventPhase, Status};
 use campfire_sim::{Capability, SimEdgeSystems, SimSystems};
 use campfire_units::{
-    BodyUnit, Dead, DeclaredTags, FliesOff, FlightGoal, Layer, MapBook, MatchDecks, MatchGround,
-    MoveStep, OnWings, OpenCellAsk, OpenCellRun, OpenCellStand, Remains, SpawnCallbacks, Surface,
-    TurnPivot, UnitGrid, UnitTracker, UnitsSystems, WallBook,
+    BodyUnit, Dead, DeclaredTags, FlightGoal, Layer, MapBook, MatchDecks, MatchGround, MoveStep,
+    OnWings, OpenCellAsk, OpenCellRun, OpenCellStand, Remains, SpawnCallbacks, Surface, TurnPivot,
+    UnitGrid, UnitTracker, UnitsSystems, WallBook,
 };
 use campfire_values::{EngineTag, PathId, TagProperties, UnitType};
 
@@ -80,6 +80,7 @@ mod decked;
 mod driven_over;
 mod error;
 mod fliers;
+mod flies_off;
 mod flight_data;
 mod flight_lift;
 mod footing;
@@ -171,6 +172,7 @@ pub use crate::deck_unit_data::DeckUnitData;
 pub use crate::decked::Decked;
 pub use crate::driven_over::DrivenOver;
 pub use crate::error::{CrushError, MapProblem, NavigationDataError, NavigationRefusal};
+pub use crate::flies_off::FliesOff;
 pub use crate::flight_data::{FlightData, FlightRise, WingsData};
 pub use crate::flight_lift::FlightLift;
 pub use crate::footing::Footing;
@@ -303,6 +305,7 @@ impl Module for Navigation {
     type Systems = NavigationSystems;
 
     fn declare<D: Declarations>(d: &mut D) {
+        d.built(Self::load_map);
         d.section::<ModeNavigationData>();
         d.section::<MapNavigationData>();
         d.section::<MapPathsData>();

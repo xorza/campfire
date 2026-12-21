@@ -138,6 +138,8 @@ struct DeclarationAudit {
     server_parts: Vec<(Named, Named)>,
     /// Each resource the match's build puts in itself.
     owns: Vec<Named>,
+    /// The module of each step the build runs once its systems are installed.
+    built: Vec<Option<Capability>>,
 }
 
 impl DeclarationAudit {
@@ -455,6 +457,10 @@ impl Declarations for DeclarationAudit {
         self.server_parts.push((Named::of::<H>(), Named::of::<C>()));
     }
 
+    fn built(&mut self, _: fn(&mut World)) {
+        self.built.push(self.capability);
+    }
+
     ignored!(
         fact,
         names,
@@ -520,6 +526,9 @@ fn the_modules_declarations_keep_every_rule_between_them() {
     }
     for tag in &audit.engine_tags {
         writeln!(declared, "engine_tag {}", tag.name()).unwrap();
+    }
+    for by in &audit.built {
+        writeln!(declared, "built {}", by.map_or("core", Capability::name)).unwrap();
     }
     PinnedFile::new(Path::new(DECLARED)).pin(declared.as_bytes(), 1 << 16);
 }

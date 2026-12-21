@@ -1,5 +1,7 @@
+use bevy_ecs::change_detection::Mut;
 use bevy_ecs::component::Immutable;
 use bevy_ecs::resource::Resource;
+use bevy_ecs::world::World;
 
 use crate::role::Role;
 
@@ -16,6 +18,20 @@ pub trait Book: Resource<Mutability = Immutable> + Sized {
     /// only scripts read it.
     fn is_held(role: &Role) -> bool {
         role.scripts() || !Self::SCRIPTS_ONLY
+    }
+}
+
+/// A world's books, read beside the world: Bevy's `resource_scope` hands a `Mut` of even an
+/// immutable resource, so a book is taken out of its world only here, and handed on by `&`
+/// (02-engine-core.md, A book is an immutable resource).
+pub trait BookWorld {
+    /// Runs `f` with the world and its book `B` beside it.
+    fn with_book<B: Book, U>(&mut self, f: impl FnOnce(&mut World, &B) -> U) -> U;
+}
+
+impl BookWorld for World {
+    fn with_book<B: Book, U>(&mut self, f: impl FnOnce(&mut Self, &B) -> U) -> U {
+        self.resource_scope(|world, book: Mut<'_, B>| f(world, &book))
     }
 }
 
@@ -94,7 +110,6 @@ pub(crate) mod internals {
 #[cfg(test)]
 mod tests {
     use bevy_ecs::schedule::{Schedule, Schedules};
-    use bevy_ecs::world::World;
     use campfire_sim::SimUpdate;
 
     use super::*;

@@ -2,8 +2,9 @@ use bevy_ecs::resource::Resource;
 use bevy_ecs::world::World;
 use campfire_common::Tick;
 use campfire_math::Vec3;
+use campfire_navigation::FliesOff;
 use campfire_sim::{SimResource, StableId};
-use campfire_units::{AimOnly, Facing, FliesOff, SpawnAt, Spawner};
+use campfire_units::{AimOnly, Facing, SpawnAt, Spawner};
 use campfire_values::{Allegiance, UnitType};
 use serde::{Deserialize, Serialize};
 

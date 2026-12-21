@@ -161,6 +161,10 @@ pub trait Declarations: StateTypes + KindVisitor + OwnResources {
     /// stage from the next on runs no system, as the match's end stops them.
     fn stages_run_if<M>(&mut self, condition: impl SystemCondition<M> + Clone);
 
+    /// `step`, which the build runs once every system is installed, in a match that loads its
+    /// map: one that starts its mode or predicts, not a test's match of rules alone.
+    fn built(&mut self, step: fn(&mut World));
+
     /// `C`, a part the server alone computes, which every entity that holds `H` spawns with on a
     /// server's match, by Bevy's required component, its default; a client receives it from the
     /// server, or, of state only the server holds, never holds it, as it does not compute it.
@@ -367,6 +371,9 @@ macro_rules! ignored_method {
     (stages_run_if) => {
         fn stages_run_if<M>(&mut self, _: impl ::bevy_ecs::schedule::SystemCondition<M> + Clone) {}
     };
+    (built) => {
+        fn built(&mut self, _: fn(&mut ::bevy_ecs::world::World)) {}
+    };
     (server_part) => {
         fn server_part<
             H: ::bevy_ecs::component::Component,
@@ -448,6 +455,7 @@ mod tests {
             non_send,
             loaded,
             stages_run_if,
+            built,
             server_part,
             part_with,
         );

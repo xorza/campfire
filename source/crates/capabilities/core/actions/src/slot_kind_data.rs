@@ -2,9 +2,10 @@ use std::num::NonZeroU8;
 
 use campfire_common::DeclaredName;
 use campfire_script::{DataSection, DataTable};
-use campfire_units::NeededLevel;
 use serde::de::Error;
 use serde::{Deserialize, Deserializer};
+
+use crate::needed_level::NeededLevel;
 
 /// A slot kind: its name, and its ranks. A kind with no `ranks` has one rank, learned from the
 /// spawn; one with `ranks` starts unlearned.
