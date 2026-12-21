@@ -16,6 +16,7 @@ use campfire_net_socket::{BindError, ClientSocket};
 use campfire_package::ModePackages;
 use campfire_platform::DefaultGateway;
 use campfire_store::DataDirError;
+use campfire_threads::{JoinOutcome, WorkerWatch};
 
 use crate::client_module::WindowKeeps;
 use crate::command_line::{OwnServerArgs, PlayedServer};
@@ -25,7 +26,7 @@ use crate::player_settings;
 /// The server the client plays on, once it is open, with the client's data directory: a remote
 /// one, by its pin and its address; one the client hosts, running, its data in the directory, its
 /// port forwarded while a router maps it; or a local one, running, its data in the directory, with
-/// the pace both ends follow. Dropped, a hosted server ends the session and lists its end, and a
+/// the pace both ends follow. Stopped, a hosted server ends the session and lists its end, and a
 /// local server ends the session and publishes its log.
 #[derive(Debug)]
 pub(crate) enum Connection {
@@ -35,9 +36,9 @@ pub(crate) enum Connection {
         data: Option<Arc<ClientDir>>,
     },
     Hosted {
-        /// Dropped first: its links close before the port's mapping goes.
+        /// Stopped first: its links close before the port's mapping goes.
         server: HostedServer,
-        _port_map: Option<PortMap>,
+        port_map: Option<PortMap>,
         data: Arc<ClientDir>,
     },
     Local {
@@ -147,7 +148,7 @@ impl Connection {
         let port_map = PortMap::start(server.local_address(), "campfire");
         Ok(Self::Hosted {
             server,
-            _port_map: port_map,
+            port_map,
             data,
         })
     }
@@ -225,6 +226,31 @@ impl Connection {
             Self::Remote { pin, .. } => *pin,
             Self::Hosted { server, .. } => server.pin(),
             Self::Local { server, .. } => server.pin(),
+        }
+    }
+
+    /// The thread of its own server, of a hosted or a local match; none for a server elsewhere.
+    pub(crate) fn watch(&self) -> Option<WorkerWatch> {
+        match self {
+            Self::Remote { .. } => None,
+            Self::Hosted { server, .. } => Some(server.watch()),
+            Self::Local { server, .. } => Some(server.watch()),
+        }
+    }
+
+    /// Stops its own server, which then ends its session, and waits a bound for its thread, as
+    /// `LocalServer::stop` does; none for a server elsewhere.
+    pub(crate) fn stop(self) -> Option<JoinOutcome> {
+        match self {
+            Self::Remote { .. } => None,
+            Self::Hosted {
+                server, port_map, ..
+            } => {
+                let outcome = server.stop();
+                drop(port_map);
+                Some(outcome)
+            }
+            Self::Local { server, .. } => Some(server.stop()),
         }
     }
 

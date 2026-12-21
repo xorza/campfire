@@ -36,6 +36,7 @@ use campfire_runner::{Replay, SessionWorld, TermsError};
 use campfire_sim::{SimTick, SimWorld};
 use campfire_store::internals::TestDir;
 use campfire_test_packages::{Edit, PackageTree, TestMode};
+use campfire_threads::JoinOutcome;
 use campfire_values::TeamSet;
 
 use crate::local::local_server::opened_server::OpenedServer;
@@ -224,9 +225,9 @@ fn a_client_plays_a_local_server_which_publishes_the_log_as_it_drops() {
         }
     };
 
-    // Dropped, the server ends the session, aborted as the mode did not end the match, and
-    // publishes its log.
-    drop(server);
+    // Stopped, the server ends the session, aborted as the mode did not end the match, and
+    // publishes its log, its thread joined.
+    assert_eq!(server.stop(), JoinOutcome::Joined);
     let stopped = ServerDir::open(&test_dir.path("data")).unwrap();
     assert!(SessionDir::find(&stopped).unwrap().is_none());
     drop(stopped);

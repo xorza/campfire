@@ -1,9 +1,8 @@
-use std::fmt;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::num::NonZeroU32;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 
 use bevy_app::{AppExit, Last};
 use bevy_ecs::query::Changed;
@@ -15,12 +14,13 @@ use campfire_net_endpoint::Endpoint;
 use campfire_net_socket::ServerSocket;
 use campfire_package::ModePackages;
 use campfire_protocol::{ListingFields, ListingPhase, RelayUrl};
-use campfire_threads::{Job, Worker};
+use campfire_threads::{Job, JoinOutcome, WorkerWatch};
 use tracing::error;
 
 use crate::local::hosted_server::error::HostedServerError;
 use crate::local::local_server::LocalLobby;
 use crate::local::local_server::opened_server::OpenedServer;
+use crate::local::server_thread::ServerThread;
 use crate::session_lister::SessionLister;
 use crate::sim_server::seat::Seat;
 use crate::sim_server::server_app_setup::{ServerAppSetup, ServerRun};
@@ -33,15 +33,14 @@ pub(crate) mod error;
 /// client among them over the loopback, at the clock's pace, its session listed on the host's
 /// relays once the host's client joined, so the host takes the first player slot (08-sessions.md,
 /// The host's server runs in the client). Its data directory holds what a local server's does, and
-/// each start opens a new session. Dropped, it ends the session as a stop does and lists its end,
-/// and its thread ends.
+/// each start opens a new session. Stopped or dropped, it ends the session as a stop does and
+/// lists its end, and its thread ends, which its holder waits a bound for.
+#[derive(Debug)]
 pub struct HostedServer {
-    stop: Arc<AtomicBool>,
     pin: ServerPin,
     /// The address its socket is bound to.
     local: SocketAddr,
-    /// Dropped after the server's `Drop` asks it to stop.
-    _worker: Worker,
+    thread: ServerThread,
 }
 
 /// What a hosted server starts with.
@@ -126,7 +125,7 @@ impl HostedServer {
                 stop: Arc::clone(&stop),
             },
         };
-        let worker = Worker::start(Job::HostedServer, move || {
+        let thread = ServerThread::start(Job::HostedServer, stop, move || {
             let _session = session.entered();
             let mut app = setup.build();
             app.insert_resource(lister);
@@ -142,12 +141,7 @@ impl HostedServer {
                 error!(code = code.get(), "the hosted server stopped with an error");
             }
         });
-        Ok(Self {
-            stop,
-            pin,
-            local,
-            _worker: worker,
-        })
+        Ok(Self { pin, local, thread })
     }
 
     /// Whether the host's client joined, the first to, as no other client has the listing yet;
@@ -181,21 +175,17 @@ impl HostedServer {
     pub const fn joined_at(&self) -> SocketAddr {
         SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), self.local.port())
     }
-}
 
-impl fmt::Debug for HostedServer {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("HostedServer")
-            .field("stop", &self.stop)
-            .field("pin", &self.pin)
-            .field("local", &self.local)
-            .finish_non_exhaustive()
+    /// A watch of the server's thread, which ends before a stop only as the server fails or its
+    /// session ends by itself.
+    pub fn watch(&self) -> WorkerWatch {
+        self.thread.watch()
     }
-}
 
-impl Drop for HostedServer {
-    fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
+    /// Asks the server to stop, as a drop does, and waits for its thread as `ServerThread::stop`
+    /// does: joined, its session's log is published or its failure logged.
+    pub fn stop(self) -> JoinOutcome {
+        self.thread.stop()
     }
 }
 

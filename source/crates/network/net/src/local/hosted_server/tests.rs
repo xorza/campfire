@@ -217,7 +217,7 @@ fn a_hosted_session_is_listed_once_its_host_joined_starts_as_its_guest_joins_and
 
     // The host leaves: the server ends the session and lists its end in the next second.
     drop(host);
-    drop(server);
+    assert_eq!(server.stop(), JoinOutcome::Joined);
     let listing = until(
         &mut [&mut guest],
         &relay,

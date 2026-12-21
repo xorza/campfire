@@ -4,7 +4,7 @@ use std::io::{self, Read, Write};
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use bevy_ecs::world::{Mut, World};
 use campfire_common::{ErrorReport, Version};
@@ -21,6 +21,7 @@ use campfire_store::{
     AppendOpenError, DirEntries, DurableDir, DurableDirError, DurableFile, FileStamp, InputFile,
     PathError, ReadError,
 };
+use campfire_threads::{BoundedCall, Job, Unanswered};
 use tracing::{error, info};
 
 use crate::events::journal_cut::JournalCut;
@@ -30,6 +31,7 @@ use crate::server::error::MatchBeginError;
 use crate::server::journal_watch::{JournalFrom, JournalWatch};
 use crate::server::reports::{DueReport, Reports};
 use crate::server::server_dir::ServerDir;
+use crate::server::server_layout::ServerLayout;
 use crate::server::session_dir::error::{
     AbortError, FindError, RestoreError, SessionCreateError, SessionPublishError, WaitingError,
 };
@@ -267,13 +269,44 @@ impl SessionDir {
         shape: &JournalShape,
         revealed: &ServerSeed,
     ) -> Result<PathBuf, SessionPublishError> {
-        DurableDir::create(&data.layout().logs_dir())?;
-        let file = data.layout().published_log(session);
+        Self::publish_at(data.layout(), session, shape, revealed)
+    }
+
+    /// As `publish`, on a thread of its own, waited for `wait` at most, as a server's exit
+    /// publishes its session's log (02-engine-core.md, An exit waits two seconds for a disk): a
+    /// disk that did not answer in time leaves the thread inside its write and the log
+    /// unpublished, which the next start publishes from the journal.
+    pub fn publish_within(
+        data: &ServerDir,
+        session: SessionId,
+        shape: JournalShape,
+        revealed: ServerSeed,
+        wait: Duration,
+    ) -> Result<PathBuf, SessionPublishError> {
+        // The thread takes the paths alone: the directory's lock stays with its holder.
+        let layout = data.layout().clone();
+        let publish = BoundedCall::start(Job::Publish, move || {
+            Self::publish_at(&layout, session, &shape, &revealed)
+        });
+        publish
+            .wait_within(wait)
+            .unwrap_or_else(|Unanswered { waited }| Err(SessionPublishError::Unwritten { waited }))
+    }
+
+    /// Publishes the log of `session` in the directory `layout` names, which its caller holds.
+    fn publish_at(
+        layout: &ServerLayout,
+        session: SessionId,
+        shape: &JournalShape,
+        revealed: &ServerSeed,
+    ) -> Result<PathBuf, SessionPublishError> {
+        DurableDir::create(&layout.logs_dir())?;
+        let file = layout.published_log(session);
         let journal = JournalBound {
             shape,
             bound: Bound::Whole,
         };
-        Self::publish_into(data, session, journal, revealed, &file)?;
+        Self::publish_into(layout, session, journal, revealed, &file)?;
         Ok(file)
     }
 
@@ -305,7 +338,7 @@ impl SessionDir {
             }
             let session = world.resource::<Session>();
             let id = session.log().session_id();
-            let data = world.resource::<ServerDir>();
+            let layout = world.resource::<ServerDir>().layout();
             for DueReport { dir, bytes, shape } in reports.due(id, durable) {
                 let file = dir.log();
                 if let Err(problem) = dir.create() {
@@ -316,7 +349,7 @@ impl SessionDir {
                     shape: &shape,
                     bound: Bound::Bytes(bytes),
                 };
-                match Self::publish_into(data, id, journal, session.seed_for(&shape), &file) {
+                match Self::publish_into(layout, id, journal, session.seed_for(&shape), &file) {
                     Ok(()) => info!(file = %file.display(), "wrote the log so far into the report"),
                     Err(problem) => {
                         error!(file = %file.display(), error = %ErrorReport::of(&problem), "could not write the log into the report");
@@ -326,13 +359,13 @@ impl SessionDir {
         });
     }
 
-    /// Writes durably into `file` the log of `session`, whose journal under `data` holds it as
+    /// Writes durably into `file` the log of `session`, whose journal under `layout` holds it as
     /// `journal` says, with the server seed `revealed` of its last segment: the file the journal
     /// publishes in one streaming read (08-sessions.md, A published log is written from the
     /// journal), so a session's log is never whole in memory, and a bound keeps the read off the
     /// frames the journal's writer appends after it.
     pub(crate) fn publish_into(
-        data: &ServerDir,
+        layout: &ServerLayout,
         session: SessionId,
         journal: JournalBound<'_>,
         revealed: &ServerSeed,
@@ -341,7 +374,7 @@ impl SessionDir {
         let JournalBound { shape, bound } = journal;
         let dir = Self {
             session,
-            path: data.layout().session_dir(session),
+            path: layout.session_dir(session),
         };
         let path = dir.journal();
         // A walk that fails keeps why, and stops the publication before its file is named.

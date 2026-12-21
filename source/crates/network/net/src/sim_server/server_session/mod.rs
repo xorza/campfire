@@ -18,6 +18,7 @@ use campfire_net_timeline::TimelineRate;
 use campfire_protocol::{Delegation, SessionTerms};
 use campfire_runner::{Session, SessionWorld};
 use campfire_sim::MatchRate;
+use campfire_store::EXIT_WAIT;
 use campfire_values::TeamSet;
 use tracing::{error, info};
 
@@ -65,11 +66,11 @@ impl ServerSession {
     /// not: logs the record of the checkpoint on its thread first; then the result, which the
     /// server key signs; reveals the seed; and from then on runs no tick and logs nothing, as each
     /// such system checks that the session runs. The server then publishes the log. An error when
-    /// the checkpoint's snapshot was not written, as the log can then not be published: the session
-    /// ends with no result.
+    /// the checkpoint's snapshot was not written, or not within the exit's wait, as the log can
+    /// then not be published: the session ends with no result.
     pub(crate) fn end(world: &mut World) -> Result<(), SnapshotWriteError> {
         if world.contains_resource::<Checkpoints>() {
-            Checkpoints::settle(world)?;
+            Checkpoints::settle(world, EXIT_WAIT)?;
             world.remove_resource::<Checkpoints>();
         }
         let result = world.session_result();

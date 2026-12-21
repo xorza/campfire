@@ -1,5 +1,6 @@
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::mpsc;
+use std::time::Instant;
 
 use super::*;
 use crate::spin::Spin;
@@ -48,4 +49,51 @@ fn a_left_worker_drops_while_its_thread_waits() {
         drop(worker);
         drop(word);
     }
+}
+
+#[test]
+fn a_bounded_join_joins_a_thread_that_ended_and_leaves_one_that_did_not() {
+    // The thread ends at the word: the join within a bound far past it joins it.
+    let (word, wait) = mpsc::channel::<()>();
+    let mut worker = Worker::start(ThreadName::fixture("ends"), move || {
+        wait.recv().ok();
+    });
+    let watch = worker.watch();
+    assert!(!watch.ended());
+    drop(word);
+    assert_eq!(
+        worker.join_within(Duration::from_secs(10)),
+        JoinOutcome::Joined
+    );
+    assert!(watch.ended());
+    assert!(worker.thread.is_none());
+
+    // The thread waits for a word that never comes: the join waits its bound, no less, and
+    // leaves it, so the drop joins nothing.
+    let (word, wait) = mpsc::channel::<()>();
+    let mut worker = Worker::start(ThreadName::fixture("blocked"), move || {
+        wait.recv().ok();
+    });
+    let watch = worker.watch();
+    let bound = Duration::from_millis(20);
+    let start = Instant::now();
+    assert_eq!(worker.join_within(bound), JoinOutcome::Left);
+    assert!(start.elapsed() >= bound);
+    assert!(!watch.ended());
+    assert!(!worker.joins());
+    drop(worker);
+    drop(word);
+    Spin::until("the thread left ends at the word", || watch.ended());
+}
+
+#[test]
+fn a_bounded_join_passes_the_thread_s_panic_on_and_a_watch_sees_its_end() {
+    let mut worker = Worker::start(ThreadName::fixture("panics"), || panic::panic_any(3_u32));
+    let watch = worker.watch();
+    let passed = panic::catch_unwind(AssertUnwindSafe(|| {
+        worker.join_within(Duration::from_secs(10))
+    }))
+    .unwrap_err();
+    assert_eq!(passed.downcast_ref::<u32>(), Some(&3));
+    assert!(watch.ended());
 }

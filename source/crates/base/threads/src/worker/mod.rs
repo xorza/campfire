@@ -1,7 +1,10 @@
 use std::panic;
+use std::sync::{Arc, Condvar};
 use std::thread::{self, JoinHandle};
+use std::time::Duration;
 
 use crate::thread_name::ThreadName;
+use crate::worker_lock::WorkerLock;
 
 /// A named thread that runs one job until its holder ends it. The holder's `Drop` tells the job to
 /// close, through the job's own wake: a flag and a condition variable, or a channel it drops.
@@ -10,12 +13,52 @@ use crate::thread_name::ThreadName;
 /// join: a crash then ends the process at once, as a worker blocked on a disk that does not
 /// answer would hold it, and what the worker had not synced is lost, as a crash loses it; nor
 /// does it pass the worker's panic on, which would abort. A holder that gave up on what its
-/// thread waits for leaves it, and its drop joins nothing (02-engine-core.md, Every thread is a
-/// job of one list).
+/// thread waits for leaves it, and its drop joins nothing; one that waits a bound for its thread
+/// joins it within that, or leaves it (02-engine-core.md, Every thread is a job of one list).
 #[derive(Debug)]
 pub struct Worker {
     thread: Option<JoinHandle<()>>,
     end: WorkerEnd,
+    thread_end: Arc<ThreadEnd>,
+}
+
+/// Whether a worker's thread came to the end of its job, by a return or by a panic: what the
+/// thread raises as it ends, and a bounded join and each watch wait on or read.
+#[derive(Debug, Default)]
+struct ThreadEnd {
+    ended: WorkerLock<bool>,
+    raised: Condvar,
+}
+
+/// Raises a worker's end as its job returns or unwinds.
+struct RaiseEnded(Arc<ThreadEnd>);
+
+impl Drop for RaiseEnded {
+    fn drop(&mut self) {
+        *self.0.ended.lock_to_close() = true;
+        self.0.raised.notify_all();
+    }
+}
+
+/// How a bounded join ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JoinOutcome {
+    /// The thread ended within the wait, and was joined.
+    Joined,
+    /// The thread was still at its job, and is left to the process's exit.
+    Left,
+}
+
+/// Whether a worker's thread ended, for a holder that is not the worker's: std's
+/// `JoinHandle::is_finished` answers the handle's holder alone.
+#[derive(Debug, Clone)]
+pub struct WorkerWatch(Arc<ThreadEnd>);
+
+impl WorkerWatch {
+    /// Whether the thread came to the end of its job, by a return or by a panic.
+    pub fn ended(&self) -> bool {
+        *self.0.ended.lock()
+    }
 }
 
 /// What a worker's drop does with its thread.
@@ -43,14 +86,40 @@ impl Worker {
     }
 
     fn spawn(name: ThreadName, run: Box<dyn FnOnce() + Send>, end: WorkerEnd) -> Self {
+        let thread_end = Arc::new(ThreadEnd::default());
+        let raise = RaiseEnded(Arc::clone(&thread_end));
         let thread = thread::Builder::new()
             .name(name.as_str().to_owned())
-            .spawn(run)
+            .spawn(move || {
+                let _raise = raise;
+                run();
+            })
             .expect("the OS starts a thread");
         Self {
             thread: Some(thread),
             end,
+            thread_end,
         }
+    }
+
+    /// A watch of the thread's end, for a holder that is not the worker's.
+    pub fn watch(&self) -> WorkerWatch {
+        WorkerWatch(Arc::clone(&self.thread_end))
+    }
+
+    /// Waits `wait` at most for the thread to come to the end of its job, which its holder told
+    /// to close: joins it then, passing its panic on, or leaves it, as `leave` does.
+    pub fn join_within(&mut self, wait: Duration) -> JoinOutcome {
+        let ThreadEnd { ended, raised } = &*self.thread_end;
+        if !ended.wait_for(raised, wait, |ended| *ended) {
+            self.leave();
+            return JoinOutcome::Left;
+        }
+        let thread = self.thread.take().expect("a worker joins once");
+        if let Err(payload) = thread.join() {
+            panic::resume_unwind(payload);
+        }
+        JoinOutcome::Joined
     }
 
     /// Lets the thread go with no join at the drop: its holder gave up on what the thread waits
@@ -60,10 +129,11 @@ impl Worker {
         self.end = WorkerEnd::Left;
     }
 
-    /// Whether its drop joins its thread: a holder that waits no longer than a bound for the
-    /// join asks before it waits, and leaves a thread that did not come to its end in time.
+    /// Whether its drop joins its thread, which no join took yet: a holder that waits no longer
+    /// than a bound for the join asks before it waits, and leaves a thread that did not come to
+    /// its end in time.
     pub fn joins(&self) -> bool {
-        self.end == WorkerEnd::Joined && !thread::panicking()
+        self.thread.is_some() && self.end == WorkerEnd::Joined && !thread::panicking()
     }
 
     /// Passes on the panic of the thread when it ended while its holder still needs it, as a
@@ -88,12 +158,13 @@ impl Worker {
 
 impl Drop for Worker {
     fn drop(&mut self) {
-        let Some(thread) = self.thread.take() else {
-            return;
-        };
         if !self.joins() {
             return;
         }
+        let thread = self
+            .thread
+            .take()
+            .expect("a worker that joins holds its thread");
         if let Err(payload) = thread.join() {
             panic::resume_unwind(payload);
         }

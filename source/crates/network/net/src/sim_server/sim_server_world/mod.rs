@@ -16,6 +16,7 @@ use campfire_package::ModePackages;
 use campfire_protocol::SessionTerms;
 use campfire_runner::{Session, SessionWorld};
 use campfire_sim::SimWorld;
+use campfire_store::EXIT_WAIT;
 use tracing::{Span, error, info_span};
 
 use crate::sim_server::lobby::Lobby;
@@ -36,8 +37,8 @@ pub trait SimServerWorld {
     /// match started, when `stop` asks it to or, of a plan that places a player, every player
     /// left, it ends the session, as the mode ended the match or aborted, and closes its journal,
     /// whose last sync's failure ends it as one in a frame does; it then publishes the log in its
-    /// `ServerDir`, and exits, with an error when the log is not written, as the session it holds
-    /// is lost.
+    /// `ServerDir`, waiting `EXIT_WAIT` at most for the disk, and exits, with an error when the
+    /// log is not written, which the next start then publishes from the journal.
     fn exit_due(&mut self, stop: StopRequest) -> Option<AppExit>;
 
     /// What ends the session in this frame of a match that started, as `exit_due` ends it: the
@@ -157,8 +158,9 @@ impl SimServerWorld for World {
             error!(session = %id, "the session kept no journal, so no log is written");
             return Some(AppExit::error());
         };
+        let revealed = session.seed_for(&shape).clone();
         Some(
-            match SessionDir::publish(data, id, &shape, session.seed_for(&shape)) {
+            match SessionDir::publish_within(data, id, shape, revealed, EXIT_WAIT) {
                 Ok(file) => {
                     SessionWritten {
                         session: id,
@@ -192,6 +194,7 @@ pub(crate) mod internals {
     use campfire_host::WorkerFaults;
     use campfire_runner::SessionWorld;
     use campfire_sim::MatchRate;
+    use campfire_store::AppendWriter;
 
     use crate::sim_server::seat::Seat;
     use crate::sim_server::server_session::ServerSession;
@@ -252,7 +255,7 @@ pub(crate) mod internals {
         }
 
         fn settle_checkpoint(&mut self) {
-            if let Err(error) = Checkpoints::settle(self) {
+            if let Err(error) = Checkpoints::settle(self, AppendWriter::HUNG_SYNC) {
                 self.resource_mut::<WorkerFaults>()
                     .report(Fault::Snapshot(error));
             }

@@ -9,7 +9,7 @@ use std::sync::Arc;
 use bevy::app::App;
 use campfire_bots::{BotNames, BotScript};
 use campfire_client_files::SettingsFile;
-use campfire_common::ErrorReport;
+use campfire_common::{ErrorReport, ExitStatus};
 use campfire_console::GameRole;
 use campfire_host::{
     ConsoleStdio, KeyFile, KeyFileError, OrderFile, Os, ProcessVitalsLost, SessionSigner,
@@ -22,6 +22,7 @@ use campfire_package::ModePackages;
 use campfire_package_disk::PackageDir;
 use campfire_protocol::Signer;
 use campfire_store::SecretFile;
+use campfire_threads::JoinOutcome;
 use campfire_vitals::{CountingAllocator, ProcessVitals};
 use tracing::error;
 
@@ -38,6 +39,7 @@ use crate::connection::Connection;
 use crate::error::ClientLaunchError;
 use crate::link_watch::LinkWatchPlugin;
 use crate::outcome_out::OutcomeOutPlugin;
+use crate::server_watch::ServerWatch;
 use crate::shell::ShellPlugin;
 
 mod action_names;
@@ -84,6 +86,7 @@ mod right_click;
 mod selecting;
 mod selection;
 mod selection_keys;
+mod server_watch;
 mod shell;
 mod shop_panel;
 #[cfg(test)]
@@ -209,9 +212,17 @@ fn launch(tap: &LogTap, process: Option<ProcessVitals>) -> Result<ExitCode, Clie
     let client = SimClientPlugin::spawn(app.world_mut());
     connection.link(&mut app, client)?;
     app.world_mut().trigger(Connect { entity: client });
+    if let Some(watch) = connection.watch() {
+        ServerWatch::install(&mut app, watch);
+    }
     let exit = app.run();
-    // Dropped, a local server ends the session and publishes its log.
-    drop(connection);
+    // Stopped, a local server ends the session and publishes its log.
+    if connection.stop() == Some(JoinOutcome::Left) {
+        error!("the client's own server did not stop in time, and may not have published its log");
+        if exit.is_success() {
+            return Ok(ExitCode::from(ExitStatus::Failure));
+        }
+    }
     Ok(exit_code(exit))
 }
 

@@ -12,6 +12,9 @@ pub enum SnapshotWriteError {
     Dir(#[from] PathError<DurableDirError>),
     #[error(transparent)]
     File(#[from] PathError<DurableError>),
+    /// A settle of the checkpoints waited `waited` for the disk, and left the snapshot unwritten.
+    #[error("the checkpoints waited {waited:?} for the disk and left the snapshot unwritten")]
+    Unwritten { waited: Duration },
 }
 
 /// Why the snapshot of the save a load goes back to does not load: the server's own file, which

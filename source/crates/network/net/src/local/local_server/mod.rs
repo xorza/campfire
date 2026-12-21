@@ -1,7 +1,7 @@
 use std::fmt;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 
 use bevy_app::AppExit;
 use campfire_common::{PlayerSlot, Tick};
@@ -17,13 +17,14 @@ use campfire_mode::{OptionValue, PlayerSlotPick, TeamPick};
 use campfire_package::ModePackages;
 use campfire_protocol::{PlayerSlotPlan, SessionLog};
 use campfire_runner::SessionRules;
-use campfire_threads::{Job, Worker};
+use campfire_threads::{Job, JoinOutcome, WorkerWatch};
 use campfire_visibility::{HostVisibility, SettingValue, SpectatorFog};
 use tracing::error;
 
 use crate::local::local_link::LocalLink;
 use crate::local::local_server::error::LocalServerError;
 use crate::local::local_server::opened_server::OpenedServer;
+use crate::local::server_thread::ServerThread;
 use crate::sim_server::lobby::{Lobby, LobbyOpening, LobbyStart};
 use crate::sim_server::pending_replay::PendingReplay;
 use crate::sim_server::server_app_setup::{ServerAppSetup, ServerRun};
@@ -38,15 +39,14 @@ pub(crate) mod opened_server;
 /// the server's bot its setup names, or none, open for a late join; or the replay of a report,
 /// which its client watches. Its data directory holds what a
 /// dedicated server's does; a session an earlier start left ends aborted, its log published, and
-/// each start opens a new one. It runs until it drops: it then ends the session, as the mode ended
-/// the match or aborted, publishes its log, and its thread ends. Both ends follow the setup's pace.
+/// each start opens a new one. It runs until it stops or drops: it then ends the session, as the
+/// mode ended the match or aborted, publishes its log, and its thread ends, which its holder
+/// waits a bound for. Both ends follow the setup's pace.
 pub struct LocalServer {
-    stop: Arc<AtomicBool>,
     pin: ServerPin,
     /// The client's end of the link, until the client takes it.
     link: Option<LocalLink>,
-    /// Dropped after the server's `Drop` asks it to stop.
-    _worker: Worker,
+    thread: ServerThread,
 }
 
 /// What a local server starts with.
@@ -142,21 +142,20 @@ impl LocalServer {
                 console,
             },
         };
-        let worker = Worker::start(Job::LocalServer, move || {
+        let thread = ServerThread::start(Job::LocalServer, stop, move || {
             let _session = session.entered();
             if let AppExit::Error(code) = setup.build().run() {
                 error!(code = code.get(), "the local server stopped with an error");
             }
         });
         Ok(Self {
-            stop,
             pin: ServerPin {
                 key,
                 tls_key,
                 tick_hz,
             },
             link: Some(LocalLink::new(client)),
-            _worker: worker,
+            thread,
         })
     }
 
@@ -203,6 +202,18 @@ impl LocalServer {
     /// The client's end of the link, once.
     pub const fn take_link(&mut self) -> LocalLink {
         self.link.take().expect("the client takes the link once")
+    }
+
+    /// A watch of the server's thread, which ends before a stop only as the server fails or its
+    /// session ends by itself.
+    pub fn watch(&self) -> WorkerWatch {
+        self.thread.watch()
+    }
+
+    /// Asks the server to stop, as a drop does, and waits for its thread as `ServerThread::stop`
+    /// does: joined, its session's log is published or its failure logged.
+    pub fn stop(self) -> JoinOutcome {
+        self.thread.stop()
     }
 }
 
@@ -285,16 +296,10 @@ impl LocalLobby {
 impl fmt::Debug for LocalServer {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("LocalServer")
-            .field("stop", &self.stop)
             .field("pin", &self.pin)
             .field("link_taken", &self.link.is_none())
-            .finish_non_exhaustive()
-    }
-}
-
-impl Drop for LocalServer {
-    fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
+            .field("thread", &self.thread)
+            .finish()
     }
 }
 

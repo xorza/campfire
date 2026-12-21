@@ -1,10 +1,10 @@
 use std::collections::VecDeque;
+use std::time::{Duration, Instant};
 
 use bevy_ecs::world::World;
 use campfire_protocol::{Checkpoint, CheckpointBegun, SnapshotFingerprint};
 use campfire_sim::{EntityIndex, StateDelta, StateRegistry};
-use campfire_threads::Exchange;
-use campfire_threads::Job;
+use campfire_threads::{Exchange, Job, Unanswered};
 use campfire_vitals::{Counter, SampleWindow};
 
 use crate::faults::error::SnapshotWriteError;
@@ -147,6 +147,33 @@ impl CheckpointThread {
         Some(returned)
     }
 
+    /// Waits `wait` at most, in all, for the delta on the thread and each queued behind it, and
+    /// gives `record` what each came back as, in order, to its first error; an error too when
+    /// one did not come back in time: the thread is then left inside its write, and its drop
+    /// joins nothing, as the server exits at the fault (02-engine-core.md, An exit waits two
+    /// seconds for a disk).
+    pub(crate) fn settle(
+        &mut self,
+        wait: Duration,
+        mut record: impl FnMut(Returned) -> Result<(), SnapshotWriteError>,
+    ) -> Result<(), SnapshotWriteError> {
+        let deadline = Instant::now() + wait;
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            match self.exchange.wait_within(left) {
+                Ok(None) => return Ok(()),
+                Ok(Some(returned)) => {
+                    self.send_queued();
+                    record(returned)?;
+                }
+                Err(Unanswered { .. }) => {
+                    self.exchange.leave();
+                    return Err(SnapshotWriteError::Unwritten { waited: wait });
+                }
+            }
+        }
+    }
+
     /// The deltas that queued behind one on the thread since the last take of `window`.
     pub(crate) const fn take_held_back(&mut self, window: SampleWindow) -> u64 {
         self.held_back.take(window)
@@ -183,10 +210,13 @@ impl CheckpointCopy {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::mpsc;
+
     use campfire_common::Tick;
     use campfire_protocol::LogCarry;
     use campfire_sim::{IdAllocator, Position};
     use campfire_store::internals::TestDir;
+    use campfire_threads::ThreadName;
 
     use super::*;
 
@@ -269,5 +299,48 @@ mod tests {
             answers += 1;
         }
         assert_eq!(answers, CheckpointThread::MAX_QUEUED + 1);
+    }
+
+    #[test]
+    fn a_settle_gives_each_answer_in_order_and_leaves_a_thread_that_does_not_answer_in_time() {
+        // The thread answers its first delta, and waits inside its second for a word that
+        // comes after the bound, as a snapshot's write on a disk that stopped answering.
+        let (word, wait) = mpsc::channel::<()>();
+        let mut jobs = 0;
+        let exchange = Exchange::start(
+            ThreadName::fixture("stalls"),
+            move |_: &mut CheckpointWork| {
+                jobs += 1;
+                if jobs == 2 {
+                    wait.recv().ok();
+                }
+                Returned::Applied
+            },
+        );
+        let mut thread = CheckpointThread {
+            exchange,
+            queued: VecDeque::from([CheckpointWork::default()]),
+            spares: Vec::new(),
+            held_back: Counter::default(),
+        };
+        thread.exchange.send(|_| {});
+        let bound = Duration::from_millis(20);
+        let mut answers = 0;
+        let start = Instant::now();
+        let settled = thread.settle(bound, |returned| {
+            assert!(matches!(returned, Returned::Applied), "{returned:?}");
+            answers += 1;
+            Ok(())
+        });
+        assert!(
+            matches!(settled, Err(SnapshotWriteError::Unwritten { waited }) if waited == bound),
+            "{settled:?}"
+        );
+        assert!(start.elapsed() >= bound);
+        assert_eq!(answers, 1);
+        assert!(thread.queued.is_empty() && thread.is_pending());
+        // Left, the thread's drop returns while it waits.
+        drop(thread);
+        drop(word);
     }
 }

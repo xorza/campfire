@@ -5,3 +5,4 @@
 pub(crate) mod hosted_server;
 pub(crate) mod local_link;
 pub(crate) mod local_server;
+pub(crate) mod server_thread;
