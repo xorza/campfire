@@ -1,3 +1,4 @@
+use std::num::NonZeroU32;
 use std::sync::Arc;
 
 use bevy_app::{App, First, Plugin, Update};
@@ -28,12 +29,14 @@ pub struct ServerPacePlugin {
     pub tick_rate: TickRate,
 }
 
-/// The pace a server follows, of a session at `session`, the rate it ticks at and the rate it
-/// last told its links.
+/// The pace a server follows, of a session at `session`, the rate it sustains, which its load
+/// measures and no client reads, the rate it ticks at and the rate it last told its links.
 #[derive(Resource, Debug)]
-struct ServerPace {
+pub(super) struct ServerPace {
     pace: Arc<Pace>,
     session: TickRate,
+    /// None until its load measured one.
+    sustained_hz: Option<NonZeroU32>,
     rate: TickRate,
     told: TickRate,
 }
@@ -43,6 +46,7 @@ impl Plugin for ServerPacePlugin {
         app.insert_resource(ServerPace {
             pace: Arc::clone(&self.pace),
             session: self.tick_rate,
+            sustained_hz: None,
             rate: self.tick_rate,
             told: self.tick_rate,
         });
@@ -60,10 +64,23 @@ impl Plugin for ServerPacePlugin {
 }
 
 impl ServerPace {
-    /// Ticks at the pace's rate, once it moved, from the frame that starts on.
+    /// The server measured that it sustains `hz`.
+    pub(super) const fn sustain(&mut self, hz: NonZeroU32) {
+        self.sustained_hz = Some(hz);
+    }
+
+    /// The rate its pace asks of the server's timelines: its speed's of the session's, at most the
+    /// rate the server sustains.
+    fn asked_rate(&self) -> TickRate {
+        let speed = self.pace.speed().rate(self.session);
+        self.sustained_hz
+            .map_or(speed, |hz| speed.min(TickRate::hertz(hz)))
+    }
+
+    /// Ticks at its rate, once it moved, from the frame that starts on.
     fn apply(world: &mut World) {
         let pace = world.resource::<Self>();
-        let rate = pace.pace.rate(pace.session);
+        let rate = pace.asked_rate();
         if rate != pace.rate {
             ClockRate::set(world, rate);
             world.resource_mut::<Self>().rate = rate;

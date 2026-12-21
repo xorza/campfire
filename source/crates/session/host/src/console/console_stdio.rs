@@ -1,10 +1,11 @@
 use std::collections::BTreeMap;
 use std::io::{self, BufRead, ErrorKind, Write};
+use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError};
-use std::sync::{Arc, Mutex};
-use std::{mem, str};
+use std::{fmt, mem, str};
 
 use bevy_ecs::resource::Resource;
+use bevy_platform::cell::SyncCell;
 use campfire_codec::Json;
 use campfire_common::ErrorReport;
 use campfire_console::{
@@ -26,13 +27,23 @@ use crate::console::log_seen::LogSeen;
 /// nothing; and each event of the log goes to the standard output as it is logged, beside the
 /// replies. Its input's end stops its game as a stop's signal does (02-engine-core.md, A game
 /// stops as its console's input ends).
-#[derive(Resource, Debug)]
+#[derive(Resource)]
 pub struct ConsoleStdio {
-    /// Behind a lock no code takes, as a receiver is no `Sync`: its one reader holds it `&mut`.
-    lines: Mutex<Receiver<Vec<u8>>>,
+    /// In a cell that makes the resource `Sync`, as a receiver is not and its one reader holds it
+    /// `&mut`.
+    lines: SyncCell<Receiver<Vec<u8>>>,
     ended: bool,
     seen: Arc<LogSeen>,
     _reader: Worker,
+}
+
+impl fmt::Debug for ConsoleStdio {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ConsoleStdio")
+            .field("ended", &self.ended)
+            .field("seen", &self.seen)
+            .finish_non_exhaustive()
+    }
 }
 
 /// The id of a line that reads as no request, when it holds one.
@@ -67,7 +78,7 @@ impl ConsoleStdio {
             Self::read_lines(io::stdin().lock(), &queue);
         });
         Self {
-            lines: Mutex::new(lines),
+            lines: SyncCell::new(lines),
             ended: false,
             seen,
             _reader: reader,
@@ -141,10 +152,7 @@ impl ConsoleStdio {
     /// line that reads as none is refused at once, when it names its id, and logged when it names
     /// none. The input's end, once its last line is read, ends the console.
     pub fn take(&mut self, requests: &mut Vec<Request>) {
-        let lines = self
-            .lines
-            .get_mut()
-            .expect("no code panics holding the console's lines");
+        let lines = self.lines.get();
         loop {
             match lines.try_recv() {
                 Ok(line) => {
@@ -351,7 +359,7 @@ mod tests {
             ConsoleStdio::read_lines(&b"{\"id\":1,\"ask\":\"status\"}\n{\"id\":2,\"ask\":\"status\"}\n{\"id\":3,\"ask\":\"status\"}\n"[..], &queue);
         });
         let mut stdio = ConsoleStdio {
-            lines: Mutex::new(lines),
+            lines: SyncCell::new(lines),
             ended: false,
             seen: Arc::default(),
             _reader: reader,

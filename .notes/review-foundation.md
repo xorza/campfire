@@ -744,15 +744,6 @@ The first reading listed thirteen more as the owner's. The second took ten on th
 
 Each batch is one commit, leaves `cargo xtask gate` green, and names the decisions it rewords. A batch that changes the network crates, the server, the host or the client's start also runs `cargo xtask lan`.
 
-### Batch 7 — The server's rate leaves the shared pace, and the console's lines their lock
-
-Beside `P10-B3`, which makes the pace one resource a world, and `P08-B7`, which holds the checked terms.
-
-Files: `crates/session/host/src/{pace/,console/console_stdio.rs}`, `crates/session/session/src/{sim_server/{server_load.rs,server_pace/mod.rs},local_pace/mod.rs}`.
-
-- [ ] `host/src/pace/mod.rs:14-18,89-101` — one `Arc` of three atomics for two jobs, what a player asks and the rate the server sustains, so a local client holds its server's rate → `Pace { paused, speed }`; `sustain` and `rate` become `ServerPace`'s, over a plain `sustained_hz`, and `server_load.rs:16,99-104` writes `ResMut<ServerPace>`. `local_pace/mod.rs:20,31`: *suspected* that the client reads `Pace::rate` there; it then reads the rate its server tells, as a client of a server elsewhere does. Tests: the server's rate follows its load with the exact window math of today; at `Fastest`, a local client's rate is the rate its server told.
-- [ ] `host/src/console/console_stdio.rs:32,70,144-149` — a `Mutex` its one system never locks, only `get_mut`s → `SyncCell<Receiver<Vec<u8>>>`.
-
 ### Batch 8 — The capabilities' promises, held by types
 
 `P07-B1` gives production the one keeper of its places; this batch adds what it leaves.
@@ -814,6 +805,7 @@ Documents alone; ends with `cargo rules`.
 - **Batch 5, the hosted server's first listing.** Its wait for the host's seat is `SessionLister::seated()`, a run condition of the session crate, as `Seat` stays the crate's own.
 - **Batch 6, the arena:** it stays in `runner`, in its tests, as it reads one item past the public ones, `MatchBuild::spec`, which the runner's `internals` gives as `MatchBuild::test_spec` of the zero seed; the harness, the plan's other home, would need the same.
 - **Batch 6, the client's test keys:** `TestKey::numbered` gives the lobby's 257 players their keys, so the client names no key pair of the curve's.
+- **Batch 7, the local client's rate:** the suspicion was wrong: the client reads only the rate its server tells (`sim_client/client_pace`), never `Pace::rate`, so the client is unchanged and its test is the one it has; the server's asked rate is `ServerPace::asked_rate`, beside the field `rate` it ticks at, and the load writes it through `ResMut<ServerPace>`.
 
 ## Declined
 

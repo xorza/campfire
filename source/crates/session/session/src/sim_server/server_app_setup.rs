@@ -115,7 +115,7 @@ impl<Io: DatagramIo> ServerAppSetup<Io> {
             ServerRun::Local { pace, .. } => Arc::clone(pace),
             ServerRun::Dedicated { .. } | ServerRun::Hosted { .. } => Arc::new(Pace::default()),
         };
-        app.insert_resource(ServerLoad::new(Arc::clone(&pace)));
+        app.init_resource::<ServerLoad>();
         app.add_systems(First, ServerLoad::start.before(PaceSystems));
         app.add_systems(Last, ServerLoad::end);
         app.add_plugins(ServerPacePlugin {

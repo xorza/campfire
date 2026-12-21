@@ -51,6 +51,7 @@ campfire-vitals.workspace = true
 
 bevy_app.workspace = true
 bevy_ecs = { workspace = true, features = ["std"] }
+bevy_platform = { workspace = true, features = ["std"] }
 bevy_time.workspace = true
 serde = { workspace = true, features = ["derive", "std"] }
 thiserror = { workspace = true, features = ["std"] }

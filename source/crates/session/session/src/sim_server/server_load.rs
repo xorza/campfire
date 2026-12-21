@@ -1,19 +1,18 @@
 use core::num::{NonZeroU32, NonZeroU64};
 use core::time::Duration;
-use std::sync::Arc;
 use std::time::Instant;
 
 use bevy_ecs::resource::Resource;
 use bevy_ecs::system::{Res, ResMut};
 use bevy_time::{Real, Time};
-use campfire_host::Pace;
 use campfire_runner::Session;
+
+use crate::sim_server::server_pace::ServerPace;
 
 /// A server's work over windows of its frames, which gives its pace the rate it sustains
 /// (08-sessions.md, A server plays at the rate it sustains, and its clients at its rate).
-#[derive(Resource, Debug)]
+#[derive(Resource, Debug, Default)]
 pub(super) struct ServerLoad {
-    pace: Arc<Pace>,
     /// When the frame that runs started, by the OS's clock, as its cost is real time.
     frame_started: Option<Instant>,
     /// The session's next tick as the last frame ended.
@@ -31,20 +30,6 @@ struct LoadWindow {
 }
 
 impl ServerLoad {
-    pub(super) const fn new(pace: Arc<Pace>) -> Self {
-        Self {
-            pace,
-            frame_started: None,
-            next_tick: None,
-            window: LoadWindow {
-                real: Duration::ZERO,
-                work: Duration::ZERO,
-                ticks: 0,
-                sustained: None,
-            },
-        }
-    }
-
     /// A frame starts, first in `First`.
     pub(super) fn start(mut load: ResMut<'_, Self>) {
         load.frame_started = Some(Instant::now());
@@ -54,6 +39,7 @@ impl ServerLoad {
     /// that moved the rate the server sustains gives it to the pace.
     pub(super) fn end(
         mut load: ResMut<'_, Self>,
+        mut pace: ResMut<'_, ServerPace>,
         real: Res<'_, Time<Real>>,
         session: Option<Res<'_, Session>>,
     ) {
@@ -68,7 +54,7 @@ impl ServerLoad {
             .map_or(0, |(next, last)| next.saturating_sub(last));
         load.next_tick = next;
         if let Some(hz) = load.window.take(real.delta(), started.elapsed(), ticks) {
-            load.pace.sustain(hz);
+            pace.sustain(hz);
         }
     }
 }

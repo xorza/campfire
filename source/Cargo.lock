@@ -2480,6 +2480,7 @@ version = "0.1.0"
 dependencies = [
  "bevy_app",
  "bevy_ecs",
+ "bevy_platform",
  "bevy_time",
  "campfire-bots",
  "campfire-capabilities",
