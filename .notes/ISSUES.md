@@ -11,6 +11,7 @@ The issue log: every open problem of the project, under the step it waits for. T
 
 - **Names.** `MatchNames`' team predicates, `has_team`, `has_player`, `plays_for`, `fields`, `has_allegiance` and `fits_resources`, answer yes while no mode set the teams, so a restore check that reads them before `with_teams` passes whatever the snapshot holds; whether any restore runs one then is not known.
 - **Script.** A map's keys count toward no bound of a value: Rhai's data check counts a map's values alone, so a script's map holds 16,384 keys of up to 64 KiB of text each, and a call's memory is bounded only by its operations.
+- **Units.** `LoweredSamples` is sent whole on each change, so each building placed sends every sample the match lowered so far to every client, about 30 KB a placement late in a match. Replicon's diff replication takes a part that implements its `Diffable`, which only `units` or Replicon may implement for it, and `units` may not import Replicon.
 - **Zero Hour check.** A kept import in the check's output directory held 164 of the 18,677 files its `package.index` lists, its directories' times those of its import, after four runs of the check had played on it; the fifth failed to load its mode, as `client/animations/abarfrccmd.abarfrccmd.glb` was missing.
 
 ## Ready

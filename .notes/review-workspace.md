@@ -51,7 +51,6 @@ Each root cause shows across several parts, and the target removes each one stru
 
    **Target:** disk and terminal output go through `store`'s worker streams, and each worker's close waits `EXIT_WAIT` at most (02-engine-core.md, An exit waits two seconds for a disk). Time comes from the stack's `Clock`.
 5. **Whole recomputation where the change is a delta.** Examples:
-   - `LoweredSamples` is resent whole on each placement (02).
    - The Move stage reads the bodies three times and builds three or four spatial indexes a tick (05).
    - `Seeing::share` ORs each player's whole bitmap each Vision stage (07).
    - `IncomeClock::pay` checks every income unit each tick (04).
@@ -96,7 +95,6 @@ Rated as described under [Scope and method](#scope-and-method). Each part's sect
 
 | Part | Where (from `source/`) | Defect |
 | --- | --- | --- |
-| 02 | `crates/capabilities/core/units/src/map/lowered_samples/mod.rs:120-123` *(checked at review)* | `LoweredSamples`, `SentOnChange`, is resent whole to every client: `net-replication`'s `replicate()` sends a whole component, and only `replicate_diff()` sends changes. About 30 KB a placement late in a match. |
 | 02 | `UnitsWorld::kill`, `Spawner::spawn`/`spawn_all` | Public preconditions are held by `debug_assert!` alone, so misuse passes silently in release. No caller misuses them today. |
 | 04 | `crates/capabilities/capabilities/src/bot/bots.rs:15-26` | `Bots` declares capability `None`, but every call it binds is tagged `Orders`. |
 | 09 | `crates/session/package/src/package.rs:117` → `mode_packages/mode_base.rs:171` | The load drops the preloaded files, so each skirmish load reads and hashes the bot data from disk again. |
@@ -166,7 +164,7 @@ Each part's own decisions, with their sources, are in its section of Part 3. The
 
 The batches are those of Part 3, named `P<part>-B<n>`, in the order below. A batch keeps its part's files and items. Each batch ends as AGENTS.md's Workflow says: `cargo xtask check`, the tests of its packages, then `cargo xtask gate` before its commit. Waves go most impactful first. Within a wave, batches are independent unless an arrow says otherwise.
 
-5. **Deltas instead of rebuilds:** P02-B2b, P05-B2, P05-B3, P07-B3, P07-B4, P04-B4, P10-B2, P14-B6, P14-B7, P09-B1, P08-B4, P08-B5, P08-B6.
+5. **Deltas instead of rebuilds:** P05-B2, P05-B3, P07-B3, P07-B4, P04-B4, P10-B2, P14-B6, P14-B7, P09-B1, P08-B4, P08-B5, P08-B6.
 6. **Types and one route:** P11-B2, P03-B3, P03-B4, P02-B3, P02-B4, P02-B5, P04-B3, P08-B7, P09-B2 → P09-B3, P09-B4, P12-B2, P12-B3, P12-B4, P12-B5, P13-B3, P13-B4, P13-B5, P13-B6, P14-B3, P14-B5, P06-B3, P14-B9.
 7. **Granularity and layout:** P06-B4, P14-B4, P12-B6 → P12-B7, P12-B8, P12-B9, P12-B10, P13-B7, P13-B8, P13-B9, P13-B10, P15-B4 → P15-B5, P02-B6, P07-B6, P05-B4.
 8. **Small items:** P01-B1, P01-B2, P01-B3, P02-B7, P02-B8, P03-B5, P04-B5, P04-B6, P04-B7, P06-B5, P07-B5, P09-B5, P09-B6, P09-B7, P10-B4, P11-B4, P14-B8, P15-B6, P12-B11.
@@ -237,6 +235,7 @@ The user took these, each folded into its part with its options refused; the fir
 
 ## Declined
 
+- **P02-B2b, `LoweredSamples` sent as its changes.** Replicon's `replicate_diff::<C>` takes `C: Diffable`, a trait of Replicon's that the orphan rule lets only `units` or Replicon implement for the part, and `units` may not import Replicon (`replicon_importers`); Replicon's `DiffHistory::record` is private, so the session cannot hand it diffs recorded before. The whole resend is in the issue log, under Research.
 - **P08-B3, `match_console/mod.rs:39`, `MatchConsole`'s `Mutex` to a plain field through `resource_scope` (F5).** `answer` is a system of `&World` alone, so no change tick moves as it reads, which the design holds against a read through a mutable world a later edit can turn into a write (08-sessions.md, A read changes nothing); a resource it reads and changes in the one system needs interior mutability, a `Mutex` the one `Sync` form, never contended.
 
 - **P08-B2, `checkpoints/mod.rs:186`, the snapshot read of a load on the checkpoint thread (F3).** A load is a command only a singleplayer's own server takes, and it stops the match whole: the frame already waits for the checkpoints to settle before it, as a journal's sync runs, and the read is one file of at most `StateRegistry::MAX_SNAPSHOT_LEN` that the load replaces the world with, as a loading screen holds the game. Two frames, the ask and the answer, would need a held match and a state between them that saves, reports and a second load must each meet, for a wait no other player shares; the design's refusal of a file read on the tick's thread is of the journal read again, which the carry spares (08-sessions.md, What reads the past reads the carry).
@@ -458,7 +457,6 @@ Scope: `source/crates/capabilities/core/actions` (~12.5k lines, 106 files) and `
 Both crates are in good health on the Direction's main axes: each module is one `Module` entry with no default methods, every part is declared once in `declare`, a unit spawns in one write (`units/spawning/spawn_at.rs:56-122`), removals and side changes have one path (`units/units_world/mod.rs:116-150`), per-tick systems keep their buffers in `Local`s and walk due indexes. No `unsafe`, no `Rc`/`RefCell`/`Mutex`/`static`; every `Arc` is an immutable book or name table. Module graphs have no production cycle (the one `units` cycle goes through the `internals`-gated `spawning/spawn.rs` → `units`), and both crates sit in the `capabilities/core/` layer.
 
 Root causes of what remains:
-1. **A list that only grows is resent whole** — `LoweredSamples` goes to every client whole on each building placed.
 2. **Public preconditions held by `debug_assert!` alone** — `kill`/`spawn` misuse passes silently in release.
 3. **One concept, two shapes** — two `lives` predicates of different meaning, duplicated `revived` observers, asymmetric callback tables, `bool` mode flags.
 4. **`actions` has no internal layout** — 91 root modules, beside `units`' domain grouping; `Units`' impls in two files.
@@ -466,10 +464,6 @@ Root causes of what remains:
 6. **Hand-built `Action`/`RankValues` literals in tests and fixtures** (7 copies across the workspace).
 
 #### 2. Findings
-
-##### RC1 — A growing list resent whole
-
-- **F2** `units/map/lowered_samples/mod.rs:120-123` — Resources (I/O over the network). The part is `SentOnChange`, so each placement resends the whole growing list to every client: after 200 buildings of ~30 samples each, ~6,000 samples × (u32 index + u8 height) ≈ 30 KB a placement. PLAUSIBLE: confirm by reading how `net-replication` encodes a `SentOnChange` part (whole value or delta), or by the bytes the Zero Hour check's LAN run sends at a base build.
 
 ##### RC2 — Public preconditions held by convention
 
@@ -519,32 +513,6 @@ Root causes of what remains:
 Only what changes; every other type stays.
 
 ##### Data structures
-
-```rust
-// states/src/replication/sending.rs   (a fourth way of sending, beside SentOnce, SentOnInsert, SentOnChange)
-/// Sent as the changes a client lacks, each recorded by the part's one writer; Replicon sends the
-/// whole part to a client past its history of changes.
-#[derive(Debug)]
-pub struct SentAsDiff;
-/// A part that changes by recorded steps, which a client applies in order.
-pub trait DiffPart: Replication + Component<Mutability = Mutable> {
-    type Diff: Serialize + DeserializeOwned + Send + Sync + 'static;
-    fn apply(&mut self, diff: &Self::Diff);
-}
-// states/src/replication/part_diffs.rs
-/// The diffs of this tick's changes of `C`, by entity, in the order made; `session` hands them to
-/// Replicon's history each frame and clears them.
-#[derive(Resource, Debug)]
-pub struct PartDiffs<C: DiffPart> { diffs: Vec<(Entity, C::Diff)> }
-impl<C: DiffPart> PartDiffs<C> {
-    /// Applies `diff` to `entity`'s part and records it: the one route by which the part changes.
-    pub fn apply(world: &mut World, entity: Entity, diff: C::Diff);
-}
-// units/src/map/lowered_samples.rs
-impl DiffPart for LoweredSamples { type Diff = Box<[LoweredSample]>; } // the samples one flatten lowered
-// Replication of LoweredSamples: `type Sending = SentAsDiff` (was SentOnChange).
-```
-Invariant: a client that holds the part from Replicon's history applies exactly the diffs the server applied, in order; one past the history gets the whole part. `PartDiffs::apply` is the one writer of a `SentAsDiff` part, so no change goes unrecorded.
 
 ```rust
 // actions/src/player_bars.rs
@@ -685,7 +653,6 @@ The group graph must keep the crate rule "no sibling modules import each other i
 - **The base map shared by `Arc` with its book.** `MapBook::space` becomes `Arc<MapSpace>` and `MatchGround` keeps a clone of the pointer for a restore's or a clear's rebuild, as `Cache::clear` takes no world. Refused: a copy (now, one grid of RAM); `Cache::clear(&mut self, &World)`, a change to every cache of the declarations crate for one reader. Verdict per the user's rule: an immutable value too costly to copy, kept by `Arc`.
 - **Public preconditions assert in every build.** `kill`'s "no life" and the spawner's "computes its state" become `assert!`. Refused: `debug_assert!` (now), as the Rust rules keep it for internal contracts. Source: the user's Rust rules, Errors and asserts.
 - **A face goal's "once a tick" is asserted by the turn pass.** The pass sorts the tick's goals by unit and asserts in every build that none repeats, O(n log n) once a tick. Refused: a `debug_assert!` in `ask`, which this part's own rule above refuses for a public precondition; an `assert!` in `ask`, which scans the goals on every ask, O(n²) a tick. My own reasoning.
-- **A list that only grows is sent as its changes.** `LoweredSamples` is sent by a new `SentAsDiff` kind over Replicon's diff replication (`bevy_replicon` `shared/replication/diff.rs`, `Diffable`, `HISTORY_LEN = 64`, a whole snapshot past it), which the stack already registers by `ComponentRegistration::replicate_diff`; the core records each diff through `PartDiffs::apply`, so no capability names Replicon. Refused: `SentOnChange` (now), which resends the whole list, ~30 KB a placement late in a match, to every client; a patch entity per flatten, sent once, whose count has no bound but 255 lowerings of each sample, against one entry a sample today.
 - **`BarChange` for bar/allow.** Refused: `barred: bool` (now). Source: [Rust API Guidelines, C-CUSTOM-TYPE](https://rust-lang.github.io/api-guidelines/type-safety.html#c-custom-type).
 - **One `lives`, a second predicate under its own name.** `UnitLife::lives` becomes `holds_living_life`, as it asks another question. Refused: one predicate for both, which would change what one of the two caller sets means.
 - **One generic revival observer.** `Dead::revived::<T: DueWhileLiving>` in `units`, which owns `Dead`. Refused: `sim` owning it, as `sim` does not know `Dead`; six hand copies (now).
@@ -695,11 +662,6 @@ The group graph must keep the crate rule "no sibling modules import each other i
 #### 5. Plan
 
 Batches, most impactful first; each leaves `cargo xtask check` and the touched packages' tests green.
-
-##### Batch 2b — lowered samples sent as their changes (states, units, net-replication, session)
-Files: `states/src/replication/{sending.rs, part_diffs.rs (new)}`, `states/src/lib.rs` (`SendingWays` gains `diff::<C>`), `units/map/{lowered_samples/mod.rs, match_ground.rs}`, `session/src` (the walk of the sending ways registers `replicate_diff` for each `SentAsDiff` part and moves `PartDiffs<C>` into Replicon's history each frame), their tests.
-- [ ] `units/map/lowered_samples/mod.rs:120-123` — `SentOnChange` resends the whole list — `SentAsDiff`, its writes through `PartDiffs::apply`.
-- [ ] Test (net-harness): a client that holds the map receives, for a second flatten, a diff of exactly that flatten's lowered samples, and its `MatchGround` equals the server's; a client that joins after the flattens receives the whole list once.
 
 ##### Batch 3 — public preconditions (units)
 Files: `units/units_world/mod.rs`, `units/spawning/spawner.rs`, `units/contracts/face_goals.rs`.
