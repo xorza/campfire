@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use bevy_ecs::resource::Resource;
 use campfire_declarations::Book;
 use campfire_values::{NameId, RegionId};
@@ -8,9 +6,9 @@ use crate::map::map_region::MapRegion;
 
 /// The map's regions, by their place among its markers of a region: map data, not state, which the
 /// mode, whose map holds the markers, builds.
-#[derive(Resource, Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Resource, Debug, Default, PartialEq, Eq)]
 #[component(immutable)]
-pub struct RegionBook(Arc<[MapRegion]>);
+pub struct RegionBook(Box<[MapRegion]>);
 
 impl Book for RegionBook {
     const SCRIPTS_ONLY: bool = false;

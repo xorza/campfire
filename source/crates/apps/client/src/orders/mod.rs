@@ -231,7 +231,7 @@ impl OrdersPlugin {
             .unit_under(slice::from_ref(&avatar.id))
             .map(|unit| unit.id);
         let point = ground.and_then(float_num::position);
-        let row = |row| Self::abilities(slots, &kinds.0).zip(input.row(row));
+        let row = |row| Self::abilities(slots, kinds.kinds()).zip(input.row(row));
         let abilities = row(ChordRow::Cast);
         // An item chord past the inventory's slots casts nothing.
         let inventory = group.and_then(|group| {

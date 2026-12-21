@@ -40,7 +40,7 @@ impl SlotClaims {
     /// holds. A kind the mode does not declare is the slots' build's problem.
     pub(crate) fn rule(cx: &BookCx<'_>) -> Result<(), BookError> {
         let claims = cx.fact::<Self>()?;
-        let kinds = &cx.book::<SlotKindBook>()?.0;
+        let kinds = cx.book::<SlotKindBook>()?.kinds();
         let fail = |unit_type, problem| {
             let unit = cx.type_of(unit_type);
             unit.at().rule(problem)

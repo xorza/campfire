@@ -22,7 +22,7 @@ pub struct PlayerCooldowns(Vec<PlayerCooldown>);
 
 /// The tick an action of its player's cooldown may start again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PlayerCooldown {
+pub(crate) struct PlayerCooldown {
     pub action: ActionId,
     pub ready_at: Tick,
 }

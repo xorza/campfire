@@ -73,7 +73,7 @@ impl ViewColumn for ActionsColumn {
     }
 
     fn begin(&mut self, world: &World) -> bool {
-        let kinds = &world.resource::<SlotKindBook>().0;
+        let kinds = world.resource::<SlotKindBook>().shared();
         if !Arc::ptr_eq(kinds, &self.kinds) {
             self.kinds = Arc::clone(kinds);
         }

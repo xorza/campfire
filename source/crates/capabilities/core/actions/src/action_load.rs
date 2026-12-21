@@ -19,9 +19,9 @@ use crate::error::ActionError;
 
 /// Every package's actions as a match loads them: the book, and each action's effect lists.
 #[derive(Debug, Default)]
-pub struct ActionLoad {
-    pub book: ActionBook,
-    pub effects: EffectListBook,
+pub(crate) struct ActionLoad {
+    pub(crate) book: ActionBook,
+    pub(crate) effects: EffectListBook,
 }
 
 impl Fact for ActionLoad {}
@@ -37,7 +37,7 @@ impl ActionLoad {
     /// Every package's actions, package by package, each by its id, of the ranks its slots give
     /// it, but a rules package's, which no match loads; an error for a name the match does not
     /// have, or an action that breaks a rule.
-    pub fn build(cx: &BookCx<'_>) -> Result<Self, BookError> {
+    pub(crate) fn build(cx: &BookCx<'_>) -> Result<Self, BookError> {
         let names = LoadNames::of(cx)?;
         let action_names = Arc::clone(cx.names::<ActionId>()?);
         let mut load = ActionLoading {
@@ -156,12 +156,12 @@ impl ActionLoad {
     }
 
     /// Every package's actions, as their load holds them.
-    pub fn book(cx: &BookCx<'_>) -> Result<ActionBook, BookError> {
+    pub(crate) fn book(cx: &BookCx<'_>) -> Result<ActionBook, BookError> {
         Ok(cx.fact::<Self>()?.book.clone())
     }
 
     /// Every action's effect lists, as their load holds them.
-    pub fn effects(cx: &BookCx<'_>) -> Result<EffectListBook, BookError> {
+    pub(crate) fn effects(cx: &BookCx<'_>) -> Result<EffectListBook, BookError> {
         Ok(cx.fact::<Self>()?.effects.clone())
     }
 }

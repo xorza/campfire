@@ -84,7 +84,7 @@ impl ActionSlots {
     /// does not declare or an action its package does not have. An inventory and a use slot add
     /// their own empty slots to the type's.
     pub fn book(cx: &BookCx<'_>) -> Result<ById<UnitType, Self>, BookError> {
-        let kinds = &cx.book::<SlotKindBook>()?.0;
+        let kinds = cx.book::<SlotKindBook>()?.kinds();
         let actions = cx.book::<ActionBook>()?;
         let mut book = ByIdBuilder::default();
         for unit in cx.standing() {
@@ -416,7 +416,7 @@ impl SimComponent for ActionSlots {
     // be read past the mode's kinds.
     fn check(&self, world: &World, _: Entity) -> bool {
         let book = world.resource::<ActionBook>();
-        let kinds = &world.resource::<SlotKindBook>().0;
+        let kinds = world.resource::<SlotKindBook>().kinds();
         let held = |slot: &ActionSlot| {
             let Some(action) = slot.action else {
                 return kinds.holds(slot.kind, 0);

@@ -39,7 +39,7 @@ impl LearnKeysPlugin {
         let Ok(slots) = avatars.get(avatar.entity) else {
             return;
         };
-        let learned = OrdersPlugin::abilities(slots, &kinds.0).zip(input.row(ChordRow::Learn));
+        let learned = OrdersPlugin::abilities(slots, kinds.kinds()).zip(input.row(ChordRow::Learn));
         for (slot, &chord) in learned {
             if InputMap::chord_pressed(chord, &keys) {
                 let directive = ProgressionDirective::Learn { slot };

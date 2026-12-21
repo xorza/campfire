@@ -52,7 +52,7 @@ impl SimComponent for UseGroup {
 
     // A kind the mode lacks would be read past the mode's kinds.
     fn check(&self, world: &World, _: Entity) -> bool {
-        world.resource::<SlotKindBook>().0.holds(self.0, 0)
+        world.resource::<SlotKindBook>().kinds().holds(self.0, 0)
     }
 }
 

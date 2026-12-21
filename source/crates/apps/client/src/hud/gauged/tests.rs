@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use bevy::app::{App, Update};
 use bevy::ecs::schedule::IntoScheduleConfigs;
 use bevy::math::Vec2;
@@ -34,7 +32,7 @@ fn a_ring_marks_each_drop_of_life_where_the_unit_is_drawn() {
         ranks: None,
     };
     let kinds = SlotKinds::new([kind]).unwrap();
-    app.insert_resource(SlotKindBook(Arc::new(kinds)));
+    app.insert_resource(SlotKindBook::new(kinds));
     // Two casts of one rank, the actions 0 and 1 of the avatar's slots.
     app.init_resource::<MatchNames>();
     let range = ActionRange::meters(Num::ZERO);

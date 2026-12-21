@@ -122,7 +122,7 @@ impl ViewColumn for InteractionColumn {
         self.sizes = world.resource::<ById<UnitType, RiderSize>>().clone();
         self.type_tags = world
             .get_resource::<TagBook>()
-            .map_or_else(Arc::default, TagBook::type_tags);
+            .map_or_else(Arc::default, |book| Arc::clone(book.type_tags()));
         std::mem::swap(&mut self.networks, &mut self.networks_before);
         self.networks.clear();
         if self

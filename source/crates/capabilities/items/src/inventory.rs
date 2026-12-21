@@ -328,7 +328,7 @@ impl Inventory {
     /// The slot kind each unit type's inventory fills; an error for a kind the mode does not
     /// declare.
     pub fn groups(cx: &BookCx<'_>) -> Result<ById<UnitType, UseGroup>, BookError> {
-        let kinds = &cx.book::<SlotKindBook>()?.0;
+        let kinds = cx.book::<SlotKindBook>()?.kinds();
         let mut book = ByIdBuilder::default();
         for unit in cx.standing() {
             let Some(data) = unit.data.section::<InventoryData>() else {

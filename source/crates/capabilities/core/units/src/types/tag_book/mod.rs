@@ -93,9 +93,9 @@ impl TagBook {
     }
 
     /// The own tags of each unit type, by type, as `own` gives one, shared with the book, so a
-    /// reader keeps the book's, not a copy.
-    pub fn type_tags(&self) -> Arc<[TagSet]> {
-        Arc::clone(&self.type_tags)
+    /// reader that keeps them across a batch keeps the book's, not a copy.
+    pub const fn type_tags(&self) -> &Arc<[TagSet]> {
+        &self.type_tags
     }
 
     /// The own tags of `unit_type`, those of its data and of its sections; none for a type the

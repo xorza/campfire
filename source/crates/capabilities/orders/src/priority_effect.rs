@@ -1,4 +1,5 @@
 use bevy_ecs::world::World;
+use campfire_declarations::BookWorld;
 use campfire_script::{Effect, EffectKind, Frame};
 use campfire_sim::{SimWorld, StableId};
 use campfire_units::TagBook;
@@ -44,16 +45,15 @@ impl Effect for PriorityEffect {
                 let mut sets = world.resource_mut::<PrioritySets>();
                 sets.set_type(set, unit_type, priority);
             }
-            Self::Tag { set, tag, priority } => {
-                let types = world.resource::<TagBook>().type_tags();
+            Self::Tag { set, tag, priority } => world.with_book(|world, book: &TagBook| {
                 let mut sets = world.resource_mut::<PrioritySets>();
-                for (at, tags) in types.iter().enumerate() {
+                for (at, tags) in book.type_tags().iter().enumerate() {
                     if tags.contains(tag) {
                         let at = u16::try_from(at).expect("a unit type's index fits u16");
                         sets.set_type(set, UnitType::new(at), priority);
                     }
                 }
-            }
+            }),
             Self::Default { set, priority } => {
                 world
                     .resource_mut::<PrioritySets>()

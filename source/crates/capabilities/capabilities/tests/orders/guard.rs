@@ -443,8 +443,8 @@ fn a_guard_of_a_region_stands_at_its_middle_and_takes_what_stands_anywhere_in_it
     let mut post = Post::place(true, true, &[(5, 0, 4), (19, 0, 4)]);
     let inside = post.enemies[1];
     let region = RegionId::new(0);
-    let regions = RegionBook::new(vec![block([8, -6], [20, 6])]);
-    post.game.insert_resource(regions.clone());
+    let regions = || RegionBook::new(vec![block([8, -6], [20, 6])]);
+    post.game.insert_resource(regions());
     let directive = OrdersDirective::GuardRegion {
         region,
         targets: GuardTargets::All,
@@ -485,7 +485,7 @@ fn a_guard_of_a_region_stands_at_its_middle_and_takes_what_stands_anywhere_in_it
     );
     // A restore keeps the region a guard is of, and refuses one past the map's.
     let mut restored = Books::load(true, true).game;
-    restored.insert_resource(regions);
+    restored.insert_resource(regions());
     Release::restore_into(&post.game, &mut restored);
     assert_eq!(
         restored.part::<Guard>(post.guard),

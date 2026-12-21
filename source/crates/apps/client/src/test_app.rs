@@ -25,7 +25,7 @@ use bevy::time::{Fixed, Time, TimePlugin, TimeUpdateStrategy};
 use bevy::window::{ExitCondition, WindowPlugin};
 use bevy::winit::WinitPlugin;
 use bevy::world_serialization::WorldAsset;
-use campfire_actions::{ActionBook, SlotKindBook};
+use campfire_actions::{ActionBook, SlotKindBook, SlotKinds};
 use campfire_app_threads::OneThreadPlugins;
 use campfire_client_files::{HudFile, PickingFile, SelectingFile};
 use campfire_common::Tick;
@@ -126,7 +126,7 @@ pub(crate) fn add_match(app: &mut App) {
     app.insert_resource(MatchGround::of(&MapBook::default()));
     app.init_resource::<MatchDecks>();
     app.init_resource::<ActionBook>();
-    app.insert_resource(SlotKindBook(Arc::default()));
+    app.insert_resource(SlotKindBook::new(SlotKinds::default()));
     let hz = NonZeroU32::new(30).expect("a rate");
     app.insert_resource(JoinState::waiting(Arc::new(TestMode::Lane.packages()), hz));
     app.init_resource::<Selection>();

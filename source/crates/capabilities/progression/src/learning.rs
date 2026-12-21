@@ -17,7 +17,7 @@ impl Learning<'_> {
     /// How many ranks the action in `held` has, when its kind's ranks are learned; none for a
     /// kind whose one rank comes with the spawn.
     pub fn ranks(&self, held: ActionSlot) -> Option<u8> {
-        if self.kinds.0.first_rank(held.kind).is_some() {
+        if self.kinds.kinds().first_rank(held.kind).is_some() {
             return None;
         }
         let ranks = self.action(held)?.ranks.len();
@@ -35,7 +35,7 @@ impl Learning<'_> {
         points.get() > 0
             && next.is_some_and(|next| {
                 self.kinds
-                    .0
+                    .kinds()
                     .level_of(held.kind, next)
                     .is_none_or(|needed| needed.get() <= level.get())
             })

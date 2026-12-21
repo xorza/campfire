@@ -237,7 +237,7 @@ impl Section for TypeBarredData {
 /// What every player is barred from as the match starts: each unit type's `barred`.
 #[derive(Resource, Debug, Default)]
 #[component(immutable)]
-pub struct StartBarBook(PlayerBars);
+pub(crate) struct StartBarBook(PlayerBars);
 
 impl StartBarBook {
     /// The bars of each type that stands, in order; an error for an action its package does not

@@ -158,7 +158,7 @@ Each part's own decisions, with their sources, are in its section of Part 3. The
 
 The batches are those of Part 3, named `P<part>-B<n>`, in the order below. A batch keeps its part's files and items. Each batch ends as AGENTS.md's Workflow says: `cargo xtask check`, the tests of its packages, then `cargo xtask gate` before its commit. Waves go most impactful first. Within a wave, batches are independent unless an arrow says otherwise.
 
-6. **Types and one route:** P02-B5, P04-B3, P08-B7, P09-B2 → P09-B3, P09-B4, P12-B2, P12-B3, P12-B4, P12-B5, P13-B3, P13-B4, P13-B5, P13-B6, P14-B3, P14-B5, P06-B3, P14-B9.
+6. **Types and one route:** P04-B3, P08-B7, P09-B2 → P09-B3, P09-B4, P12-B2, P12-B3, P12-B4, P12-B5, P13-B3, P13-B4, P13-B5, P13-B6, P14-B3, P14-B5, P06-B3, P14-B9.
 7. **Granularity and layout:** P06-B4, P14-B4, P12-B6 → P12-B7, P12-B8, P12-B9, P12-B10, P13-B7, P13-B8, P13-B9, P13-B10, P15-B4 → P15-B5, P02-B6, P07-B6, P05-B4.
 8. **Small items:** P01-B1, P01-B2, P01-B3, P02-B7, P02-B8, P03-B5, P04-B5, P04-B6, P04-B7, P06-B5, P07-B5, P09-B5, P09-B6, P09-B7, P10-B4, P11-B4, P14-B8, P15-B6, P12-B11.
 
@@ -186,6 +186,7 @@ The user took these, each folded into its part with its options refused; the fir
 
 ## Changed
 
+- **P02-B5, shared ownership and visibility.** `TagBook`'s tags stay an `Arc`, read by `&Arc`, as the interaction column, which the review did not count, keeps them across a batch with no copy, and the priority effect reads the book through `with_book`; `EffectNames`, `ModeReachPatch` and `UnitTypeBooks` stay published, as `EffectResolveCx::names`, `Patched::Patch` and `UnitTypes::finish`, all public, hand them to other crates; and tests build a `SlotKindBook` by an `internals` constructor, as its field is private.
 - **P03-B3, a call's start a sum by role.** `CallStart { now, call: RoleCall }` as proposed, its variants' types named `RoleCall` and `ModeScriptCall`, as `CallKind` and `ModeCall` name the import's and the mode's types; the mode's variant keeps whether it draws from its budget, which an event past its queue's bound draws from none; a modifier's call holds no allegiance, which none of its starts set, and its action and rank apart, as an instance's rank stands without its action; the hook's constant is `ANSWERS: HookAnswer`, an event or a value, not its purity, as a bot's think reads yet answers an event, so a hook's prefix and a call's purity are two facts; and `Ctx::begin_alone` became `run_alone`, which ends the probe's call, so no call outlives its run.
 - **P11-B2, the seams typed.** The established route is one sum type, and a mismatch with the endpoint's routing is one panic, as a type cannot hold that an endpoint and its establishment agree; the queues keep one type, with `opened()` gone for `drop_opened`, as a view each holder of `Link`'s public queues takes for either side holds no seam: both crates reach them through that field, and a lower crate cannot grant a side to one upper crate.
 - **P08-B6, the chain history's window.** `ChainHistory::of` takes its `most`, which `ChainHistory::window` gives of the joined terms and the server pin's rate, as the host knows the rate by its pin and not by a `MatchRate`; nothing is reserved at `of`, as a server's terms bound `most` by nothing; a server copy before the history's start or its last receipt stays rewritten, by `HeadAt::Confirmed`, as the server's word put the chain past it, and only one between that and the window is forgotten; and a forgotten start closes its link with a new `CloseCode::ChainForgotten`.
@@ -475,7 +476,6 @@ Root causes of what remains:
 ##### RC4 — Layout
 
 - **F10** `actions/lib.rs:27-113` — Structure (module layout). 91 modules at the crate root: the book and its load, slots, cooldowns, costs, reach, effects, deliveries, calls and the script view side by side, where `units` groups by domain (`bodies`, `contracts`, `index`, `kind`, `map`, `script`, `spawning`, `state`, `types`). `Actions` and `ActionsSystems` live in `lib.rs` (`lib.rs:208-305`) where `Units` has `units.rs`. `impl Units` spans `units/units.rs` and `units/units_rules.rs` (Rust rule: a file holds all its type's impls). `Units::kinds` (`units/units.rs:322-333`) has one caller and splits the `BodyUnit` state declarations between it and `declare` (`units.rs:159-164`).
-- **F11** `actions/action_load.rs:21-25` and `actions/lib.rs:115-213` — Interfaces (visibility). A grep of `crates/` by word finds 24 `actions` items and 10 `units` items published with no caller outside their crate; those no other public signature names start narrower: `ActionLoad` (a fact only `actions` declares, with `pub` fields), `EffectNames`, `StartBarBook`, `ModeReachPatch`, `PlayerCooldown`, `UnitTypeBooks`. `SlotKindBook(pub Arc<SlotKinds>)` (`actions/slot_kind_book.rs:14`) exposes its representation; three crates outside read `.0`.
 
 ##### RC5 — Comments and design overstate the change scans
 
@@ -492,15 +492,14 @@ Root causes of what remains:
 | `actions/action_book.rs:20` `ActionBook(Arc<ActionTable>)` | `Arc` | Kept: immutable book that the resource, the `ActionLoad` fact and the script view's `ActionsColumn` hold; the column tracks the book by identity (`same`), and `BookCx` hands out only `&Fact`, so a move out of the fact is impossible | — |
 | `actions/action_book.rs:27, 46` `names: Arc<Names<ActionId>>` | `Arc` | Kept: the table `MatchNames` shares (02-engine-core.md, The match's names are an immutable resource of shared tables) | — |
 | `actions/effect_list_book.rs:32` `EffectListBook(Arc<EffectLists>)` | `Arc` | Kept: copied out of the `ActionLoad` fact into its book through `&Fact`; one refcount | — |
-| `actions/slot_kind_book.rs:14` `SlotKindBook(pub Arc<SlotKinds>)` | `Arc` | Kept (shared with `ActionsColumn`, identity-tracked); the `pub` field goes | private field, `kinds(&self) -> &SlotKinds`, `shared(&self) -> &Arc<SlotKinds>` |
+| `actions/slot_kind_book.rs:14` `SlotKindBook(Arc<SlotKinds>)` | `Arc` | Kept: shared with `ActionsColumn`, identity-tracked | — |
 | `actions/slot_kinds.rs:20` `names: Arc<Names<SlotKind>>` | `Arc` | Kept: shared into `MatchNames` | — |
 | `actions/actions_column.rs:37` `kinds: Arc<SlotKinds>` | `Arc` | Kept: the view column's identity-tracked copy | — |
 | `units/types/unit_types.rs:36, 39` `types`, `params` | `Arc` | Kept: the fact's tables, shared with `BookCx`'s names and `UnitTypeBook`, and so `MatchNames` | — |
 | `units/types/unit_type_book.rs:17, 20` | `Arc` | Kept: same tables | — |
 | `units/state/unit_state_book/mod.rs:14` `UnitStateBook(Arc<[StateSchema]>)` | `Arc` | Kept: `UnitsColumn` tracks it by identity (`units/script/units_column.rs:58`) | — |
 | `units/map/wall_book/mod.rs:18-19` | `Arc` ×2 | Kept: `navigation_column.rs:123` clones the book into the view column | — |
-| `units/map/region_book.rs:13` `RegionBook(Arc<[MapRegion]>)` + `Clone` | `Arc` | Replace: only a test clones it (`capabilities/tests/orders/guard.rs:447`) | `Box<[MapRegion]>`, no `Clone`; the test builds a fresh book |
-| `units/types/tag_book/mod.rs:27, 97-99` `type_tags: Arc<[TagSet]>` | `Arc` | Replace: its one reader (`orders/src/priority_effect.rs:48`) clones it only to borrow `PrioritySets` mutably beside it | `Box<[TagSet]>`, `type_tags(&self) -> &[TagSet]`; the reader holds the book by `BookWorld::with_book` |
+| `units/types/tag_book/mod.rs:27` `type_tags: Arc<[TagSet]>` | `Arc` | Kept: `interaction/src/interaction_column.rs:123` keeps the book's tags across a batch with no copy | — |
 | `actions/action_slots/slots_mut.rs:16-18`, `units/contracts/walk/mod.rs:18-20` `&'static mut` | `QueryData` derive fields | Not shared ownership: Bevy's `QueryData` derive spelling | — |
 
 #### 4. Proposal
@@ -510,38 +509,11 @@ Only what changes; every other type stays.
 ##### Data structures
 
 ```rust
-// units/src/map/region_book.rs
-#[derive(Resource, Debug, Default, PartialEq, Eq)] #[component(immutable)]
-pub struct RegionBook(Box<[MapRegion]>);
-
-// units/src/types/tag_book/mod.rs
-pub struct TagBook { /* … */ type_tags: Box<[TagSet]>, /* … */ }
-impl TagBook { pub fn type_tags(&self) -> &[TagSet]; }
-
-// actions/src/slot_kind_book.rs
-pub struct SlotKindBook(Arc<SlotKinds>);
-impl SlotKindBook { pub fn kinds(&self) -> &SlotKinds; pub fn shared(&self) -> &Arc<SlotKinds>; }
-
 // actions/src/action_book.rs (internals)
 impl RankValues { pub const FREE: Self; }        // range 0 m, no cost, no time, no rule
 impl Action { pub fn test(kind: ActionKind, ranks: Vec<RankValues>) -> Self; }  // mode package, no script, no aim
 ```
 
-
-##### Ownership graph (changed edges only)
-
-```
-World
-├─ match entity
-│  └─ owns LoweredSamples (state)
-├─ owns TagBook
-│  └─ owns Box<[TagSet]> (type_tags)
-├─ owns RegionBook
-│  └─ owns Box<[MapRegion]>
-└─ owns SlotKindBook
-   └─ shared Arc<SlotKinds> → ActionsColumn (view, identity-tracked)
-```
-Every other `Arc` keeps its row of section 3.
 
 ##### Module layout
 
@@ -588,13 +560,6 @@ The group graph must keep the crate rule "no sibling modules import each other i
 
 Batches, most impactful first; each leaves `cargo xtask check` and the touched packages' tests green.
 
-##### Batch 5 — shared ownership and visibility (units, actions)
-Files: `units/map/region_book.rs`, `units/types/tag_book/mod.rs`, `actions/slot_kind_book.rs`, `actions/lib.rs`, `units/lib.rs`, `orders/src/priority_effect.rs`, `capabilities/tests/orders/guard.rs`, the three outside readers of `SlotKindBook.0`.
-- [ ] `units/map/region_book.rs:13` — `Arc<[MapRegion]>` + `Clone` — `Box<[MapRegion]>`; the test builds a fresh book.
-- [ ] `units/types/tag_book/mod.rs:27, 97-99` — `Arc<[TagSet]>` handle — `Box<[TagSet]>`, `&[TagSet]`; `priority_effect.rs:48` reads `TagBook` by `BookWorld::with_book`, as the book rule asks (02-engine-core.md, Structural rules).
-- [ ] `actions/slot_kind_book.rs:14` — `pub` field — private, `kinds()`, `shared()`.
-- [ ] `actions/action_load.rs:21-25`, `actions/lib.rs:115-213`, `units/lib.rs` — items no outside caller or public signature names (`ActionLoad` and its fields, `EffectNames`, `StartBarBook`, `ModeReachPatch`, `PlayerCooldown`, `UnitTypeBooks`) — `pub(crate)`, out of the `pub use` list.
-
 ##### Batch 6 — `actions` layout and `Units`' impls (actions, units)
 Files: every `actions/src` file (moves only), `units/units.rs`, `units/units_rules.rs`.
 - [ ] `actions/lib.rs:27-113` — 91 root modules — the groups of *Module layout*; `Actions`, `ActionsSystems` to `actions.rs`.
@@ -613,7 +578,6 @@ Files: `units/index/unit_tracker.rs`, `actions/holds.rs`, `docs/research/change-
 
 #### 6. Seen outside the part
 
-- `crates/capabilities/orders/src/priority_effect.rs:48` — clones `TagBook`'s `Arc` only to hold `PrioritySets` mutably beside it.
 - `crates/capabilities/combat/src/pulse_times.rs:301`, `combat/src/turret/aiming.rs:25`, `orders/src/next_turn.rs:104`, `production/src/train_queue.rs:79` — four more hand-written `Remove<Dead>` revival observers, each of its own shape, beside `Dead::revived::<T: DueWhileLiving>`.
 - `crates/capabilities/navigation/src/deck_walking.rs:65-69` — chooses `drain_life` or `kill` by whether the unit holds a life, the precondition `kill` asserts.
 - `crates/capabilities/combat/src/pulse_times.rs` — another hand-built full `RankValues` literal (F13).

@@ -198,7 +198,7 @@ impl Turret {
     /// The turret of each unit type that stands with one, its attacks those of its slot kind; an
     /// error for a kind the mode does not declare.
     pub fn book(cx: &BookCx<'_>) -> Result<ById<UnitType, Self>, BookError> {
-        let kinds = &cx.book::<SlotKindBook>()?.0;
+        let kinds = cx.book::<SlotKindBook>()?.kinds();
         let mut book = ByIdBuilder::default();
         for unit in cx.standing() {
             let Some(turret) = unit.data.section::<TurretData>() else {
