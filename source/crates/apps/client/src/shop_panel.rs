@@ -17,7 +17,7 @@ use bevy::text::TextColor;
 use bevy::ui::widget::Text;
 use campfire_capabilities::Order;
 use campfire_items::{Inventory, ItemsDirective, Purchase, Shopping};
-use campfire_net::PendingOrders;
+use campfire_session::PendingOrders;
 use campfire_sim::{StableId, Unpredicted};
 use campfire_values::ItemId;
 

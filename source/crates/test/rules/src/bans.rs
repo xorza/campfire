@@ -1028,7 +1028,7 @@ fn the_ban_checks_fail_on_what_breaks_them() {
 
 /// The crates whose code a tick runs, where a removal reaches its reader through `Removals` alone
 /// (02-engine-core.md, A tick's removals are the tick's).
-const TICK_CRATES: [&str; 2] = ["crates/sim/", "crates/capabilities/"];
+const TICK_CRATES: [&str; 3] = ["crates/base/math/", "crates/sim/", "crates/capabilities/"];
 
 /// The line of each place where the production code of `file`, not a comment nor a gated item,
 /// names Bevy's `RemovedComponents`.

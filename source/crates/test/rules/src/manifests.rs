@@ -307,7 +307,7 @@ pub(crate) fn the_sim_reads_no_file_and_logs_nothing_and_the_protocol_reads_no_f
     assert_eq!(found, Vec::<String>::new());
     assert!(reached.contains("campfire-sim") && reached.contains("campfire-script"));
     assert!(!reached.contains("campfire-store"));
-    // The protocol writes a log into a sink, which `net` gives over `store`.
+    // The protocol writes a log into a sink, which `session` gives over `store`.
     let protocol = workspace.crate_at("session/protocol").dependencies();
     assert!(!protocol.contains(&"campfire-store".to_owned()));
 }

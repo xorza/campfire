@@ -7,9 +7,9 @@ use campfire_host::{
     SessionWritten, VitalsSampled,
 };
 use campfire_log::{LogEvent, LogLevel};
-use campfire_net::{LinkLossCause, LinkLost, ServerVitals};
 use campfire_net_payload::UnlinkReason;
 use campfire_protocol::{AppliedInput, ListingPhase};
+use campfire_session::{LinkLossCause, LinkLost, ServerVitals};
 use campfire_verifier::Verified;
 
 use crate::error::CheckError;

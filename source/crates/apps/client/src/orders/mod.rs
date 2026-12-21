@@ -11,8 +11,8 @@ use bevy::input::mouse::MouseButton;
 use bevy::state::state::State;
 use campfire_actions::{ActionBook, ActionSlots, SlotKindBook, SlotKinds, UseGroup};
 use campfire_capabilities::{Directive, Order};
-use campfire_net::PendingOrders;
 use campfire_orders::OrdersDirective;
+use campfire_session::PendingOrders;
 use campfire_sim::{EntityIndex, StableId, Unpredicted};
 use campfire_values::{Relation, Team, UnitTags};
 

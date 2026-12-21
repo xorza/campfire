@@ -742,15 +742,6 @@ The first reading listed thirteen more as the owner's. The second took ten on th
 
 Each batch is one commit, leaves `cargo xtask gate` green, and names the decisions it rewords. A batch that changes the network crates, the server, the host or the client's start also runs `cargo xtask lan`.
 
-### Batch 4 — The session's top crate takes its name, and layers become a table
-
-Files: `crates/network/net/` → `crates/session/session/`, `crates/sim/math/` → `crates/base/math/`, `Cargo.toml:72,106,153,154`, `crates/test/rules/src/{layers.rs,bans.rs}`, the `use campfire_net::` sites (24 files of `client`, 5 of `server`, 15 of `net-harness`, 4 of `lan-check`), `docs/design/`.
-
-- [ ] `crates/network/net` — the session's server and client, named and filed as the stack → `crates/session/session`, package `campfire-session`.
-- [ ] `crates/sim/math` — the one crate of the sim's directory every layer takes → `crates/base/math`. `rules/src/bans.rs:1031` — `TICK_CRATES` gains `crates/base/math/`.
-- [ ] `rules/src/layers.rs:14-66` — a total order of prefixes, an exemption, and no check of an optional edge → the `Layer` table, `layer()` by the longest prefix, `layer_problems` over required and optional edges but an optional one to a `test` crate. Sample test: a capability that requires a network crate fails; a network crate that requires a sim crate fails; a crate in no layer fails; a `takes` that names no layer fails.
-- [ ] `docs/design/02-engine-core.md` — Layers; The stack's crates are `net-<name>`; The session host is a crate apart from its glue to the stack; the modules table. `11-net-stack/layering.md`, A stack crate depends on Campfire's base crates, never on `sim` or a capability: it loses its exception for `math`.
-
 ### Batch 5 — An IO is added by the crate that names it, and no feature picks it
 
 After batch 4.

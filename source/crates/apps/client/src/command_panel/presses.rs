@@ -2,7 +2,7 @@ use std::fmt;
 
 use bevy::ecs::system::{Commands, Res, ResMut, SystemParam};
 use bevy::state::state::NextState;
-use campfire_net::PendingOrders;
+use campfire_session::PendingOrders;
 use campfire_sim::StableId;
 use campfire_values::ActionId;
 

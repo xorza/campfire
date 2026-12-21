@@ -16,8 +16,6 @@ use campfire_host::{
 };
 use campfire_math::Vec3;
 use campfire_mode::{PlayersData, SaveBy, SavesData};
-use campfire_net::internals::SimServerWorldInternals;
-use campfire_net::{LinkLossCause, LinkLost, PendingJournalCommands};
 use campfire_net_connection::Connected;
 use campfire_net_emulator::LinkModel;
 use campfire_net_harness::{InProcessMatch, InProcessSetup};
@@ -26,6 +24,8 @@ use campfire_net_timeline::TimelineRate;
 use campfire_protocol::internals::JournalRecords;
 use campfire_protocol::{SeedChain, SegmentCount, SessionLog};
 use campfire_runner::{Replay, SessionWorld};
+use campfire_session::internals::SimServerWorldInternals;
+use campfire_session::{LinkLossCause, LinkLost, PendingJournalCommands};
 use campfire_sim::{MatchRate, SimWorld};
 use campfire_store::InputFile;
 use campfire_store::internals::TestDir;

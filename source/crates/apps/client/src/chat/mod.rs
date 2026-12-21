@@ -28,8 +28,8 @@ use bevy::ui::{FlexDirection, Node, PositionType, Val};
 use campfire_client_files::MessageLines;
 use campfire_common::ErrorReport;
 use campfire_host::{ChatHeard, ChatSay, ChatTo, JoinState};
-use campfire_net::ClientChat;
 use campfire_protocol::{ChatText, TrimmedTextError};
+use campfire_session::ClientChat;
 use tracing::warn;
 
 use crate::client_packages::ClientPackages;

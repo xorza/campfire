@@ -43,7 +43,6 @@ use campfire_common::Ticks;
 use campfire_declarations::ById;
 use campfire_interaction::{EnterSpec, Network, Riders};
 use campfire_names::MatchNames;
-use campfire_net::PendingOrders;
 use campfire_orders::OrdersDirective;
 use campfire_package::ShownText;
 use campfire_players::PlayerRows;
@@ -51,6 +50,7 @@ use campfire_production::{
     BuildBook, HeldPlaces, PlayerLimits, Prices, ProductionDirective, QueuedSpec, RequirementBook,
     SellSpec, Site, SiteProgress, TrainQueue,
 };
+use campfire_session::PendingOrders;
 use campfire_sim::{EntityIndex, MatchRate, SimTick, StableId, Unpredicted};
 use campfire_stats::Modifiers;
 use campfire_units::{Dead, Owner, TypeOriginBook};

@@ -1,8 +1,8 @@
 use campfire_common::MapName;
 use campfire_host::{AbortError, WaitingError};
 use campfire_mode::{PickError, PlayerSlotPickError, TeamPickError};
-use campfire_net::LobbyOpenError;
 use campfire_runner::TermsError;
+use campfire_session::LobbyOpenError;
 use campfire_visibility::VisibilityError;
 use thiserror::Error;
 

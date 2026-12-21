@@ -6,15 +6,15 @@ use bevy::app::App;
 use bevy::ecs::entity::Entity;
 use campfire_common::PlayerSlot;
 use campfire_host::{ClientDir, Hosting, JoinRole, LogSeen, Os, Pace, PlayerSlotBotArg, ServerPin};
-use campfire_net::{
-    HostedServer, HostedServerSetup, LocalLobby, LocalPacePlugin, LocalReplay, LocalServer,
-    LocalServerError, LocalServerSetup, LocalSession, UdpLinks,
-};
 use campfire_net_endpoint::Endpoint;
 use campfire_net_port_map::PortMap;
 use campfire_net_socket::{BindError, ClientSocket};
 use campfire_package::ModePackages;
 use campfire_platform::DefaultGateway;
+use campfire_session::{
+    HostedServer, HostedServerSetup, LocalLobby, LocalPacePlugin, LocalReplay, LocalServer,
+    LocalServerError, LocalServerSetup, LocalSession, UdpLinks,
+};
 use campfire_store::DataDirError;
 use campfire_threads::{JoinOutcome, WorkerWatch};
 

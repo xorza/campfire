@@ -20,12 +20,12 @@ use campfire_capabilities::{Directive, Order};
 use campfire_client_files::PerksFile;
 use campfire_common::DeclaredName;
 use campfire_mode::MatchPicks;
-use campfire_net::PendingOrders;
 use campfire_players::{OrderUnits, PlayerRows};
 use campfire_progression::{
     BarredPerk, Learner, PerkBar, PerkBook, PlayerExperience, PlayerPerks, PlayerPoints,
     ProgressionDirective,
 };
+use campfire_session::PendingOrders;
 use campfire_sim::Unpredicted;
 use campfire_values::PerkId;
 

@@ -13,8 +13,8 @@ use campfire_client_files::SettingsFile;
 use campfire_common::EnumAll;
 use campfire_declarations::CapabilitySet;
 use campfire_host::{ClientLayout, Pace, ReportCamera};
-use campfire_net::PacedRunnerPlugin;
 use campfire_package::ModePackages;
+use campfire_session::PacedRunnerPlugin;
 use campfire_sim::Capability;
 
 use crate::action_names::ActionNamesPlugin;

@@ -39,6 +39,7 @@ default-members = [
     "crates/base/common-derive",
     "crates/base/log",
     "crates/base/logging",
+    "crates/base/math",
     "crates/base/platform",
     "crates/base/process-vitals",
     "crates/base/schedule",
@@ -70,7 +71,6 @@ default-members = [
     "crates/capabilities/projectiles",
     "crates/capabilities/stats",
     "crates/capabilities/vision",
-    "crates/network/net",
     "crates/network/net-bytes",
     "crates/network/net-channels",
     "crates/network/net-connection",
@@ -103,8 +103,8 @@ default-members = [
     "crates/session/protocol",
     "crates/session/relays",
     "crates/session/runner",
+    "crates/session/session",
     "crates/sim/geometry",
-    "crates/sim/math",
     "crates/sim/sim",
     "crates/test/measure",
     "crates/test/rules",
@@ -138,6 +138,7 @@ campfire-orders = { path = "crates/capabilities/orders" }
 campfire-production = { path = "crates/capabilities/production" }
 campfire-progression = { path = "crates/capabilities/progression" }
 campfire-projectiles = { path = "crates/capabilities/projectiles" }
+campfire-session = { path = "crates/session/session" }
 campfire-states = { path = "crates/capabilities/core/states" }
 campfire-stats = { path = "crates/capabilities/stats" }
 campfire-values = { path = "crates/capabilities/core/values" }
@@ -151,8 +152,7 @@ campfire-common-derive = { path = "crates/base/common-derive" }
 campfire-import = { path = "crates/apps/import" }
 campfire-log = { path = "crates/base/log" }
 campfire-logging = { path = "crates/base/logging" }
-campfire-math = { path = "crates/sim/math" }
-campfire-net = { path = "crates/network/net" }
+campfire-math = { path = "crates/base/math" }
 campfire-net-bytes = { path = "crates/network/net-bytes" }
 campfire-net-channels = { path = "crates/network/net-channels" }
 campfire-net-connection = { path = "crates/network/net-connection" }

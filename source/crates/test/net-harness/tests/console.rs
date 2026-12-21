@@ -18,13 +18,13 @@ use campfire_console::{
 use campfire_harness::MatchUnits;
 use campfire_host::ReceivedTick;
 use campfire_host::internals::TickHashes;
-use campfire_net::ClientConsole;
-use campfire_net::internals::SimServerWorldInternals;
 use campfire_net_harness::{InProcessMatch, InProcessSetup};
 use campfire_net_prediction::RollbackMode;
 use campfire_net_stepper::AppId;
 use campfire_protocol::{SeedChain, SegmentCount};
 use campfire_runner::Session;
+use campfire_session::ClientConsole;
+use campfire_session::internals::SimServerWorldInternals;
 use campfire_sim::{SimTick, SimWorld};
 use campfire_store::internals::TestDir;
 

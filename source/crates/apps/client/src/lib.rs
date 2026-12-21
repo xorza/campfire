@@ -17,12 +17,12 @@ use campfire_host::{
 };
 use campfire_log::LogTap;
 use campfire_logging::Logging;
-use campfire_net::{ClientConsole, SimClientSetup};
 use campfire_net_connection::Connect;
 use campfire_package::ModePackages;
 use campfire_package_disk::PackageDir;
 use campfire_process_vitals::ProcessVitals;
 use campfire_protocol::Signer;
+use campfire_session::{ClientConsole, SimClientSetup};
 use campfire_store::SecretFile;
 use campfire_threads::JoinOutcome;
 use campfire_vitals::CountingAllocator;
@@ -111,7 +111,7 @@ const TERMINAL_FILTER: &str = "info,wgpu=error,wgpu_hal=off,naga=warn,campfire_v
 /// What the log file holds when `CAMPFIRE_LOG_FILTER` does not say: Campfire's messages down to
 /// `debug`, and the network stack's rollbacks; of the rest, `info` and above, without the
 /// renderer's validation layers.
-const FILE_FILTER: &str = "info,campfire_client=debug,campfire_host=debug,campfire_net=debug,campfire_script=debug,\
+const FILE_FILTER: &str = "info,campfire_client=debug,campfire_host=debug,campfire_session=debug,campfire_script=debug,\
                            campfire_net_prediction=debug,wgpu=warn,wgpu_hal=off,naga=warn";
 
 /// Runs the client as its command line asks, its process's vitals counted by `allocator`, its

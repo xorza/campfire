@@ -8,12 +8,12 @@ use campfire_app_threads::OneThreadPlugins;
 use campfire_host::internals::TickHashes;
 use campfire_host::{Hosting, JoinRole, Os, Pace, ServerPin, UnixClock};
 use campfire_math::TickRate;
-use campfire_net::{LocalPacePlugin, ServerPacePlugin, SimClientSetup, SimServerPlugins};
 use campfire_net_prediction::{PredictionSetup, RollbackMode};
 use campfire_net_stepper::StackLayer;
 use campfire_net_sync::LocalTimelineSync;
 use campfire_package::ModePackages;
 use campfire_protocol::internals::TestKey;
+use campfire_session::{LocalPacePlugin, ServerPacePlugin, SimClientSetup, SimServerPlugins};
 use campfire_values::TeamSet;
 
 use crate::in_process_match::InProcessMatch;

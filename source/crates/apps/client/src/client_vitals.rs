@@ -8,11 +8,11 @@ use campfire_host::{
     FrameSection, FrameVitals, ReceiptWriter, ReceivedTick, VitalsPeriod, VitalsSample,
     VitalsSampler, VitalsSystems,
 };
-use campfire_net::{ClientConsole, NetSection, NetVitals, VitalsRequest};
 use campfire_net_prediction::{PredictionSection, PredictionVitals};
 use campfire_net_sync::{LocalTimelineSync, TimelineSection};
 use campfire_net_timeline::Clock;
 use campfire_runner::{SimSection, SimVitals};
+use campfire_session::{ClientConsole, NetSection, NetVitals, VitalsRequest};
 use campfire_vitals::ProcessSection;
 use serde::{Deserialize, Serialize};
 

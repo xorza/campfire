@@ -1,7 +1,7 @@
 use bevy::app::{App, Plugin, Update};
 use bevy::ecs::schedule::IntoScheduleConfigs;
 use bevy::ecs::system::{Res, ResMut};
-use campfire_net::PendingOrders;
+use campfire_session::PendingOrders;
 
 use crate::dock_click::DockClicks;
 use crate::right_click::{ClickSystems, RightClick};

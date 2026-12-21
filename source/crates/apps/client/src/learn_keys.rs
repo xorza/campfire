@@ -5,8 +5,8 @@ use bevy::input::ButtonInput;
 use bevy::input::keyboard::KeyCode;
 use campfire_actions::{ActionSlots, SlotKindBook};
 use campfire_capabilities::Order;
-use campfire_net::PendingOrders;
 use campfire_progression::ProgressionDirective;
+use campfire_session::PendingOrders;
 
 use crate::input_map::{ChordRow, InputMap};
 use crate::orders::{OrderSystems, OrdersPlugin};

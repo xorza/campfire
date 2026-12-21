@@ -1,5 +1,5 @@
 [package]
-name = "campfire-net"
+name = "campfire-session"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,7 +9,7 @@ kind = "glue"
 
 [features]
 # The stack's endpoints on the OS's UDP sockets, which an app that links over a network turns on;
-# without it, `net` links in the process alone
+# without it, `session` links in the process alone
 udp = ["campfire-net-stack/udp"]
 # A player's hosted server on the OS's UDP sockets, listed on Nostr relays, which an app that
 # hosts a session turns on

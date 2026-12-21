@@ -4,10 +4,10 @@ use campfire_bots::OrderScript;
 use campfire_common::DeclaredName;
 use campfire_host::SessionTimes;
 use campfire_mode::{PlayersData, SaveBy, SavesData};
-use campfire_net::LobbyStart;
 use campfire_net_emulator::LinkModel;
 use campfire_net_prediction::RollbackMode;
 use campfire_protocol::SeedChain;
+use campfire_session::LobbyStart;
 use campfire_visibility::SettingValue;
 
 use crate::in_process_match::InProcessMatch;

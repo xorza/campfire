@@ -7,8 +7,8 @@ use bevy::ecs::resource::Resource;
 use bevy::ecs::system::{Commands, Query, Res};
 use bevy::time::{Real, Time};
 use bevy::window::WindowCloseRequested;
-use campfire_net::LeaveRequest;
 use campfire_net_connection::{Client, Disconnected};
+use campfire_session::LeaveRequest;
 
 /// The longest the app stays after its window closed for the server to end its link: a round
 /// trip and a frame of each end, with room. Past it the server holds the player slot for its

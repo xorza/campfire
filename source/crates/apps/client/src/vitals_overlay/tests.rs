@@ -1,8 +1,8 @@
 use std::num::NonZeroU64;
 
-use campfire_net::{LinkSection, NetSection};
 use campfire_net_channels::ChannelsSection;
 use campfire_net_packets::{PacketSessionSection, RttSection};
+use campfire_session::{LinkSection, NetSection};
 use campfire_vitals::ProcessSection;
 
 use super::*;

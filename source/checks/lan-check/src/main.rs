@@ -23,8 +23,8 @@ use campfire_host::{
     ClientLayout, InputLogged, Listening, ServerLayout, SessionWritten, VitalsSampled,
 };
 use campfire_logging::Logging;
-use campfire_net::{LinkLost, ServerVitals};
 use campfire_protocol::{AppliedInput, SessionLog};
+use campfire_session::{LinkLost, ServerVitals};
 use campfire_store::{DurableFile, InputFile, RunDir};
 use campfire_verifier::Verified;
 use tracing::{error, info};

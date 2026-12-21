@@ -24,7 +24,7 @@ campfire-log = { workspace = true, features = ["internals"] }
 campfire-math = { workspace = true, features = ["internals"] }
 campfire-measure.workspace = true
 campfire-mode = { workspace = true, features = ["internals"] }
-campfire-net = { workspace = true, features = ["internals"] }
+campfire-session = { workspace = true, features = ["internals"] }
 campfire-net-connection.workspace = true
 campfire-net-core.workspace = true
 campfire-net-emulator = { workspace = true, features = ["internals"] }

@@ -9,14 +9,14 @@ use campfire_host::{
     JoinState, JournalWatch, ReceiptRefused, ReceiptUnsaved, ReceiptWriter, ServerDir, SessionDir,
 };
 use campfire_math::Num;
-use campfire_net::LeaveRequest;
-use campfire_net::internals::SimServerWorldInternals;
 use campfire_net_emulator::LinkModel;
 use campfire_net_harness::{InProcessMatch, InProcessSetup};
 use campfire_orders::OrdersDirective;
 use campfire_protocol::internals::TestKey;
 use campfire_protocol::{Controller, ServerInput, SignedReceipt, Verifier};
 use campfire_runner::Session;
+use campfire_session::LeaveRequest;
+use campfire_session::internals::SimServerWorldInternals;
 use campfire_store::internals::TestDir;
 use campfire_store::{EntryKind, InputFile};
 use campfire_units::GroundPoint;

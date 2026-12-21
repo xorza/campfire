@@ -3,8 +3,8 @@ use bevy::ecs::schedule::IntoScheduleConfigs;
 use bevy::ecs::system::{Res, ResMut};
 use campfire_capabilities::Order;
 use campfire_interaction::Using;
-use campfire_net::PendingOrders;
 use campfire_orders::OrdersDirective;
+use campfire_session::PendingOrders;
 use campfire_sim::{EntityIndex, StableId};
 
 use crate::right_click::{ClickSystems, RightClick};

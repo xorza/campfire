@@ -1,8 +1,8 @@
 use campfire_codec::JsonValue;
 use campfire_common::{PlayerSlot, StateHash, Tick};
 use campfire_log::LogLevel;
-use campfire_net::LinkLossCause;
 use campfire_protocol::ListingPhase;
+use campfire_session::LinkLossCause;
 use derive_more::Display;
 
 use crate::process::Process;

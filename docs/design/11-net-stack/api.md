@@ -53,7 +53,7 @@ How an app registers its protocol and names what the stack publishes.
   `TimePlugin` is the app's. A layer adds its registry on both sides and its systems only where
   they run. Refused: a plugin that adds what it needs under `is_plugin_added`, which hides the
   order of plugins, and gives one plugin two installs.
-- **The stack stays on Bevy's plugins.** Its layers are plugins in groups, as `net` is. Refused:
+- **The stack stays on Bevy's plugins.** Its layers are plugins in groups, as the session's are. Refused:
   the layers as Campfire's `Module`s, each one entry of a match's list with a capability, books and
   the sim's stages, which a network layer has none of.
 - **A receiver is a required component of its side.** A message's direction makes its

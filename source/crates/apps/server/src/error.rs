@@ -5,9 +5,9 @@ use std::path::PathBuf;
 use campfire_common::ExitStatus;
 use campfire_host::OrderFileError;
 use campfire_host::{KeyFileError, ServerBotsError};
-use campfire_net::LobbyOpenError;
 use campfire_net_socket::BindError;
 use campfire_package::LoadError;
+use campfire_session::LobbyOpenError;
 use campfire_store::DataDirError;
 use thiserror::Error;
 

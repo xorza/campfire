@@ -16,8 +16,8 @@ use bevy::ui::{
 use campfire_actions::{ActionKind, ActionSlots, BarredOrder, UnitCommand};
 use campfire_capabilities::Order;
 use campfire_client_files::{Key, PanelCommand};
-use campfire_net::PendingOrders;
 use campfire_production::{ProductionDirective, TrainQueue};
+use campfire_session::PendingOrders;
 use campfire_sim::StableId;
 use campfire_values::ActionId;
 

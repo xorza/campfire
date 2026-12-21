@@ -34,7 +34,7 @@ internals = [
     "campfire-net-socket/internals",
     "campfire-net-sync/internals",
     "campfire-net-timeline/internals",
-    "campfire-net/internals",
+    "campfire-session/internals",
     "campfire-orders/internals",
     "campfire-package-disk/internals",
     "campfire-package-format/internals",
@@ -80,7 +80,7 @@ campfire-logging.workspace = true
 campfire-math.workspace = true
 campfire-mode.workspace = true
 campfire-navigation.workspace = true
-campfire-net = { workspace = true, features = ["hosting"] }
+campfire-session = { workspace = true, features = ["hosting"] }
 campfire-net-connection.workspace = true
 campfire-net-core.workspace = true
 campfire-net-endpoint.workspace = true

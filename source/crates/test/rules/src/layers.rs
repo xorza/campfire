@@ -1,88 +1,145 @@
-//! The layer test: each crate requires only crates of its own layer or one below
-//! (02-engine-core.md, Structural rules).
+//! The layer test: each crate requires only crates of its own layer or of one its layer takes
+//! (02-engine-core.md, Layers).
 
 use std::collections::BTreeMap;
 
+use crate::manifest::CrateKind;
 use crate::workspace::{Crate, Workspace};
 
-/// The layers of the workspace's crates by their directory under `source/`, lowest first: the
-/// base crates, the sim's, the network stack's `net-<name>` crates, the contracts below the
-/// capabilities, the capabilities, the session's, `net`, the session over the stack, and the apps,
-/// tests and checks above all. The first prefix of a crate's path that a layer names is its
-/// (11-net-stack/layering.md, A stack crate depends on Campfire's base crates, never on `sim` or a
-/// capability).
-const LAYERS: [&[&str]; 8] = [
-    &["crates/base/"],
-    &["crates/sim/"],
-    &["crates/network/net-"],
-    &["crates/capabilities/core/"],
-    &["crates/capabilities/"],
-    &["crates/session/"],
-    &["crates/network/net"],
-    &["crates/apps/", "crates/test/", "checks/"],
-];
-
-/// Where the network stack's crates lie.
-const STACK: &str = "crates/network/net-";
-
-/// What a stack crate takes of the sim's layer below it: the numbers, which hold no match's type.
-const STACK_TAKES_OF_SIM: [&str; 1] = ["campfire-math"];
-
-/// The layer of the crate at `path`; none for one no layer names.
-fn layer(path: &str) -> Option<usize> {
-    let within = format!("{path}/");
-    LAYERS
-        .iter()
-        .position(|prefixes| prefixes.iter().any(|prefix| within.starts_with(prefix)))
+/// A layer of the workspace's crates: the directories under `source/` that hold them, and the
+/// layers they may require beside their own.
+#[derive(Debug)]
+struct Layer {
+    name: &'static str,
+    dirs: &'static [&'static str],
+    takes: &'static [&'static str],
 }
 
-/// Each required dependency of `crates` on a crate of a higher layer, and each crate of no layer.
-fn upward(crates: &[Crate]) -> Vec<String> {
-    let layers: BTreeMap<&str, Option<usize>> = crates
+/// The layers, each after every layer it takes. A crate's layer is the one whose directory is the
+/// longest prefix of its path, so the core's contracts are not the capabilities'.
+const LAYERS: [Layer; 7] = [
+    Layer {
+        name: "base",
+        dirs: &["crates/base/"],
+        takes: &[],
+    },
+    Layer {
+        name: "sim",
+        dirs: &["crates/sim/"],
+        takes: &["base"],
+    },
+    Layer {
+        name: "network",
+        dirs: &["crates/network/"],
+        takes: &["base"],
+    },
+    Layer {
+        name: "core",
+        dirs: &["crates/capabilities/core/"],
+        takes: &["base", "sim"],
+    },
+    Layer {
+        name: "capabilities",
+        dirs: &["crates/capabilities/"],
+        takes: &["base", "sim", "core"],
+    },
+    Layer {
+        name: "session",
+        dirs: &["crates/session/"],
+        takes: &["base", "sim", "network", "core", "capabilities"],
+    },
+    Layer {
+        name: "roots",
+        dirs: &["crates/apps/", "crates/test/", "checks/"],
+        takes: &["base", "sim", "network", "core", "capabilities", "session"],
+    },
+];
+
+/// The layer of `layers` whose directory is the longest prefix of the crate at `path`; none for a
+/// crate no layer holds.
+fn layer<'a>(layers: &'a [Layer], path: &str) -> Option<&'a Layer> {
+    let within = format!("{path}/");
+    layers
         .iter()
-        .map(|krate| (krate.name.as_str(), layer(&krate.path)))
-        .collect();
-    let sim = layer("crates/sim");
-    let mut found = Vec::new();
-    for krate in crates {
-        let Some(own) = layers[krate.name.as_str()] else {
-            found.push(format!("{} lies in no layer", krate.path));
-            continue;
-        };
-        for other in krate.manifest.required() {
-            if let Some(&Some(theirs)) = layers.get(other)
-                && theirs > own
-            {
-                found.push(format!(
-                    "{} requires {other}, of a higher layer",
-                    krate.name
-                ));
+        .flat_map(|layer| layer.dirs.iter().map(move |dir| (dir, layer)))
+        .filter(|(dir, _)| within.starts_with(**dir))
+        .max_by_key(|(dir, _)| dir.len())
+        .map(|(_, layer)| layer)
+}
+
+/// What breaks the table: a layer that takes one that is not before it, which also refuses a
+/// cycle and a name of no layer, and a directory two layers hold.
+fn table_problems(layers: &[Layer]) -> Vec<String> {
+    let mut problems = Vec::new();
+    for (index, layer) in layers.iter().enumerate() {
+        let before = &layers[..index];
+        for taken in layer.takes {
+            if !before.iter().any(|earlier| earlier.name == *taken) {
+                problems.push(format!("{} takes {taken}, no layer before it", layer.name));
             }
-            if krate.path.starts_with(STACK)
-                && layers.get(other) == Some(&sim)
-                && !STACK_TAKES_OF_SIM.contains(&other)
-            {
-                found.push(format!("{} requires {other}, of the sim", krate.name));
+        }
+        for dir in layer.dirs {
+            if before.iter().any(|earlier| earlier.dirs.contains(dir)) {
+                problems.push(format!("{dir} is held twice"));
             }
         }
     }
-    found
+    problems
+}
+
+/// Each crate of no layer, and each dependency, required or optional, on a crate of a layer its
+/// crate's layer does not take, but an optional one on a test crate, which the kind rule holds.
+fn layer_problems(layers: &[Layer], crates: &[Crate]) -> Vec<String> {
+    let of: BTreeMap<&str, &Crate> = crates
+        .iter()
+        .map(|krate| (krate.name.as_str(), krate))
+        .collect();
+    let mut problems = Vec::new();
+    for krate in crates {
+        let Some(own) = layer(layers, &krate.path) else {
+            problems.push(format!("{} lies in no layer", krate.path));
+            continue;
+        };
+        for (name, dependency) in krate.manifest.dependencies() {
+            let Some(other) = of.get(name) else {
+                continue;
+            };
+            let Some(theirs) = layer(layers, &other.path) else {
+                continue;
+            };
+            let tested = dependency.optional && other.manifest.kind() == Some(CrateKind::Test);
+            if theirs.name != own.name && !own.takes.contains(&theirs.name) && !tested {
+                problems.push(format!(
+                    "{} requires {name}, of the {} layer, which the {} layer does not take",
+                    krate.name, theirs.name, own.name
+                ));
+            }
+        }
+    }
+    problems
 }
 
 pub(crate) fn each_crate_requires_only_its_own_layer_or_lower(workspace: &Workspace) {
-    assert_eq!(upward(workspace.crates()), Vec::<String>::new());
+    assert_eq!(table_problems(&LAYERS), Vec::<String>::new());
+    assert_eq!(
+        layer_problems(&LAYERS, workspace.crates()),
+        Vec::<String>::new()
+    );
 }
 
 #[test]
 fn the_layer_rule_fails_on_what_breaks_it() {
-    // A base crate that requires a sim crate breaks it; a sim crate that requires a base one,
-    // and one that requires a test crate optionally, as its benches do, keep it; `net` takes a
-    // session crate, which a stack crate may not, nor `sim` or a capability, where it takes
-    // `math`.
-    let sample = |path: &str, name: &str, dependencies: &str| {
+    // A base crate that requires a sim crate, a capability that requires a network crate and a
+    // network crate that requires a sim crate break it, optional or not; a sim crate that requires
+    // a base one, and one that requires a test crate optionally, as its benches do, keep it, as
+    // the session's crate keeps it with both; a contract of the core takes no capability.
+    let sample = |path: &str, name: &str, kind: &str, dependencies: &str| {
         let mut krate = Crate::sample(
             name,
-            &format!("[package]\nname = \"{name}\"\n\n[dependencies]\n{dependencies}"),
+            &format!(
+                "[package]\nname = \"{name}\"\n\n[package.metadata.campfire]\nkind = \"{kind}\"\n\n\
+                 [dependencies]\n{dependencies}"
+            ),
         );
         krate.path = path.to_owned();
         krate
@@ -91,38 +148,71 @@ fn the_layer_rule_fails_on_what_breaks_it() {
         sample(
             "crates/base/common",
             "common",
-            "campfire-math.workspace = true\n",
+            "problem",
+            "math.workspace = true\n",
         ),
         sample(
             "crates/sim/math",
-            "campfire-math",
+            "math",
+            "problem",
             "common.workspace = true\nmeasure = { workspace = true, optional = true }\n",
         ),
-        sample("crates/test/measure", "measure", ""),
-        sample("crates/session/host", "host", "net-core.workspace = true\n"),
+        sample("crates/test/measure", "measure", "test", ""),
         sample(
-            "crates/network/net-core",
-            "net-core",
-            "host.workspace = true\nsim.workspace = true\ncampfire-math.workspace = true\n",
+            "crates/capabilities/units",
+            "units",
+            "glue",
+            "udp.workspace = true\n",
         ),
-        sample("crates/sim/sim", "sim", ""),
-        sample("crates/capabilities/units", "units", ""),
         sample(
-            "crates/network/net-link",
-            "net-link",
+            "crates/capabilities/core/names",
+            "names",
+            "glue",
             "units.workspace = true\n",
         ),
-        sample("crates/network/net", "net", "host.workspace = true\n"),
-        sample("crates/other/x", "x", ""),
+        sample(
+            "crates/network/net-udp",
+            "udp",
+            "problem",
+            "math = { workspace = true, optional = true }\n",
+        ),
+        sample(
+            "crates/session/session",
+            "session",
+            "glue",
+            "udp.workspace = true\nunits.workspace = true\n",
+        ),
+        sample("crates/other/x", "x", "problem", ""),
     ];
     assert_eq!(
-        upward(&crates),
+        layer_problems(&LAYERS, &crates),
         [
-            "common requires campfire-math, of a higher layer",
-            "net-core requires host, of a higher layer",
-            "net-core requires sim, of the sim",
-            "net-link requires units, of a higher layer",
+            "common requires math, of the sim layer, which the base layer does not take",
+            "units requires udp, of the network layer, which the capabilities layer does not take",
+            "names requires units, of the capabilities layer, which the core layer does not take",
+            "udp requires math, of the sim layer, which the network layer does not take",
             "crates/other/x lies in no layer",
+        ]
+    );
+    // The table: a layer that takes one after it, or one of no name, and a directory held twice.
+    let table = [
+        Layer {
+            name: "low",
+            dirs: &["crates/low/"],
+            takes: &["high"],
+        },
+        Layer {
+            name: "high",
+            dirs: &["crates/high/", "crates/low/"],
+            takes: &["low", "none"],
+        },
+    ];
+    assert_eq!(
+        table_problems(&table),
+        [
+            "low takes high, no layer before it",
+            "high takes none, no layer before it",
+            "crates/low/ is held twice",
         ]
     );
 }

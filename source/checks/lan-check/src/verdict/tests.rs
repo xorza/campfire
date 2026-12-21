@@ -340,7 +340,7 @@ fn the_impostor_and_each_process_fail_by_their_own_flaws() {
     );
     let text = [
         r#"{"level":"INFO","target":"a","fields":{"message":"fine"}}"#,
-        r#"{"level":"WARN","target":"campfire_net::lobby","fields":{"message":"refused a join"}}"#,
+        r#"{"level":"WARN","target":"campfire_session::lobby","fields":{"message":"refused a join"}}"#,
         &format!(r#"{{"level":"WARN","target":"campfire_host","fields":{slow}}}"#),
         &format!(r#"{{"level":"WARN","target":"campfire_host","fields":{discarded}}}"#),
         &format!(r#"{{"level":"WARN","target":"campfire_host","fields":{unread}}}"#),
@@ -363,7 +363,7 @@ fn the_impostor_and_each_process_fail_by_their_own_flaws() {
             CheckFailure::Warned {
                 process: Process::Server,
                 level: LogLevel::Warn,
-                target: "campfire_net::lobby".to_owned(),
+                target: "campfire_session::lobby".to_owned(),
                 fields: Json::parse(r#"{"message":"refused a join"}"#).unwrap(),
             },
             CheckFailure::Warned {

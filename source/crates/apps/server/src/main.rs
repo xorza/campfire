@@ -28,9 +28,6 @@ use campfire_host::{
 use campfire_log::LogEvent;
 use campfire_log::LogTap;
 use campfire_logging::Logging;
-use campfire_net::{
-    LobbyOpenError, ServerAppSetup, ServerRun, SessionLister, SessionOpening, UdpLinks,
-};
 use campfire_net_core::TlsKey;
 use campfire_net_endpoint::Endpoint;
 use campfire_net_port_map::PortMap;
@@ -40,6 +37,9 @@ use campfire_package_disk::PackageDir;
 use campfire_platform::StopSignals;
 use campfire_process_vitals::ProcessVitals;
 use campfire_protocol::{ListingFields, ListingPhase};
+use campfire_session::{
+    LobbyOpenError, ServerAppSetup, ServerRun, SessionLister, SessionOpening, UdpLinks,
+};
 use campfire_vitals::{CountingAllocator, ProcessReader};
 use tracing::{error, info};
 
@@ -62,7 +62,7 @@ static ALLOCATOR: CountingAllocator = CountingAllocator::new();
 const TERMINAL_FILTER: &str = "info,campfire_vitals=warn";
 /// What the log file holds when `CAMPFIRE_LOG_FILTER` does not say: Campfire's messages down to
 /// `debug`, and the stack's rollbacks; of the rest, `info` and above.
-const FILE_FILTER: &str = "info,campfire_server=debug,campfire_host=debug,campfire_net=debug,campfire_runner=debug,\
+const FILE_FILTER: &str = "info,campfire_server=debug,campfire_host=debug,campfire_session=debug,campfire_runner=debug,\
                            campfire_script=debug,campfire_net_prediction=debug";
 
 fn main() -> ExitCode {

@@ -15,8 +15,6 @@ use campfire_host::{
     SeedsRanOut, ServerDir, SessionDir, VitalsSampler,
 };
 use campfire_math::Num;
-use campfire_net::internals::SimServerWorldInternals;
-use campfire_net::{ServerVitals, SimServerWorld, StopRequest};
 use campfire_net_connection::Connected;
 use campfire_net_emulator::LinkModel;
 use campfire_net_harness::{InProcessMatch, InProcessSetup};
@@ -25,6 +23,8 @@ use campfire_orders::OrdersDirective;
 use campfire_protocol::internals::{JournalRecords, TestKey};
 use campfire_protocol::{InputError, Outcome, SeedChain, SegmentCount, SessionLog};
 use campfire_runner::SessionWorld;
+use campfire_session::internals::SimServerWorldInternals;
+use campfire_session::{ServerVitals, SimServerWorld, StopRequest};
 use campfire_store::internals::TestDir;
 use campfire_store::{EntryKind, InputFile};
 use campfire_units::GroundPoint;

@@ -3,8 +3,8 @@ use bevy::ecs::query::{Allow, Has};
 use bevy::ecs::schedule::IntoScheduleConfigs;
 use bevy::ecs::system::{Query, Res, ResMut};
 use campfire_capabilities::Directive;
-use campfire_net::PendingOrders;
 use campfire_production::{ProductionDirective, RallyTarget, TrainQueue};
+use campfire_session::PendingOrders;
 use campfire_sim::{EntityIndex, Unpredicted};
 use campfire_units::MoveStep;
 

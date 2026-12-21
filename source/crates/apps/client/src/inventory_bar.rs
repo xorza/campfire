@@ -17,7 +17,7 @@ use campfire_actions::{ActionSlots, SlotTimes, UseGroup};
 use campfire_capabilities::Order;
 use campfire_common::Tick;
 use campfire_items::{Inventory, ItemStack, ItemsDirective, Shopping};
-use campfire_net::PendingOrders;
+use campfire_session::PendingOrders;
 use campfire_sim::{MatchRate, SimTick, Unpredicted};
 use campfire_values::ItemId;
 
