@@ -5,7 +5,7 @@ use campfire_common::{PackageFingerprint, Version};
 use campfire_mode::HostPicks;
 use campfire_protocol::internals::TestKey;
 use campfire_protocol::{
-    ConnectChallenge, Entropy, InputHash, InputSeq, MainKey, PlayerSlotPlan, Receipt, SeedChain,
+    ConnectChallenge, InputHash, InputSeq, MainKey, PlayerSlotPlan, Receipt, SeedChain,
     SegmentCount,
 };
 use campfire_runner::{HostChoices, TermsError};
@@ -40,7 +40,7 @@ fn waiting(tick_hz: NonZeroU32) -> JoinState {
 
 /// Session key 2, whose randomness is all 6s.
 fn signer() -> Signer {
-    Signer::new(TestKey::of(2), Entropy::Fixed(6))
+    TestKey::signer_with(TestKey::of(2), 6)
 }
 
 /// Terms the client can play, with `change` applied.

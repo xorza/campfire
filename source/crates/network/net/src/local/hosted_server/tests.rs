@@ -10,7 +10,7 @@ use bevy_state::app::StatesPlugin;
 use bevy_time::TimePlugin;
 use campfire_app_threads::OneThreadPlugins;
 use campfire_bots::OrderScript;
-use campfire_host::{BotPlan, Hosting, JoinRole, JoinState, PlannedBot, SessionSigner, UnixClock};
+use campfire_host::{BotPlan, Hosting, JoinRole, JoinState, PlannedBot, UnixClock};
 use campfire_net_connection::Connect;
 use campfire_net_socket::ClientSocket;
 use campfire_protocol::internals::TestKey;
@@ -21,7 +21,7 @@ use campfire_test_packages::TestMode;
 
 use super::*;
 use crate::local::local_server::error::LocalServerError;
-use crate::sim_client::SimClientPlugin;
+use crate::sim_client::SimClientSetup;
 
 /// How long the clients get to join and play.
 const DEADLINE: Duration = Duration::from_secs(10);
@@ -35,10 +35,10 @@ fn client(player_slot: u32, pin: ServerPin, address: SocketAddr, clock: &UnixClo
     let keys = TestKey::player(player_slot);
     let mut app = App::new();
     app.add_plugins((OneThreadPlugins, TimePlugin, StatesPlugin));
-    app.add_plugins(SimClientPlugin {
+    SimClientSetup {
         main: Arc::new(TestKey::client_signer(keys.main)),
         name: None,
-        session: SessionSigner::new(TestKey::client_signer(keys.session)),
+        session: TestKey::client_signer(keys.session),
         server: pin,
         role: JoinRole::Play,
         hosting: Hosting::Remote,
@@ -49,10 +49,11 @@ fn client(player_slot: u32, pin: ServerPin, address: SocketAddr, clock: &UnixClo
         },
         data: None,
         bot: None,
-    });
+    }
+    .install(&mut app);
     app.finish();
     app.cleanup();
-    let entity = SimClientPlugin::spawn(app.world_mut());
+    let entity = SimClientSetup::spawn(app.world_mut());
     let socket = ClientSocket::bind(address, UdpLinks::client(pin.tls_key)).unwrap();
     app.world_mut()
         .entity_mut(entity)

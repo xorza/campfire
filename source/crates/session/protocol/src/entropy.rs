@@ -28,7 +28,7 @@ impl Entropy {
 
     /// A new key of the bytes it fills, as a player's session key, or a key a key file holds,
     /// is made.
-    pub fn keypair(self) -> Keypair {
+    pub(crate) fn keypair(self) -> Keypair {
         keypair_of(|bytes| self.fill(bytes))
     }
 }

@@ -12,11 +12,11 @@ use campfire_client_files::SettingsFile;
 use campfire_common::{ErrorReport, ExitStatus};
 use campfire_console::GameRole;
 use campfire_host::{
-    ConsoleStdio, KeyFile, KeyFileError, OrderFile, Os, ProcessVitalsLost, SessionSigner,
-    VitalsPeriod, VitalsSampler, exit_code,
+    ConsoleStdio, KeyFile, KeyFileError, OrderFile, Os, ProcessVitalsLost, VitalsPeriod,
+    VitalsSampler, exit_code,
 };
 use campfire_logging::{LogTap, Logging};
-use campfire_net::{ClientConsole, SimClientPlugin};
+use campfire_net::{ClientConsole, SimClientSetup};
 use campfire_net_connection::Connect;
 use campfire_package::ModePackages;
 use campfire_package_disk::PackageDir;
@@ -176,13 +176,10 @@ fn launch(tap: &LogTap, process: Option<ProcessVitals>) -> Result<ExitCode, Clie
             passes: args.passes,
         },
     };
-    let sim_client = SimClientPlugin {
+    let sim_client = SimClientSetup {
         main,
         name,
-        session: SessionSigner::new(Signer::new(
-            Os::SYSTEM.entropy.keypair(),
-            Os::SYSTEM.entropy,
-        )),
+        session: Signer::generate(Os::SYSTEM.entropy),
         server: connection.pin(),
         role,
         hosting: connection.hosting(),
@@ -195,7 +192,8 @@ fn launch(tap: &LogTap, process: Option<ProcessVitals>) -> Result<ExitCode, Clie
 
     let mut app = App::new();
     end.add(&mut app, &packages);
-    app.add_plugins((sim_client, LinkWatchPlugin));
+    sim_client.install(&mut app);
+    app.add_plugins(LinkWatchPlugin);
     ClientVitals::install(&mut app, VitalsPeriod::of_env());
     if let Some(process) = process {
         app.world_mut()
@@ -209,7 +207,7 @@ fn launch(tap: &LogTap, process: Option<ProcessVitals>) -> Result<ExitCode, Clie
     if outcome == Some(OutcomeArg::Stdout) {
         app.add_plugins(OutcomeOutPlugin);
     }
-    let client = SimClientPlugin::spawn(app.world_mut());
+    let client = SimClientSetup::spawn(app.world_mut());
     connection.link(&mut app, client)?;
     app.world_mut().trigger(Connect { entity: client });
     if let Some(watch) = connection.watch() {
@@ -231,7 +229,7 @@ fn launch(tap: &LogTap, process: Option<ProcessVitals>) -> Result<ExitCode, Clie
 fn main_key(args: &Args) -> Result<Signer, KeyFileError> {
     let entropy = Os::SYSTEM.entropy;
     let Some(path) = &args.key else {
-        return Ok(Signer::new(entropy.keypair(), entropy));
+        return Ok(Signer::generate(entropy));
     };
     KeyFile::read_or_create(&SecretFile::at(path.clone()), entropy)
 }

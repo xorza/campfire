@@ -14,9 +14,7 @@ use campfire_net_emulator::LinkModel;
 use campfire_net_harness::{InProcessMatch, InProcessSetup};
 use campfire_net_stepper::AppId;
 use campfire_protocol::internals::{JournalRecords, TestKey};
-use campfire_protocol::{
-    Entropy, Outcome, SeedChain, SegmentCount, SessionLog, SessionPrivate, Signer,
-};
+use campfire_protocol::{Outcome, SeedChain, SegmentCount, SessionLog, SessionPrivate};
 use campfire_runner::{Replay, Session};
 use campfire_store::DurableDir;
 use campfire_store::internals::TestDir;
@@ -165,7 +163,7 @@ fn a_session_past_its_window_ends_aborted_its_journal_cut_at_a_tear() {
         .abort(Publisher {
             data: &stopped,
             packages: local.packages(),
-            signer: &Arc::new(Signer::new(key, Entropy::Fixed(6))),
+            signer: &Arc::new(TestKey::signer_with(key, 6)),
         })
         .unwrap();
     assert!(SessionDir::find(&stopped).unwrap().is_none());

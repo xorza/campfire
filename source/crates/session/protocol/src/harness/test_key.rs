@@ -45,6 +45,12 @@ impl TestKey {
         Signer::new(key, Entropy::Fixed(0))
     }
 
+    /// A signer of `key` whose randomness is the fixed byte `fixed`, as a test that pins its
+    /// signatures picks it.
+    pub fn signer_with(key: Keypair, fixed: u8) -> Signer {
+        Signer::new(key, Entropy::Fixed(fixed))
+    }
+
     /// The fixed randomness of the tests' servers, which their signer and their draws take.
     pub const fn server_entropy() -> Entropy {
         Entropy::Fixed(5)

@@ -2,11 +2,9 @@ use std::path::Path;
 use std::sync::Arc;
 
 use campfire_host::{KeyFile, Os, Publisher, ServerDir, ServerSetup, SessionDir, SessionTimes};
-use campfire_net_core::TlsKey;
 use campfire_package::ModePackages;
 
 use crate::local::local_server::error::LocalServerError;
-use crate::udp_links::UdpLinks;
 
 /// What a server on a thread of a client starts from: its data directory, open and held locked,
 /// its server with the directory's key, read or made, and a session an earlier start left ended
@@ -44,12 +42,5 @@ impl OpenedServer {
             os,
         };
         Ok(Self { dir, server })
-    }
-
-    /// The TLS key of the server's links, which its clients pin.
-    pub(crate) fn tls_key(&self) -> TlsKey {
-        UdpLinks::server(&self.server.signer)
-            .tls_key()
-            .expect("a raw key's identity")
     }
 }

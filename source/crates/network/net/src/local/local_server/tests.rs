@@ -26,7 +26,6 @@ use campfire_host::ReportKey;
 use campfire_host::ServerDir;
 use campfire_host::ServerPin;
 use campfire_host::SessionDir;
-use campfire_host::SessionSigner;
 use campfire_host::UnixClock;
 use campfire_host::{ReceivedTick, ShownTick};
 use campfire_net_connection::Connect;
@@ -44,7 +43,7 @@ use crate::local::local_server::{
     LocalLobby, LocalReplay, LocalServer, LocalServerSetup, LocalSession,
 };
 use crate::local_pace::LocalPacePlugin;
-use crate::sim_client::SimClientPlugin;
+use crate::sim_client::SimClientSetup;
 use crate::sim_client::join_link::PendingJournalCommands;
 
 /// How long the client gets to join and play.
@@ -84,10 +83,10 @@ fn a_client_plays_a_local_server_which_publishes_the_log_as_it_drops() {
     let keys = TestKey::player(0);
     let mut client = App::new();
     client.add_plugins((OneThreadPlugins, TimePlugin, StatesPlugin));
-    let setup = SimClientPlugin {
+    let setup = SimClientSetup {
         main: Arc::new(TestKey::client_signer(keys.main)),
         name: None,
-        session: SessionSigner::new(TestKey::client_signer(keys.session)),
+        session: TestKey::client_signer(keys.session),
         server: server.pin(),
         role: JoinRole::Play,
         hosting: Hosting::Local,
@@ -106,23 +105,24 @@ fn a_client_plays_a_local_server_which_publishes_the_log_as_it_drops() {
         tick_hz: NonZeroU32::new(20).unwrap(),
         ..setup.server
     };
-    let at_20 = SimClientPlugin {
+    let at_20 = SimClientSetup {
         server: elsewhere,
         packages: Arc::clone(&setup.packages),
         main: Arc::clone(&setup.main),
         name: setup.name.clone(),
         os: setup.os.clone(),
         data: None,
-        session: SessionSigner::new(TestKey::client_signer(keys.session)),
+        session: TestKey::client_signer(keys.session),
         role: setup.role,
         hosting: setup.hosting,
         bot: None,
     };
     assert_eq!(at_20.check(), Err(TermsError::TickRate(elsewhere.tick_hz)));
-    client.add_plugins((setup, LocalPacePlugin { pace }));
+    setup.install(&mut client);
+    client.add_plugins(LocalPacePlugin { pace });
     client.finish();
     client.cleanup();
-    let entity = SimClientPlugin::spawn(client.world_mut());
+    let entity = SimClientSetup::spawn(client.world_mut());
     client
         .world_mut()
         .entity_mut(entity)
@@ -289,10 +289,10 @@ fn a_client_plays_a_local_server_which_publishes_the_log_as_it_drops() {
     assert!(pace.is_paused());
     let mut watcher = App::new();
     watcher.add_plugins((OneThreadPlugins, TimePlugin, StatesPlugin));
-    watcher.add_plugins(SimClientPlugin {
+    SimClientSetup {
         main: Arc::new(TestKey::client_signer(keys.main)),
         name: None,
-        session: SessionSigner::new(TestKey::client_signer(keys.session)),
+        session: TestKey::client_signer(keys.session),
         server: server.pin(),
         role: JoinRole::Watch {
             teams: TeamSet::ALL,
@@ -305,13 +305,14 @@ fn a_client_plays_a_local_server_which_publishes_the_log_as_it_drops() {
         },
         data: None,
         bot: None,
-    });
+    }
+    .install(&mut watcher);
     watcher.add_plugins(LocalPacePlugin {
         pace: Arc::clone(&pace),
     });
     watcher.finish();
     watcher.cleanup();
-    let entity = SimClientPlugin::spawn(watcher.world_mut());
+    let entity = SimClientSetup::spawn(watcher.world_mut());
     watcher
         .world_mut()
         .entity_mut(entity)

@@ -18,7 +18,7 @@ use campfire_net_transport::TransportPlugin;
 use campfire_protocol::internals::TestKey;
 use campfire_protocol::{
     ConnectAnswer, ConnectChallenge, ConnectError, DelegationError, DelegationTerms, Entropy,
-    SeedContribution, Signer,
+    SeedContribution,
 };
 use campfire_store::internals::TestDir;
 use campfire_test_packages::{Edit, PackageTree, TestMode};
@@ -65,7 +65,7 @@ fn opening(bots: &[u32], open: &[u32]) -> LobbyOpening {
         player_slot_picks: Vec::new(),
         teams: Vec::new(),
         server: ServerSetup {
-            signer: Arc::new(Signer::new(TestKey::server(), Entropy::Fixed(5))),
+            signer: Arc::new(TestKey::server_signer()),
             times: SessionTimes::DEFAULT,
             os: Os {
                 clock: UnixClock::manual(TestKey::NOW),

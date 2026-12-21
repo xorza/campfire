@@ -70,7 +70,7 @@ fn lobby_of(clock: &UnixClock, dir: &TestDir, relays: Vec<RelayUrl>, player: u8)
         relays,
         mode: MODE,
         clock: clock.clone(),
-        main: Arc::new(TestKey::client_signer(TestKey::of(player))),
+        main: TestKey::client_signer(TestKey::of(player)),
     }));
     app.insert_resource(ShellSettings {
         file: SettingsFile::default(),

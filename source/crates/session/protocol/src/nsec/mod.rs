@@ -3,6 +3,7 @@ use std::str;
 use secp256k1::Keypair;
 use zeroize::Zeroizing;
 
+use crate::entropy::Entropy;
 use crate::nsec::error::NsecError;
 use crate::signer::Signer;
 
@@ -32,12 +33,14 @@ pub fn encode_nsec(signer: &Signer) -> Zeroizing<String> {
     text
 }
 
-/// The key `bytes` of a key file hold: an `nsec`, in one case, with any white space around it.
-/// Each copy of the secret made on the way is zeroed as it drops.
-pub fn decode_nsec(bytes: &[u8]) -> Result<Keypair, NsecError> {
+/// The signer of the key `bytes` of a key file hold, whose signatures draw on `entropy`: an
+/// `nsec`, in one case, with any white space around it. The key goes straight into its signer,
+/// its one owner, and each copy of the secret made on the way is zeroed as it drops.
+pub fn decode_nsec(bytes: &[u8], entropy: Entropy) -> Result<Signer, NsecError> {
     let text = str::from_utf8(bytes).map_err(NsecError::NotText)?;
     let bytes = bech32::decode(NSEC, text.trim())?;
-    Keypair::from_secret_bytes(*bytes).map_err(|_| NsecError::NotKey)
+    let key = Keypair::from_secret_bytes(*bytes).map_err(|_| NsecError::NotKey)?;
+    Ok(Signer::new(key, entropy))
 }
 
 #[cfg(test)]

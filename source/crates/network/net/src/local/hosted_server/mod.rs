@@ -78,13 +78,12 @@ impl HostedServer {
             listed,
             relays,
         } = setup;
-        let opened = OpenedServer::open(&data, &packages, os)?;
-        let tls_key = opened.tls_key();
-        let OpenedServer { dir, server } = opened;
+        let OpenedServer { dir, server } = OpenedServer::open(&data, &packages, os)?;
         // The socket binds before the session opens, so a port in use leaves no session behind.
         let socket = ServerSocket::bind(address, UdpLinks::server(&server.signer))
             .map_err(HostedServerError::Bind)?;
         let local = socket.local_address();
+        let tls_key = socket.tls_key().expect("a raw key's identity");
         let lobby = lobby.open(&waits, &packages, &server, &dir)?;
         let terms = lobby.terms();
         let player_slots =

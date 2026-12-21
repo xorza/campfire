@@ -20,11 +20,13 @@ use campfire_protocol::{Entropy, Signer};
 #[derive(Debug)]
 pub struct UdpLinks;
 
-/// A sealed link in the process: the server's end, for its endpoint, and the client's endpoint.
+/// A sealed link in the process: the server's end, for its endpoint, the client's endpoint, and
+/// the raw key the server's identity presents, which the client pins.
 #[derive(Debug)]
 pub(crate) struct LocalPair {
     pub(crate) server: Endpoint<EmulatedWires>,
     pub(crate) client: Endpoint<EmulatedWires>,
+    pub(crate) tls_key: TlsKey,
 }
 
 impl UdpLinks {
@@ -64,7 +66,8 @@ impl UdpLinks {
     /// the connect answer signs the link's channel binding.
     pub(crate) fn local(signer: &Signer, entropy: Entropy) -> LocalPair {
         let server = Self::server(signer);
-        let client = Self::client(server.tls_key().expect("a raw key's identity"));
+        let tls_key = server.tls_key().expect("a raw key's identity");
+        let client = Self::client(tls_key);
         // One draw for both ends, as a fixed entropy gives each draw the same bytes.
         let bytes = entropy.random();
         let seed = |at: usize| {
@@ -79,7 +82,11 @@ impl UdpLinks {
         let server = Endpoint::from(server.emulated(admission, seed(0)));
         server.handle().add(wires.server);
         let client = Endpoint::from(client.emulated(wires.client, seed(8)));
-        LocalPair { server, client }
+        LocalPair {
+            server,
+            client,
+            tls_key,
+        }
     }
 
     /// The protocol's setup with Campfire's ALPN, the stack's times kept.

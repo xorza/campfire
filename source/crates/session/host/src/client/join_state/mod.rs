@@ -725,8 +725,7 @@ pub(crate) mod internals {
     use campfire_package::ModePackages;
     use campfire_protocol::internals::TestKey;
     use campfire_protocol::{
-        ConnectChallenge, Entropy, InputHash, InputRules, PlayerSlotPlan, SeedChain, SegmentCount,
-        Signer,
+        ConnectChallenge, InputHash, InputRules, PlayerSlotPlan, SeedChain, SegmentCount,
     };
     use campfire_runner::{HostChoices, SessionRules};
     use campfire_values::Team;
@@ -750,7 +749,7 @@ pub(crate) mod internals {
                 tick_hz,
             };
             Self::new(Joining {
-                main: Arc::new(Signer::new(TestKey::of(1), Entropy::Fixed(6))),
+                main: Arc::new(TestKey::signer_with(TestKey::of(1), 6)),
                 name: None,
                 server,
                 role: JoinRole::Play,
@@ -778,7 +777,7 @@ pub(crate) mod internals {
                 challenge: ConnectChallenge::new([9; 32]),
             };
             let mut state = Self::waiting(packages, tick_hz);
-            let mut signer = Signer::new(TestKey::of(2), Entropy::Fixed(6));
+            let mut signer = TestKey::signer_with(TestKey::of(2), 6);
             let binding = ChannelBinding::new([3; 32]);
             let answer = state.answer(&offer, &binding, &mut signer, TestKey::NOW);
             answer

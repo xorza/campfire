@@ -1,6 +1,5 @@
 use std::ffi::OsString;
 use std::num::NonZeroUsize;
-use std::sync::Arc;
 use std::time::Duration;
 
 use bevy::app::{App, Plugin, Startup, Update};
@@ -69,7 +68,7 @@ pub(crate) struct LobbyState {
     relays: Vec<RelayUrl>,
     mode: PackageFingerprint,
     clock: UnixClock,
-    main: Arc<Signer>,
+    main: Signer,
     reader: Option<RelayReader>,
     writer: Option<RelayWriter>,
     /// The events the reader gave that the lobby has not checked, which the reader gives more of
@@ -108,7 +107,7 @@ pub(crate) struct ShellLobbySetup {
     pub(crate) relays: Vec<RelayUrl>,
     pub(crate) mode: PackageFingerprint,
     pub(crate) clock: UnixClock,
-    pub(crate) main: Arc<Signer>,
+    pub(crate) main: Signer,
 }
 
 /// The lobby's root.

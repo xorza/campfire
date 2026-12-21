@@ -15,8 +15,7 @@ impl KeyFile {
     /// whose signatures draw on `entropy`. The key goes straight into its signer, its one owner.
     pub fn read(file: &SecretFile, entropy: Entropy) -> Result<Signer, KeyFileError> {
         let bytes = file.read(MAX_NSEC_FILE_LEN).map_err(KeyFileError::Read)?;
-        let key = decode_nsec(&bytes).map_err(KeyFileError::NotNsec)?;
-        Ok(Signer::new(key, entropy))
+        decode_nsec(&bytes, entropy).map_err(KeyFileError::NotNsec)
     }
 
     /// The signer of the key in `file`, as `read` gives it, or, when there is no file, of a new
@@ -28,7 +27,7 @@ impl KeyFile {
                 error: ReadError::Missing,
                 ..
             })) => {
-                let signer = Signer::new(entropy.keypair(), entropy);
+                let signer = Signer::generate(entropy);
                 match file.create_new(encode_nsec(&signer).as_bytes()) {
                     Ok(()) => Ok(signer),
                     Err(PathError {

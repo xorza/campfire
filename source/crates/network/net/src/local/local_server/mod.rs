@@ -112,9 +112,7 @@ impl LocalServer {
             reports,
             console,
         } = setup;
-        let opened = OpenedServer::open(&data, &packages, os)?;
-        let tls_key = opened.tls_key();
-        let OpenedServer { dir, server } = opened;
+        let OpenedServer { dir, server } = OpenedServer::open(&data, &packages, os)?;
         let key = server.signer.public_key();
         let opening = match session {
             LocalSession::New(lobby) => {
@@ -128,6 +126,7 @@ impl LocalServer {
         let LocalPair {
             server: link,
             client,
+            tls_key,
         } = UdpLinks::local(&server.signer, server.os.entropy);
         let stop = Arc::new(AtomicBool::new(false));
         let session = opening.span();

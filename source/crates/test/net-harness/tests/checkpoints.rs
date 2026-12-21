@@ -23,9 +23,7 @@ use campfire_net_harness::{InProcessMatch, InProcessSetup};
 use campfire_net_stepper::AppId;
 use campfire_orders::OrdersDirective;
 use campfire_protocol::internals::{JournalRecords, TestKey};
-use campfire_protocol::{
-    Entropy, InputError, Outcome, SeedChain, SegmentCount, SessionLog, Signer,
-};
+use campfire_protocol::{InputError, Outcome, SeedChain, SegmentCount, SessionLog};
 use campfire_runner::SessionWorld;
 use campfire_store::internals::TestDir;
 use campfire_store::{EntryKind, InputFile};
@@ -126,7 +124,7 @@ fn an_abort_resumes_from_the_latest_checkpoint_as_a_restart_does() {
         session.abort(Publisher {
             data,
             packages: local.packages(),
-            signer: &Arc::new(Signer::new(TestKey::server(), Entropy::Fixed(6))),
+            signer: &Arc::new(TestKey::signer_with(TestKey::server(), 6)),
         })
     };
     // With the latest snapshot gone, it reads that snapshot, and fails.

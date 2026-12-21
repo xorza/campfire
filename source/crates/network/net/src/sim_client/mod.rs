@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use bevy_app::{App, AppExit, First, FixedUpdate, Last, Plugin, PreUpdate, Startup, Update};
+use bevy_app::{App, AppExit, First, FixedUpdate, Last, PreUpdate, Startup, Update};
 use bevy_ecs::entity::Entity;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::schedule::common_conditions::{not, on_message, resource_changed, resource_exists};
@@ -19,7 +19,6 @@ use campfire_host::PlayerSigner;
 use campfire_host::ReceiptWriter;
 use campfire_host::SentInputs;
 use campfire_host::ServerPin;
-use campfire_host::SessionSigner;
 use campfire_host::TickRun;
 use campfire_host::WorkerFaults;
 use campfire_host::{JoinState, Joining};
@@ -63,17 +62,18 @@ const PREDICTION_SEED: SegmentSeed = SegmentSeed::ZERO;
 /// Plays a session on a network stack client: answers the server's offer with a delegation of a
 /// session key, sends the player's orders, or those of its bot script, as chained inputs, signed
 /// once per message with the session key, and runs the sim in every fixed tick, rollbacks included,
-/// with the player's own inputs, on the units the client predicts. It adds the network stack's
-/// client at the server's tick, the protocol, and the prediction; its app adds its frame loop or
-/// clock, and its link's endpoint: a UDP socket's, or the emulator's in the process.
+/// with the player's own inputs, on the units the client predicts. Its install adds the network
+/// stack's client at the server's tick, the protocol, and the prediction, and moves the session's
+/// key into the app, its one owner; its app adds its frame loop or clock, and its link's
+/// endpoint: a UDP socket's, or the emulator's in the process.
 #[derive(Debug)]
-pub struct SimClientPlugin {
+pub struct SimClientSetup {
     /// The signer of the player's Nostr identity, which signs the delegation.
     pub main: Arc<Signer>,
     /// The player's name, which the delegation carries.
     pub name: Option<PlayerName>,
     /// The signer of this session's key, which the delegation lets sign the player's inputs.
-    pub session: SessionSigner,
+    pub session: Signer,
     pub server: ServerPin,
     /// Whether the player plays a player slot or watches.
     pub role: JoinRole,
@@ -91,22 +91,21 @@ pub struct SimClientPlugin {
     pub bot: Option<BotScript>,
 }
 
-impl SimClientPlugin {
+impl SimClientSetup {
     /// An error when its packages do not run at the rate its server is pinned to, as a listing
     /// may name a rate the mode does not run at. Its caller checks before it adds the plugin.
     pub fn check(&self) -> Result<(), TermsError> {
         SessionRules::of(&self.packages).runs_at(self.server.tick_hz)
     }
 
-    /// Spawns the client's entity, which its link and its connect name, in a world its plugin
-    /// built, where a client comes with its replication's receiver.
+    /// Spawns the client's entity, which its link and its connect name, in a world it was
+    /// installed in, where a client comes with its replication's receiver.
     pub fn spawn(world: &mut World) -> Entity {
         world.spawn((Client, Link::default())).id()
     }
-}
 
-impl Plugin for SimClientPlugin {
-    fn build(&self, app: &mut App) {
+    /// Installs the client into `app`, which takes the session's signer.
+    pub fn install(self, app: &mut App) {
         assert!(
             self.check().is_ok(),
             "a client's packages run at its server's pinned rate, which its caller checks"
@@ -126,7 +125,7 @@ impl Plugin for SimClientPlugin {
         let setup = MatchSetup::new(PREDICTION_SEED, rate, Role::Client);
         Release::build(world, setup, packages.books(rate), MatchKind::Predicting);
         PredictedTick::mark_unpredicted(world);
-        world.insert_resource(PlayerSigner(self.session.take()));
+        world.insert_resource(PlayerSigner(self.session));
         world.insert_resource(self.hosting);
         world.insert_resource(self.os.clone());
         world.insert_resource(JoinState::new(Joining {

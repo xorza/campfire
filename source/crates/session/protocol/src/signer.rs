@@ -40,7 +40,13 @@ struct AuxRandom(Zeroizing<[u8; 32]>);
 const AUX_DOMAIN: HashDomain<AuxRandom> = HashDomain::new("campfire/signature-aux/v1");
 
 impl Signer {
-    pub fn new(key: Keypair, entropy: Entropy) -> Self {
+    /// The signer of a new key from `entropy`'s random bytes, as a player's session key, or a
+    /// key a key file is created with.
+    pub fn generate(entropy: Entropy) -> Self {
+        Self::new(entropy.keypair(), entropy)
+    }
+
+    pub(crate) fn new(key: Keypair, entropy: Entropy) -> Self {
         Self {
             key,
             entropy,

@@ -742,17 +742,6 @@ The first reading listed thirteen more as the owner's. The second took ten on th
 
 Each batch is one commit, leaves `cargo xtask gate` green, and names the decisions it rewords. A batch that changes the network crates, the server, the host or the client's start also runs `cargo xtask lan`.
 
-### Batch 2 — A key has one owner
-
-Files: `crates/network/net-udp/src/{server_identity.rs,udp_server/mod.rs}`, `crates/network/net/src/{udp_links.rs,local/local_server/opened_server.rs,sim_client/mod.rs}`, `crates/session/protocol/src/{signer.rs,entropy.rs,nsec/mod.rs}`, `crates/session/host/src/{client/session_signer.rs,key_file/mod.rs}`, `crates/apps/client/src/{lib.rs,shell/lobby_screen/mod.rs}`.
-
-- [ ] `server_identity.rs:17-18,30-33,55-56`, `udp_server/mod.rs:41` — the identity keeps the root secret for the endpoint's life → `ServerIdentity { presented, reset }`, both keys derived in `raw_key(&ServerSecret)` and `certificate(&ServerSecret, chain)`. Test: the TLS key and the reset key equal today's for a fixed secret.
-- [ ] `udp_links.rs:39-40` — builds a `ServerSecret` that lives on → a `Zeroizing` temporary that the derivation borrows.
-- [ ] `opened_server.rs:50-52` — derives the TLS key a third time → reads it from the identity it built.
-- [ ] `entropy.rs:31`, `nsec/mod.rs:37`, `signer.rs:43` — a public API returns a `Copy` `Keypair` → `Signer::generate(entropy)`, `Signer::from_nsec(bytes, entropy)`; `Entropy::keypair`, `decode_nsec` and `Signer::new` become `pub(crate)`. Callers: `apps/client/src/lib.rs:179-180,223`, `host/src/key_file/mod.rs:18-19,31`. Tests build theirs through `protocol`'s `TestKey`, which gains `signer_with(key: Keypair, fixed: u8) -> Signer` for the one test that picks its entropy (`host/src/client/join_state/mod.rs:753,781`).
-- [ ] `host/src/client/session_signer.rs` (whole), `sim_client/mod.rs:70-135` — a `Mutex<Option<Signer>>` moves a key through a plugin's `&self` → `SimClientSetup`, with `check` and `spawn` as they are and `install(self, &mut App)`; the file is deleted. Callers: `apps/client/src/lib.rs:176-210`, the net harness (`in_process_match/match_stack.rs:72`), `test_app.rs`.
-- [ ] `apps/client/src/shell/lobby_screen/mod.rs:72` — `Arc<Signer>` with one holder → `Signer`.
-
 ### Batch 3 — Kinds say what a crate may link
 
 Files: `crates/base/{vitals,process-vitals,log,logging}/`, `crates/session/{host,package-disk}/`, `crates/network/net/src/sim_server/{server_app_setup.rs,server_vitals.rs}`, `crates/apps/{client,server}/`, `crates/test/rules/src/manifests.rs`, `Cargo.toml`, `docs/design/02-engine-core.md`.
@@ -861,3 +850,9 @@ Documents alone; ends with `cargo rules`.
 - **Batch 1, the checkpoints' settle.** The bounded loop is `CheckpointThread::settle(wait, record)`, which leaves its exchange (`Exchange::leave`, new) on a timeout; `Checkpoints::settle(world, wait)` is its one caller, and the load's settle is bounded too (*A load's settle waits as long as a journal's sync before it is hung*).
 - **Batch 1, the client's watch.** `ServerWatch::install(app, watch)` adds the resource and its system; it ends the client only while its player has not left, as a server ends by itself after its last player's leave. Its test ends a worker at a word, in place of a server's app that returns at its second frame. A stop that left its server ends the client with `ExitStatus::Failure` when the app did not already fail.
 - **Batch 1, the watch's flag.** `WorkerWatch` holds a `WorkerLock<bool>` and a `Condvar`, not an `AtomicBool`, as `join_within` waits on the same end the watch reads; `Unanswered` has its own file, as `Exchange` and `BoundedCall` share it.
+- **Batch 2, the nsec's decode.** `decode_nsec(bytes, entropy)` stays public and gives a `Signer`, beside `encode_nsec(&Signer)`, in place of `Signer::from_nsec`: the signer importing the codec closed a module cycle `nsec ↔ signer`, which the cycles rule refuses. `Signer::generate(entropy)` is as planned, and `Signer::new` and `Entropy::keypair` are `pub(crate)`.
+- **Batch 2, the TLS key.** The local server reads its pin's TLS key from `LocalPair`, which `UdpLinks::local` fills from the identity it builds, and the hosted server from its bound socket, as the dedicated server already did; `OpenedServer::tls_key` goes.
+
+## Declined
+
+- **Batch 2, `ServerIdentity { presented, reset }` and the `Zeroizing` temporary in `UdpLinks::identity`.** The identity does not keep the root secret for the endpoint's life: `UdpServer::endpoint(self, …)` consumes it as it builds the endpoint, and `ServerSecret` wraps `Secret<32>`, which zeroes itself as it drops; the server's `Signer` holds the same root for the process's life regardless.

@@ -6,9 +6,9 @@ use bevy_state::app::StatesPlugin;
 use bevy_time::TimePlugin;
 use campfire_app_threads::OneThreadPlugins;
 use campfire_host::internals::TickHashes;
-use campfire_host::{Hosting, JoinRole, Os, Pace, ServerPin, SessionSigner, UnixClock};
+use campfire_host::{Hosting, JoinRole, Os, Pace, ServerPin, UnixClock};
 use campfire_math::TickRate;
-use campfire_net::{LocalPacePlugin, ServerPacePlugin, SimClientPlugin, SimServerPlugins};
+use campfire_net::{LocalPacePlugin, ServerPacePlugin, SimClientSetup, SimServerPlugins};
 use campfire_net_prediction::{PredictionSetup, RollbackMode};
 use campfire_net_stepper::StackLayer;
 use campfire_net_sync::LocalTimelineSync;
@@ -66,10 +66,10 @@ impl StackLayer for MatchStack {
                 RollbackMode::Check,
             ),
         };
-        let sim_client = SimClientPlugin {
+        let sim_client = SimClientSetup {
             main: Arc::new(TestKey::client_signer(keys.main)),
             name: None,
-            session: SessionSigner::new(TestKey::client_signer(keys.session)),
+            session: TestKey::client_signer(keys.session),
             server: ServerPin {
                 key: TestKey::server().x_only_public_key().0,
                 tls_key: InProcessMatch::tls_key(),
@@ -86,7 +86,7 @@ impl StackLayer for MatchStack {
             bot: None,
         };
         app.add_plugins((OneThreadPlugins, TimePlugin, StatesPlugin));
-        app.add_plugins(sim_client);
+        sim_client.install(app);
         app.add_plugins(LocalPacePlugin {
             pace: Arc::clone(&self.pace),
         });

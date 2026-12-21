@@ -184,7 +184,7 @@ impl ShellPlugin {
                 .collect();
             let binding = LobbyBinding::bind(lobby, &layout, bots).map_err(ShellLoadError::Bind)?;
             let key = SecretFile::at(ClientLayout::at(args.data.clone()).key_file());
-            let main = Arc::new(KeyFile::read_or_create(&key, Os::SYSTEM.entropy)?);
+            let main = KeyFile::read_or_create(&key, Os::SYSTEM.entropy)?;
             app.insert_resource(LobbyState::new(ShellLobbySetup {
                 relays: settings.relays().to_vec(),
                 mode: mode.mode().package.fingerprint(),

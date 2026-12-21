@@ -37,7 +37,7 @@ pub use crate::net_vitals::{NetSection, NetVitals};
 pub use crate::paced_runner::PacedRunnerPlugin;
 #[cfg(feature = "hosting")]
 pub use crate::session_lister::SessionLister;
-pub use crate::sim_client::SimClientPlugin;
+pub use crate::sim_client::SimClientSetup;
 pub use crate::sim_client::client_chat::ClientChat;
 pub use crate::sim_client::client_console::{ClientConsole, ViewAsk, ViewRequest, VitalsRequest};
 pub use crate::sim_client::join_link::{LeaveRequest, PendingJournalCommands};
