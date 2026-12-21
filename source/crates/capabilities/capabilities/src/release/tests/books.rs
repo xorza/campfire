@@ -1,5 +1,6 @@
 use std::any::TypeId;
 use std::collections::{BTreeMap, BTreeSet};
+use std::num::NonZeroU64;
 use std::panic::{self, AssertUnwindSafe};
 
 use bevy_ecs::resource::Resource;
@@ -10,17 +11,19 @@ use campfire_declarations::internals::BookLoad;
 use campfire_declarations::{Book, ById, Role};
 use campfire_math::Num;
 use campfire_mode::{CaptionId, ChoiceId, MarkerTag, ModeMusicId, ModeSoundId, TallyId, TimerId};
+use campfire_names::Filter;
 use campfire_orders::{Ai, StanceId};
-use campfire_script::{BudgetSetup, ScriptLimits};
+use campfire_script::{BudgetSetup, ScriptHost, ScriptLimits};
 use campfire_sim::{Capability, SimWorld};
 use campfire_stats::{ModifierBook, ParamBook, StatBook, StatRule};
 use campfire_units::{Layer, PoolId, StatId, Surface};
 use campfire_values::{
-    ActionId, DamageKind, DeathKind, ModifierId, PathId, PerkId, RegionId, ResourceId, Stat, Tag,
-    Team, TrackId, UnitType,
+    ActionId, DamageKind, DeathKind, ModifierId, NameKind, Named, Param, PathId, PerkId, RegionId,
+    ResourceId, Stat, Tag, Team, TrackId, UnitType,
 };
 
 use crate::books::Books;
+use crate::books::load_names::LoadNames;
 use crate::release::Release;
 use crate::release::r#match::Match;
 use crate::release::match_kind::MatchKind;
@@ -103,6 +106,42 @@ fn a_book_goes_in_only_for_its_owner_and_the_scripts_it_needs() {
     let said = panic_of(|| drop(stats_match(stray)));
     assert!(said.starts_with("each built book is declared"), "{said}");
     assert!(said.contains("StrayBook"), "{said}");
+}
+
+#[test]
+fn the_load_knows_how_to_check_each_kind_a_script_names() {
+    // Each kind an argument of the bound API names, a member gives or a hook's param holds has a
+    // table, a module's check or a package of its own, in a match of every capability; and the
+    // load leaves to the package check only the package's own kinds and the filters, whose text
+    // it reads, as the package check's arms read them.
+    let api = Release::bind_script_api(&mut ScriptHost::new(NonZeroU64::MIN));
+    let members = api.members().iter();
+    let args = members.flat_map(|member| member.decl.args.names.into_iter().flatten());
+    let outputs = api.members().iter();
+    let outputs = outputs.filter_map(|member| Some(member.output?.names?.kind));
+    let params = api.hooks().iter().flat_map(|held| held.hook.param_kinds);
+    let params = params.flatten().map(|names| names.kind);
+    let kinds: BTreeSet<NameKind> = args.chain(outputs).chain(params).collect();
+    Release::with_empty_input(Match::TEST_RATE, Release::capabilities(), |input| {
+        Release::with_cx(input, |mut cx| {
+            let names = LoadNames::of(&mut cx).unwrap();
+            let unknown: Vec<NameKind> = kinds
+                .iter()
+                .copied()
+                .filter(|&kind| !names.knows(kind))
+                .collect();
+            assert_eq!(unknown, []);
+            let apart: BTreeSet<NameKind> = kinds
+                .iter()
+                .copied()
+                .filter(|&kind| names.has(kind, "none").is_none())
+                .collect();
+            let read_apart = [ModifierId::NAMES, ActionId::NAMES, Filter::NAMES];
+            assert_eq!(apart, BTreeSet::from(read_apart));
+            // A param, which `ctx.params` names, no argument, is a package's own too.
+            assert_eq!(names.has(Param::NAMES, "none"), None);
+        });
+    });
 }
 
 #[test]

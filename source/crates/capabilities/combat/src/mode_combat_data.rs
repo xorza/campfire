@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use campfire_common::DeclaredName;
 use campfire_declarations::{
-    BookCx, BookError, NameSets, PatchError, Patched, Section, SectionTable,
+    BookCx, BookError, NameChecks, PatchError, Patched, Section, SectionTable,
 };
 use campfire_script::{ApiVersion, Status};
 use campfire_script::{DataSection, DataTable};
@@ -162,9 +162,9 @@ impl ModeCombatData {
         clippy::unnecessary_wraps,
         reason = "a book's builder and an extension take the build's signature"
     )]
-    pub(crate) fn armor_names(cx: &BookCx<'_>, sets: &mut NameSets) -> Result<(), BookError> {
+    pub(crate) fn armor_names(cx: &BookCx<'_>, checks: &mut NameChecks) -> Result<(), BookError> {
         let combat = cx.mode_section::<Self>();
-        sets.extend(
+        checks.extend(
             Armor::NAMES,
             combat.into_iter().flat_map(|combat| combat.armors.keys()),
         );

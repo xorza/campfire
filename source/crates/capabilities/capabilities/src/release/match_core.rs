@@ -2,15 +2,17 @@ use bevy_ecs::schedule::SystemSet;
 use bevy_ecs::system::{Local, Res, ResMut};
 use campfire_common::EnumAll;
 use campfire_declarations::{
-    Declarations, InstallCx, MatchFacts, Module, ModuleSystems, NameSets, NamedScripts, NamedTexts,
-    SetPlace, StateFields,
+    Declarations, InstallCx, MatchFacts, Module, ModuleSystems, NameChecks, NamedScripts,
+    NamedTexts, SetPlace, StateFields,
 };
 use campfire_mode::MatchMode;
+use campfire_names::Filter;
 use campfire_players::Select;
 use campfire_sim::{
     Addressee, Capability, SimEdgeSystems, SimWorldBuilder, StableId, TickInputs, UnreadCause,
     UnreadCommands,
 };
+use campfire_values::Named;
 
 use crate::order::directive::Directive;
 
@@ -50,7 +52,11 @@ impl Module for MatchCore {
         d.fact::<NamedScripts>(|_| Ok(NamedScripts::default()));
         d.fact::<NamedTexts>(|_| Ok(NamedTexts::default()));
         d.fact::<StateFields>(|_| Ok(StateFields::default()));
-        d.fact::<NameSets>(|_| Ok(NameSets::default()));
+        d.fact::<NameChecks>(|_| {
+            let mut checks = NameChecks::default();
+            checks.by_text(Filter::NAMES);
+            Ok(checks)
+        });
         d.report::<UnreadCommands>();
     }
 

@@ -1,9 +1,7 @@
 use campfire_common::DeclaredName;
 use campfire_names::{Filter, Filters, KindNames, TagNames};
-use campfire_units::PoolId;
 use campfire_values::{
-    FilterData, NameId, NameKey, Named, Names, PackageIndex, ResourceId, TypeScope, UnitType,
-    UnknownName,
+    FilterData, NameId, NameKey, Named, PackageIndex, TypeScope, UnitType, UnknownName,
 };
 
 use crate::cost_target::CostTarget;
@@ -40,15 +38,7 @@ impl<'a> ActionNames<'a> {
 
     /// What a cost named `name` takes from; none for a name of neither.
     pub fn cost_target_named(&self, name: &DeclaredName) -> Option<CostTarget> {
-        let none = Names::default();
-        let pools = self
-            .tables
-            .table::<PoolId>()
-            .map_or(&none, |pools| &**pools);
-        let no_resources = Names::default();
-        let resources = self.tables.table::<ResourceId>();
-        let resources = resources.map_or(&no_resources, |resources| &**resources);
-        CostTarget::named(pools, resources, name.as_str())
+        CostTarget::named(self.tables, name.as_str())
     }
 
     pub fn filter(&self, filter: &FilterData) -> Result<Filter, UnknownName> {

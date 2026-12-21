@@ -129,10 +129,7 @@ impl ViewFixtures for MatchNames {
     }
 
     fn cost_target(&self, name: &str) -> Option<CostTarget> {
-        let (no_pools, no_resources) = (Names::default(), Names::default());
-        let pools = self.table::<PoolId>().unwrap_or(&no_pools);
-        let resources = self.table().unwrap_or(&no_resources);
-        CostTarget::named(pools, resources, name)
+        CostTarget::named(self.tables(), name)
     }
 }
 

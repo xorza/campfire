@@ -1,12 +1,11 @@
 use std::collections::BTreeSet;
 
-use campfire_actions::CostTarget;
 use campfire_common::DeclaredName;
-use campfire_declarations::{BookCx, BookError, NameSets, NamedScripts, NamedTexts, StateFields};
+use campfire_declarations::{BookCx, BookError, NameChecks, NamedScripts, NamedTexts, StateFields};
 use campfire_mode::{MapData, ModeData};
-use campfire_names::{Filter, KindNames, NameHeld};
-use campfire_units::{PoolId, TypeParamsData};
-use campfire_values::{ActionId, ModifierId, NameKind, Named, Names, Param, ResourceId};
+use campfire_names::{KindNames, NameHeld};
+use campfire_units::TypeParamsData;
+use campfire_values::NameKind;
 
 /// The names of a match's packages that scripts and data name, each kind of id as the names its
 /// module declares, and the names of no id of their own as the modules' sections give them: what
@@ -16,7 +15,7 @@ use campfire_values::{ActionId, ModifierId, NameKind, Named, Names, Param, Resou
 #[derive(Debug)]
 pub struct LoadNames {
     tables: KindNames,
-    sets: NameSets,
+    checks: NameChecks,
     scripts: NamedScripts,
     texts: NamedTexts,
     state_fields: StateFields,
@@ -48,7 +47,7 @@ impl LoadNames {
             .collect();
         Ok(Self {
             tables,
-            sets: cx.take_fact::<NameSets>()?.unwrap_or_default(),
+            checks: cx.take_fact::<NameChecks>()?.unwrap_or_default(),
             scripts: cx.take_fact::<NamedScripts>()?.unwrap_or_default(),
             texts: cx.take_fact::<NamedTexts>()?.unwrap_or_default(),
             state_fields: cx.take_fact::<StateFields>()?.unwrap_or_default(),
@@ -79,33 +78,33 @@ impl LoadNames {
 
     /// Whether the match has the name `name` of `kind`, a unit type of the mode's scope; none for
     /// a kind whose names are a package's own, as its modifiers and abilities, which the load
-    /// reads of the package itself. A kind of no module the match runs has no name.
+    /// reads of the package itself, and for one read by its text, as a filter. A kind of no
+    /// module the match runs has no name.
     pub fn has(&self, kind: NameKind, name: &str) -> Option<bool> {
         match self.tables.has(kind, name) {
-            NameHeld::Held => return Some(true),
-            NameHeld::Missing => return Some(false),
-            NameHeld::PackageOwn => return None,
-            NameHeld::NoTable => {}
+            NameHeld::Held => Some(true),
+            NameHeld::Missing => Some(false),
+            NameHeld::PackageOwn => None,
+            NameHeld::NoTable if kind.is_scoped() => None,
+            NameHeld::NoTable => self.checks.has(&self.tables, kind, name),
         }
-        if let Some(has) = self.sets.has(kind, name) {
-            return Some(has);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use campfire_names::NameHeld;
+    use campfire_values::NameKind;
+
+    use crate::books::load_names::LoadNames;
+
+    impl LoadNames {
+        /// Whether the load knows how to check a name of `kind`: by a table, a module's check, or
+        /// the package that holds it.
+        pub(crate) fn knows(&self, kind: NameKind) -> bool {
+            self.tables.has(kind, "") != NameHeld::NoTable
+                || kind.is_scoped()
+                || self.checks.checks(kind)
         }
-        Some(match kind {
-            CostTarget::NAMES => {
-                let none = Names::default();
-                let pools = self
-                    .tables
-                    .table::<PoolId>()
-                    .map_or(&none, |pools| &**pools);
-                let no_resources = Names::default();
-                let resources = self.tables.table::<ResourceId>();
-                let resources = resources.map_or(&no_resources, |resources| &**resources);
-                CostTarget::named(pools, resources, name).is_some()
-            }
-            ModifierId::NAMES | ActionId::NAMES | Param::NAMES | Filter::NAMES => {
-                return None;
-            }
-            _ => false,
-        })
     }
 }

@@ -7,10 +7,8 @@ use campfire_declarations::{
 };
 use campfire_script::ScriptRole;
 use campfire_sim::Capability;
-use campfire_units::PoolId;
 use campfire_values::{
-    ActionId, EngineTag, ModifierId, NameKind, Named, Names, PackageIndex, Param, ResourceId,
-    UnitType, UnknownName,
+    ActionId, EngineTag, ModifierId, NameKind, Named, PackageIndex, Param, UnitType, UnknownName,
 };
 
 use crate::Actions;
@@ -97,14 +95,8 @@ impl Actions {
     /// type holds an action once; and each action of an avatar package sits in a slot of the
     /// package's types.
     pub(crate) fn rule(cx: &BookCx<'_>) -> Result<(), BookError> {
-        let no_pools = Names::default();
-        let pools = cx.names_if::<PoolId>()?;
-        let pools = pools.map_or(&no_pools, |pools| &**pools);
-        let no_resources = Names::default();
-        let resources = cx.names_if::<ResourceId>()?;
-        let resources = resources.map_or(&no_resources, |resources| &**resources);
-        let modifiers = cx.names_if::<ModifierId>()?;
-        let modifiers = modifiers.map(|modifiers| &**modifiers);
+        let tables = cx.kind_names()?;
+        let modifiers = tables.table::<ModifierId>().map(|modifiers| &**modifiers);
         for (package, source) in cx.packages() {
             let Some(actions) = source.content.get::<ActionsData>() else {
                 continue;
@@ -124,8 +116,8 @@ impl Actions {
                     at.delivery(&**delivery)?;
                 }
                 let costs = action.cost_names();
-                let mut costs = costs
-                    .filter(|name| CostTarget::named(pools, resources, name.as_str()).is_none());
+                let mut costs =
+                    costs.filter(|name| CostTarget::named(&tables, name.as_str()).is_none());
                 if let Some(name) = costs.next() {
                     return Err(at.unknown(CostTarget::NAMES, name));
                 }

@@ -158,7 +158,7 @@ Each part's own decisions, with their sources, are in its section of Part 3. The
 
 The batches are those of Part 3, named `P<part>-B<n>`, in the order below. A batch keeps its part's files and items. Each batch ends as AGENTS.md's Workflow says: `cargo xtask check`, the tests of its packages, then `cargo xtask gate` before its commit. Waves go most impactful first. Within a wave, batches are independent unless an arrow says otherwise.
 
-6. **Types and one route:** P04-B3, P08-B7, P09-B2 → P09-B3, P09-B4, P12-B2, P12-B3, P12-B4, P12-B5, P13-B3, P13-B4, P13-B5, P13-B6, P14-B3, P14-B5, P06-B3, P14-B9.
+6. **Types and one route:** P08-B7, P09-B2 → P09-B3, P09-B4, P12-B2, P12-B3, P12-B4, P12-B5, P13-B3, P13-B4, P13-B5, P13-B6, P14-B3, P14-B5, P06-B3, P14-B9.
 7. **Granularity and layout:** P06-B4, P14-B4, P12-B6 → P12-B7, P12-B8, P12-B9, P12-B10, P13-B7, P13-B8, P13-B9, P13-B10, P15-B4 → P15-B5, P02-B6, P07-B6, P05-B4.
 8. **Small items:** P01-B1, P01-B2, P01-B3, P02-B7, P02-B8, P03-B5, P04-B5, P04-B6, P04-B7, P06-B5, P07-B5, P09-B5, P09-B6, P09-B7, P10-B4, P11-B4, P14-B8, P15-B6, P12-B11.
 
@@ -186,6 +186,7 @@ The user took these, each folded into its part with its options refused; the fir
 
 ## Changed
 
+- **P04-B3, name checks declared once.** The checks are declared through the fact the modules already extend, `NameSets` renamed `NameChecks` with three cases, not a new `Declarations` method each consumer would name; a package-scoped kind needs no declaration; `CostTarget::named` itself takes the tables, so one lookup serves the load, the rules and the fixture; and the release test also pins the kinds the load leaves to the package check.
 - **P02-B5, shared ownership and visibility.** `TagBook`'s tags stay an `Arc`, read by `&Arc`, as the interaction column, which the review did not count, keeps them across a batch with no copy, and the priority effect reads the book through `with_book`; `EffectNames`, `ModeReachPatch` and `UnitTypeBooks` stay published, as `EffectResolveCx::names`, `Patched::Patch` and `UnitTypes::finish`, all public, hand them to other crates; and tests build a `SlotKindBook` by an `internals` constructor, as its field is private.
 - **P03-B3, a call's start a sum by role.** `CallStart { now, call: RoleCall }` as proposed, its variants' types named `RoleCall` and `ModeScriptCall`, as `CallKind` and `ModeCall` name the import's and the mode's types; the mode's variant keeps whether it draws from its budget, which an event past its queue's bound draws from none; a modifier's call holds no allegiance, which none of its starts set, and its action and rank apart, as an instance's rank stands without its action; the hook's constant is `ANSWERS: HookAnswer`, an event or a value, not its purity, as a bot's think reads yet answers an event, so a hook's prefix and a call's purity are two facts; and `Ctx::begin_alone` became `run_alone`, which ends the probe's call, so no call outlives its run.
 - **P11-B2, the seams typed.** The established route is one sum type, and a mismatch with the endpoint's routing is one panic, as a type cannot hold that an endpoint and its establishment agree; the queues keep one type, with `opened()` gone for `drop_opened`, as a view each holder of `Link`'s public queues takes for either side holds no seam: both crates reach them through that field, and a lower crate cannot grant a side to one upper crate.
@@ -661,8 +662,8 @@ Files: `script/src/scripts/{data_tree/mod.rs,script_failures.rs}`.
 
 Both crates are in good shape where it counts most. The release's module walk is one list read by every consumer: install, catalog, books, binder, state lists and audits. Install-time facts become facts of the schedule. The two crates have no production module cycle. Shared ownership is small and justified. The defects come from six causes:
 
-- **Knowledge of individual modules or kinds is hand-written in the glue instead of declared once.** Examples: `LoadNames::has`'s list of kinds, and the bot module's capability being stated twice in disagreeing forms. Some fixtures sit in the umbrella crate although they need no crate above their own.
-- **Computations are copied rather than shared.** Activity/stuck classification exists three times, the cost-target lookup twice, the decision to load test modifiers twice, and several test helpers are duplicated.
+- **Knowledge of individual modules or kinds is hand-written in the glue instead of declared once.** Example: the bot module's capability being stated twice in disagreeing forms. Some fixtures sit in the umbrella crate although they need no crate above their own.
+- **Computations are copied rather than shared.** Activity/stuck classification exists three times, the decision to load test modifiers twice, and several test helpers are duplicated.
 - **Names and docs have drifted.** There are misplaced or merged doc comments, and genre words.
 - **Tests:** they use inexact asserts in places, and per-file payload helpers sit beside `Match::step_orders`.
 
@@ -670,14 +671,6 @@ Both crates are in good shape where it counts most. The release's module walk is
 
 ##### A. Per-module and per-kind knowledge written by hand in the glue
 
-- `crates/capabilities/capabilities/src/books/load_names.rs:83-110` — Structure/Data — `LoadNames::has` hard-codes how five kinds resolve.
-  - `CostTarget` resolves through a merge of the pools and resources tables.
-  - `ModifierId`, `ActionId`, `Param` and `Filter` return `None`.
-  - Every other kind with no table falls to `_ => false`.
-  - So a new kind of a capability that resolves another way is silently "missing", and only an edit of the glue fixes it.
-  - The design refuses exactly this: 02-engine-core.md, *A module declares the names of its ids*, "Refused: … a method for each kind on the resolvers of the actions and the load, which a new capability's names edited". **The code is wrong, not the design.**
-  - The package-own kinds already carry `NameScope::Package` in their `NameKind` (`values/src/{action_id,modifier_id,param}.rs`), so the list repeats a fact the data holds.
-  - `Filter` is `NameScope::Match` but is answered as package-own, which is a second, inconsistent truth.
 - `crates/capabilities/capabilities/src/bot/bots.rs:15-26` with `bot/bot_api.rs:43` — Structure/Interfaces — the `Bots` module declares `CAPABILITY: None` (it runs in every match). Yet every call it binds is tagged `.capability(Capability::Orders)`, including `ctx.player`, `ctx.time_ms`, `ctx.data` and `ctx.input`, which read nothing of Orders.
   - Its column (`BotColumn`) reads Orders' `Guard`/`Hunt`/`WanderAbout`/`Waypoints` and Production's `ActivityQuery`. It fills a row per unit on each view read, even in a match without Orders, where `is_idle` belongs to Orders' API.
   - The module's capability is stated twice and the two statements disagree. CONFIRMED by reading.
@@ -692,7 +685,6 @@ Both crates are in good shape where it counts most. The release's module walk is
 ##### B. One computation, several copies
 
 - `crates/capabilities/capabilities/src/match_probe/mod.rs:133-137` (`write`), `:409-418` (`ProbeState::holds`) and `match_vitals.rs:68-75` (`units`) — Reuse — three copies of "activity, then stuck ticks, then `walks_stuck` against `Progress::stuck_after(rate)`". A change to what counts as stuck must be made three times.
-- `crates/capabilities/capabilities/src/books/load_names.rs:94-103` and `fixtures/units.rs:135-140` — Reuse — the same "pools or else resources, empty tables when absent, then `CostTarget::named`" lookup twice.
 - `crates/capabilities/capabilities/src/release/mod.rs:564-577` (`finish_open`) and `:727-731` (`refusal_into`) — Reuse — two different tests for "does this match load the test modifiers":
   - `finish_open`: the `ModifierBook` is present and the first test tag is named in the `UnitTypeBook`.
   - `refusal_into`: `Stats::loads_test_modifiers`, which checks the modifier itself.
@@ -758,50 +750,6 @@ Dropped after weighing:
 ##### Data structures
 
 ```rust
-// crates/capabilities/core/declarations (outside the part; named so the part's change is whole)
-/// How the load tells whether a name of a kind that has no table of its own is held.
-pub enum NameCheck {
-    /// Read from the package that names it, as its modifiers and actions are.
-    PackageOwn,
-    /// Not a table's name at all (a filter's text): the load does not check it by name.
-    Unchecked,
-    /// Held when `held` finds it in the match's tables.
-    Composite(fn(&KindNames, &str) -> bool),
-}
-// Declarations gains `fn name_check<I: Named>(&mut self, check: NameCheck)`, no default (the
-// `ignored!` list names it in each consumer that skips it).
-```
-
-- Each module declares how the load checks a name of each of its kinds that has no table: actions for `CostTarget` (`Composite(CostTarget::held)`), names for `Filter` (`Unchecked`). A kind whose `NameKind` scope is `Package` is `PackageOwn` by its own data, with no declaration.
-- Invariant: every kind a script argument can name (`GivenNames` of every registered call) has a table or a check. A release test walks the bound API and asserts it, so a new kind left out fails a test, not the load.
-
-```rust
-// crates/capabilities/capabilities/src/books/load_names.rs
-pub struct LoadNames {
-    tables: KindNames,
-    sets: NameSets,
-    checks: NameChecks,               // new: the declared NameCheck of each kind, by NameKind
-    scripts: NamedScripts,
-    texts: NamedTexts,
-    state_fields: StateFields,
-    handle_params: BTreeSet<DeclaredName>,
-}
-impl LoadNames {
-    pub fn has(&self, kind: NameKind, name: &str) -> Option<bool>; // table → set → check; no per-kind match
-}
-```
-
-```rust
-// crates/capabilities/actions (outside the part): the one home of the cost-target lookup
-impl CostTarget {
-    pub fn held(tables: &KindNames, name: &str) -> bool;
-    pub fn named_in(tables: &KindNames, name: &str) -> Option<CostTarget>;
-}
-```
-
-- `ViewFixtures::cost_target` (`fixtures/units.rs`) becomes a call to `CostTarget::named_in(names.tables(), name)`.
-
-```rust
 // crates/capabilities/capabilities/src/match_probe/unit_doing.rs
 /// What a unit does as a probe and the vitals class it: its activity, and whether it walks stuck.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -851,20 +799,11 @@ World (a match)                                      ownership
       └─ owns BotCall ── handle BotKey → driver's bot table (was Arc<[params]>),
                          shared Arc<DataTree> (kept)
 static ReleaseCatalog (LazyLock, immutable; kept)
-BookCx (load) → LoadNames owns KindNames, NameSets, NameChecks (new)
 ```
 
 ##### Call graph
 
 ```
-Release::checked_books(&BookInput, check) -> Result<Books, CheckedBooksError<E>>
-└─ LoadNames::of(&mut BookCx) -> Result<LoadNames, BookError>
-   └─ BookCx::name_checks()   (declared by modules through `Declarations::name_check`)
-check(&LoadNames) → LoadNames::has(NameKind, &str) -> Option<bool>
-   ├─ KindNames::has → NameHeld
-   ├─ NameSets::has
-   └─ NameChecks::get(kind) → NameCheck::{PackageOwn → None, Unchecked → None, Composite(f) → Some(f(&tables, name))}
-
 MatchProbe::write / ProbeState::holds / MatchVitals::units
    └─ UnitDoing::of(ActivityParts, Option<&Progress>, u32) -> UnitDoing
 ```
@@ -873,7 +812,6 @@ MatchProbe::write / ProbeState::holds / MatchVitals::units
 
 ```
 capabilities/src/
-  books/load_names.rs            LoadNames (checks added)
   bot/{bots.rs, bot_api.rs, bot_call.rs, bot_column.rs, bot_hooks.rs (OnBotThink), bot_key.rs (BotKey)}
   match_probe/{mod.rs, unit_doing.rs (UnitDoing), probe_counts.rs, probe_spec.rs, error.rs}
   match_vitals.rs                uses match_probe::unit_doing
@@ -895,23 +833,12 @@ It has no cycle: the gated `release → fixtures` edge is gone.
 
 ##### Decisions
 
-- **Name checks are declared by the kind's module.** A module declares how the load checks a name of its tableless kind. The load reads that declaration and keeps no list of kinds. Refused:
-  - the per-kind `match` in `LoadNames::has`, which the design already refuses (02-engine-core.md, A module declares the names of its ids);
-  - a trait method on `Named` with a default, under which a new kind forgets in silence (02-engine-core.md, A consumer names the declarations it ignores).
 - **The income clock is a timed process plus a side-change callback.** This uses the engine's own two mechanisms for "due at a tick" and "owner changed". Refused: a per-tick poll of every income unit (Direction, *A pass visits what changed*).
 - **The bot call caches its converted params by the driver's key.** The driver owns the params; the call holds a key. Refused: `Arc` identity as a cache key, which shares ownership only to compare pointers.
 - **Fixtures live in the crate of what they fix.** A fixture trait goes in the umbrella only when it needs a higher crate (the crate's AGENTS.md, *Tests*). Refused: the umbrella as a general home, which made `release` and `fixtures` import each other.
 - **One activity classification.** `UnitDoing::of` is the only place that decides "walks stuck". Refused: three inline copies.
 
 #### 5. Plan
-
-##### Batch 3 — Name checks declared once
-
-Files: `core/declarations` (`Declarations::name_check`, `NameCheck`, `ignored!`), `actions` (`CostTarget::held` and `named_in`), `names` (`Filter`'s declaration), `capabilities/src/books/load_names.rs`, `capabilities/src/fixtures/units.rs`, the consumers of `Declarations` in `release/*` and `books/book_cells.rs`, and `release/tests`.
-
-- [ ] `load_names.rs:83-110` — the per-kind `match` — table, then set, then declared `NameCheck`; package scope from `NameKind`.
-- [ ] `fixtures/units.rs:135-140` — the duplicate cost-target lookup — `CostTarget::named_in`.
-- [ ] Add a release test: every `GivenNames` kind of the bound API has a table or a check.
 
 ##### Batch 5 — Fixtures to their crates, and one classification
 

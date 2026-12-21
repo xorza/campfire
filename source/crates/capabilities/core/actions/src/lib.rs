@@ -14,7 +14,8 @@ use bevy_ecs::schedule::SystemSet;
 use bevy_ecs::schedule::common_conditions::any_with_component;
 use campfire_common::EnumAll;
 use campfire_declarations::{
-    ById, Declarations, InstallCx, Module, ModuleSystems, NamedScripts, NamedTexts, SetPlace,
+    ById, Declarations, InstallCx, Module, ModuleSystems, NameChecks, NamedScripts, NamedTexts,
+    SetPlace,
 };
 use campfire_players::Player;
 use campfire_sim::{Capability, SimSystems, SimTick};
@@ -345,6 +346,7 @@ impl Module for Actions {
         d.require::<ActionSlots, SlotTimes>();
         d.require::<ActionSlots, ActionProgress>();
         d.names::<ActionId>(ActionLoad::names);
+        d.extend::<NameChecks>(CostTarget::name_check);
         d.fact::<ActionLoad>(ActionLoad::build);
         d.book::<ActionBook>(ActionLoad::book);
         d.book::<EffectListBook>(ActionLoad::effects);

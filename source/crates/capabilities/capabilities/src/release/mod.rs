@@ -532,6 +532,20 @@ pub(crate) mod internals {
         /// with no team, stat or script; but the unit types, the engine's tags alone, open as
         /// `UnitTypes::open_in` puts them.
         pub fn empty_books(rate: MatchRate, set: CapabilitySet) -> Books {
+            let mut books = Self::with_empty_input(rate, set, |input| {
+                Self::books(input).expect("a mode of no data builds")
+            });
+            UnitTypes::new(Self::engine_tags()).open_in(&mut books.built, &mut books.names);
+            books
+        }
+
+        /// What `run` gives of the input of an empty mode package alone, of a match of `set` at
+        /// `rate`, as `empty_books` builds its books of.
+        pub(super) fn with_empty_input<T>(
+            rate: MatchRate,
+            set: CapabilitySet,
+            run: impl FnOnce(&BookInput<'_>) -> T,
+        ) -> T {
             let data = ModeData::named(TextId::new("mode").unwrap());
             let (units, content) = (BTreeMap::new(), Sections::default());
             let mode = SourcePackage {
@@ -555,9 +569,7 @@ pub(crate) mod internals {
                 mode_scripts: Vec::new(),
                 tick_rate: rate,
             };
-            let mut books = Self::books(&input).expect("a mode of no data builds");
-            UnitTypes::new(Self::engine_tags()).open_in(&mut books.built, &mut books.names);
-            books
+            run(&input)
         }
 
         /// Ends a test's open build: seals its unit types, as a spawn does, then adds the systems

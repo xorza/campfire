@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use campfire_common::DeclaredName;
-use campfire_declarations::{BookCx, BookError, NameSets, Section, SectionTable};
+use campfire_declarations::{BookCx, BookError, NameChecks, Section, SectionTable};
 use campfire_script::{ApiVersion, Status};
 use campfire_values::{ItemId, Named, PackageIndex};
 use serde::Deserialize;
@@ -26,9 +26,9 @@ impl ItemsData {
         clippy::unnecessary_wraps,
         reason = "a book's builder and an extension take the build's signature"
     )]
-    pub(crate) fn names(cx: &BookCx<'_>, sets: &mut NameSets) -> Result<(), BookError> {
+    pub(crate) fn names(cx: &BookCx<'_>, checks: &mut NameChecks) -> Result<(), BookError> {
         let items = cx.package(PackageIndex::MODE).content.get::<Self>();
-        sets.extend(
+        checks.extend(
             ItemId::NAMES,
             items.into_iter().flat_map(|items| items.0.keys()),
         );

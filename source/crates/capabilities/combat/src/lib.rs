@@ -12,7 +12,7 @@ use campfire_actions::{
 };
 use campfire_common::EnumAll;
 use campfire_declarations::{
-    ById, ClientForm, Declarations, InstallCx, Module, ModuleSystems, NameSets, ServerForm,
+    ById, ClientForm, Declarations, InstallCx, Module, ModuleSystems, NameChecks, ServerForm,
     SetPlace,
 };
 use campfire_deliveries::DeliverySystems;
@@ -365,7 +365,7 @@ impl Module for Combat {
         d.section::<CombatData>();
         d.section::<TurretData>();
         d.section::<ModeCombatData>();
-        d.extend::<NameSets>(ModeCombatData::armor_names);
+        d.extend::<NameChecks>(ModeCombatData::armor_names);
         d.component::<TurretAim>();
         d.timed::<TurretAim>();
         d.book::<ById<UnitType, Turret>>(Turret::book);
