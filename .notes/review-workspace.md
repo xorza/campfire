@@ -112,8 +112,6 @@ Rated as described under [Scope and method](#scope-and-method). Each part's sect
 
 | Part | Where (from `source/`) | Defect |
 | --- | --- | --- |
-| 08 | `crates/session/host/src/server/session_dir/mod.rs:283-327` | `publish_reports` streams the whole journal and fsyncs on the server's frame, in `Last`. A stalled disk freezes the match. |
-| 08 | `crates/session/host/src/server/reports/mod.rs:62-68` | `write_replayed` encodes the whole log into a new `Vec` and writes it durably on the frame. |
 | 08 | `crates/session/host/src/server/checkpoints/mod.rs:190` | `Checkpoints::load` reads the snapshot on the tick thread. |
 | 08 | `crates/session/host/src/console/console_stdio.rs:58-64,253-260` | The log tap does a blocking `write_all` and `flush` to stdout on the logging thread, the tick thread included. A parent that stops reading stops the match. It also allocates 3 + 2 × fields times per event. |
 | 02 | `crates/capabilities/core/units/src/map/lowered_samples.rs:36-41,83-86` *(checked at review)* | `LoweredSamples` is re-sorted whole on each placement and, `SentOnChange`, resent whole to every client: `net-replication`'s `replicate()` sends a whole component, and only `replicate_diff()` sends changes. About 30 KB a placement late in a match. |
@@ -192,7 +190,7 @@ Each part's own decisions, with their sources, are in its section of Part 3. The
 
 The batches are those of Part 3, named `P<part>-B<n>`, in the order below. A batch keeps its part's files and items. Each batch ends as AGENTS.md's Workflow says: `cargo xtask check`, the tests of its packages, then `cargo xtask gate` before its commit. Waves go most impactful first. Within a wave, batches are independent unless an arrow says otherwise.
 
-3. **Threads that must not wait:** P08-B1, P08-B2; P10-B3 → P08-B3; P11-B3.
+3. **Threads that must not wait:** P08-B2; P10-B3 → P08-B3; P11-B3.
 4. **Checks that prove they ran:** P15-B1, P15-B2, P15-B3, P07-B2.
 5. **Deltas instead of rebuilds:** P02-B2 → P02-B2b, P05-B2, P05-B3, P07-B3, P07-B4, P04-B4, P10-B2, P14-B6, P14-B7, P09-B1, P08-B4, P08-B5, P08-B6.
 6. **Types and one route:** P11-B2, P03-B3, P03-B4, P02-B3, P02-B4, P02-B5, P04-B3, P08-B7, P09-B2 → P09-B3, P09-B4, P12-B2, P12-B3, P12-B4, P12-B5, P13-B3, P13-B4, P13-B5, P13-B6, P14-B3, P14-B5, P06-B3, P14-B9.
@@ -244,6 +242,8 @@ The user took these, each folded into its part with its options refused; the fir
 - **P12-B1, `zero_hour/mod.rs`, the load check of an import of no map.** The check loads the mode alone when the game lists no map, and a failure names no map by `ZeroHourError::LoadMode`, a case of its own, in place of `Load`'s map made optional. The test shows such an install refused: a mode needs a map, so the package of none fails its load with `MapNeeded`, where the import wrote it before.
 
 - **P13-B1, `IniWeapon::of_blast` and `of_beam`, the waits of the derived weapons.** A neutron death or a cannon's firing and growth of no finite time makes no blast or beam object, as a cannon of no pulse makes none, so no derived weapon takes a wait in from a NaN or an infinity; a finite wait past an i32's milliseconds saturates in `ShotDelay::wait`, named, as a longer wait fires a weapon that fires once no more often, in place of a refusal.
+
+- **P08-B1, `ReportThread`, its owner and its system.** `Reports` owns the thread, and its system is `Reports::publish`, in place of a `ReportThread` resource beside it and `SessionDir::publish_reports`; the load's drop of the asked reports moves from `Checkpoints::load` to `JournalCommands::take`: `session_dir` and `checkpoints` then reach no report, which the thread's jobs would make a cycle of modules. A report the exit did not write is logged, not the exit's failure, as the report is a player's aid and not the session's record. The planned check that the frame writes nothing, through a `ServerDir` that panics on its thread, has no seam to stand on: the thread's test checks its order, its refusal at `QUEUE` and its errors, and the reports' test the journal's report the thread writes.
 
 - **P13-B2, `ScriptKind`'s table.** A kind's parameter types and heals are two `const fn` matches on the kind, `params` whole and `heals` of the few kinds the game heals, in place of a `KindSpec` row indexed by `index()`, so no second order stands beside the enum's; a heal takes the types it adds from `params`, so the two cannot differ. The mode's and the bot's kinds stay lists of the kind in their conversions, the camera's move is `CallEntryKind::Camera` of the mode's entries, and the heal and the entry's kind are `CallHeal` and `CallEntryKind`, as `Heal` and `EntryKind` name other types of the workspace.
 
@@ -2129,8 +2129,6 @@ Scope: `crates/session/{protocol,runner,host,relays,console,bots}`, about 44,000
   - Player packets are checked cheapest first.
   - No defect in the log's format or in verification.
 - **Main defect: blocking I/O on the server's frame.** The runtime around the core still does disk and terminal I/O on that thread, against 02-engine-core "Every thread is a job of one list" and 08-sessions "What reads the past reads the carry":
-  - Reports are published from the journal, with a durable write, in `Last`.
-  - A replay's report is encoded whole and written there.
   - A load reads its snapshot file on the tick thread.
   - The console writes every log event to stdout, blocking, on whichever thread logged it.
 - **Smaller groups:**
@@ -2145,26 +2143,7 @@ Scope: `crates/session/{protocol,runner,host,relays,console,bots}`, about 44,000
 
 ##### RC1: The frame thread does disk and terminal I/O instead of handing it to a worker
 
-The design says: "No thread that hands a worker its work waits for it, for the disk, the terminal or room: the log file and the terminal are each a worker's stream, whose buffer, full, drops a line" (02-engine-core.md, Every thread is a job of one list). Journal appends and checkpoints already follow it, through `Journal`'s worker and `CheckpointThread`. Four paths do not.
-
-**F1. Report publication streams the journal and fsyncs on the frame.**
-- Lens: Resources, Correctness.
-- Rating: **CONFIRMED** (a design breach).
-- Where:
-  - `crates/session/host/src/server/session_dir/mod.rs:283-327`, `SessionDir::publish_reports`.
-  - It is scheduled in `Last` at `crates/session/session/src/sim_server/mod.rs:189`.
-  - For each due report it calls `publish_into`, at `:334`, then `DurableFile::write_with`, at `:385`.
-- What it does on the frame: reads the journal from its first frame up to the report's bytes, which is the whole session so far (up to the log's 4 GiB bound). It re-encodes each record into the file, then makes the file and its folder durable (fsync).
-- Cost: on a healthy SSD, a read of the session's journal plus milliseconds of fsync. On a disk that stalls, or a network share, the whole match freezes for every player for as long as the disk takes.
-- The frame does not need the result. It only logs success or failure.
-
-**F2. A replay's report is encoded whole and written durably on the frame.**
-- Lens: Resources.
-- Rating: **CONFIRMED** (a design breach).
-- Where: `crates/session/host/src/server/reports/mod.rs:62-68`, `Reports::write_replayed`, called from `crates/session/session/src/sim_server/server_session/replay_match.rs:145`.
-- What it does: `log.encode(&mut bytes)` into a fresh `Vec`, which holds the whole session in memory a second time, then `DurableFile::write`, all on the replay server's frame.
-- 08-sessions "A published log is written from the journal" refuses exactly "a log rebuilt whole … and encoded, which holds the session in memory once more".
-- The bytes are the published log the replay was opened from (`crates/session/session/src/sim_server/pending_replay.rs:9`, "as a local server opens a player's report"). The canonical encoding makes them byte-identical to that file, so the write repeats a file that already exists.
+The design says: "No thread that hands a worker its work waits for it, for the disk, the terminal or room: the log file and the terminal are each a worker's stream, whose buffer, full, drops a line" (02-engine-core.md, Every thread is a job of one list). Journal appends, checkpoints and reports already follow it, through `Journal`'s worker, `CheckpointThread` and `ReportThread`. Two paths do not.
 
 **F3. A load reads its snapshot file on the tick thread.**
 - Lens: Correctness (a design breach).
@@ -2285,7 +2264,7 @@ The design says: "No thread that hands a worker its work waits for it, for the d
 
 **Tests: other notes.**
 - Protocol, journal, checkpoint-thread and pace tests use exact hand-computed values and cover the boundaries. No finding.
-- F1 to F4 have no test that shows the frame is free of the I/O. The redesign makes that testable: a job is handed off, and the frame's systems touch no `store` file.
+- F3 and F4 have no test that shows the frame is free of the I/O. The redesign makes that testable: a job is handed off, and the frame's systems touch no `store` file.
 
 ##### Dropped after checking
 
@@ -2324,51 +2303,6 @@ Nothing in these crates matches `Rc`, `RefCell`, `RwLock`, `OnceLock`, `LazyLock
 #### 4 Proposal
 
 ##### 4.1 Data structures
-
-```rust
-// host/src/server/report_thread.rs — the one worker for report files, beside CheckpointThread.
-/// Writes reports off the frame: each job a published log copied or streamed into a report's
-/// folder, at most `QUEUE` waiting; a job past it is refused and logged; its close waits
-/// `EXIT_WAIT` at most, then leaves the worker
-/// (02-engine-core.md, Every thread is a job of one list; 02-engine-core.md, An exit waits two seconds for a disk).
-#[derive(Resource, Debug)]
-pub struct ReportThread {
-    /// The exchange's spare is `None`: a sent job always holds its work.
-    exchange: Exchange<Option<ReportWork>, ReportDone>,
-    queued: VecDeque<ReportWork>, // at most QUEUE
-}
-impl ReportThread {
-    /// Reports a player asks of one session wait behind the one on the thread: a few at most,
-    /// as each is a player's chord; 8 bounds a burst of every player of a full session.
-    pub(crate) const QUEUE: usize = 8;
-}
-
-#[derive(Debug)]
-pub(crate) enum ReportWork {
-    /// The live log so far, from the journal up to `bytes`.
-    Journal {
-        data: Arc<ServerDir>,          // immutable, shared with the frame like Arc<ClientDir>
-        session: SessionId,
-        shape: JournalShape,           // the prefix the report ends at: about 4 B per tick
-        bytes: u64,
-        revealed: Option<ServerSeed>,
-        dir: ReportDir,
-    },
-    /// The published log a replay was opened from, copied as it is.
-    Replayed { source: PathBuf, dir: ReportDir },
-}
-
-#[derive(Debug)]
-pub(crate) struct ReportDone {
-    pub dir: ReportDir,
-    pub result: Result<(), ReportWriteError>,
-}
-```
-
-Notes on `ReportThread`:
-- `Reports` keeps only the asked and pending keys. `publish_reports` becomes a frame system that turns due reports into jobs and logs each `ReportDone`.
-- The job type is `Option<ReportWork>` because `Exchange` recycles a `Default` spare; the worker takes the work with `expect("a sent job holds its work")`. Refused: a `#[default] Idle` variant of the work, a state no job is in that every match on it must answer.
-- `PendingReplay` gains `source: PathBuf`, so `write_replayed` becomes a `Replayed` job with no encode at all.
 
 ```rust
 // host/src/server/checkpoint_thread.rs — the snapshot read moves to the worker that writes snapshots.
@@ -2521,8 +2455,6 @@ pub(crate) enum HeadAt { Forgotten, Ahead }            // host/src/error.rs
 App (server)
 ├── Session ─ SessionRole::Server{ Arc<Signer>, Journal ─owns→ journal worker }
 ├── CheckpointThread ─owns→ Exchange<CheckpointJob, CheckpointAnswer> ─→ worker: snapshot write + read
-├── ReportThread ─owns→ Exchange<Option<ReportWork>, ReportDone> ─→ worker: journal stream / file copy, fsync
-│     └── Arc<ServerDir> (shared with the frame, immutable)
 ├── Reports (keys asked, keys pending)
 ├── SharedPace (host; the world's one Arc<Pace>)
 ├── MatchConsole { queues, Arc<LogSeen> }
@@ -2533,9 +2465,6 @@ App (server)
 ##### 4.3 Call graph (the changed paths)
 
 ```
-Last:  Reports::due → ReportThread::send(ReportWork::Journal{…})   ⟶ worker: SessionDir::publish_into → DurableFile::write_with
-       ReportThread::take → log ReportDone
-replay: JournalCommand::Report → ReportThread::send(ReportWork::Replayed{source, dir}) ⟶ worker: copy, durable
 load:  Checkpoints::load(ask) → CheckpointThread::send(ReadSave) ; next frame: SaveRead → world.load_save
 log:   any thread → LogTap → ConsoleStdio tap → StreamSender::put_with(serialize ConsoleEventRef)  ⟶ stdout worker
 frame: MatchConsole::answer(&mut World) → StreamSender::put_kept (never KeptFull: ≤ LINES_MAX requests; `expect`)
@@ -2545,7 +2474,6 @@ relays: RelayWriter::give → each relay's LatestWriter (parallel), RelayTls sha
 
 ##### 4.4 Module layout
 
-- `host/src/server/report_thread.rs` (new): `ReportThread`, `ReportWork`, `ReportDone`. `session_dir/mod.rs` keeps `publish_into`, which the worker calls.
 - `host/src/console/console_event_ref.rs` (new): `ConsoleEventRef`.
 - `store/src/stream_writer/`: `standard_output`, `put_with`, `put_kept` and `KeptFull` (its `error.rs`).
 - `relays/src/relay_tls.rs` (new): `RelayTls`.
@@ -2553,15 +2481,6 @@ relays: RelayWriter::give → each relay's LatestWriter (parallel), RelayTls sha
 
 ##### 4.5 Decisions
 
-- **D1: Report writes run on a worker of their own, not on `CheckpointThread`.**
-  - Options:
-    - (a) a new `ReportThread` (pick);
-    - (b) add report jobs to `CheckpointThread`;
-    - (c) keep them on the frame (refused by 02-engine-core).
-  - Why (a):
-    - Jobs of different lengths should not share a queue: a report can stream a whole session's journal, while checkpoints must keep pace with boundaries.
-    - Exchange plus a bounded queue, and a settle that waits `EXIT_WAIT` then leaves the worker, is already the pattern of `CheckpointThread` (`host/src/server/checkpoint_thread.rs`).
-    - Bevy's own I/O follows the same rule: asset loading runs on `IoTaskPool` / `AsyncComputeTaskPool`, never the main schedule ([Bevy `AssetServer`](https://docs.rs/bevy/latest/bevy/asset/struct.AssetServer.html)).
 - **D2: The console's stdout is a lossy worker stream for events and a bounded, lossless lane for replies, both of one `store` stream.** One worker owns the descriptor and drains the kept lane first, so a reply is never interleaved inside an event line and no second writer of stdout exists; `store` gains the lane, as AGENTS.md Code says a proxy gains what its caller needs. Refused (the review's first pick): a `SyncSender<Reply>` beside the stream "drained by the same worker", which `store`'s worker cannot see.
   - Options:
     - (a) everything through one lossy stream: a lost reply hangs the driver;
@@ -2588,12 +2507,6 @@ relays: RelayWriter::give → each relay's LatestWriter (parallel), RelayTls sha
 #### 5 Plan
 
 Batches go in order. Each ends with `cargo xtask gate`.
-
-**B1: Reports off the frame (F1, F2).**
-- [ ] `host/src/server/report_thread.rs`: `ReportThread` over `threads::Exchange<Option<ReportWork>, ReportDone>`, with a queue of at most `QUEUE` = 8; a job past it is refused and logged. Its end settles as `CheckpointThread::settle` does: `wait_within` `EXIT_WAIT` in all, then `leave`, its failure the exit's.
-- [ ] `SessionDir::publish_reports` hands `ReportWork::Journal` jobs and logs `ReportDone`. `publish_into` is unchanged and runs on the worker.
-- [ ] `PendingReplay` gains `source`. `Reports::write_replayed` becomes a `ReportWork::Replayed` copy, with no `SessionLog::encode`.
-- [ ] Tests: a report asked at tick t is written byte-identical to the existing expectation; the frame system calls no `store` write (a fake `ServerDir` that panics on the frame thread); a full queue refuses with its count.
 
 **B2: The snapshot read at a load moves to `CheckpointThread` (F3).**
 - [ ] `CheckpointJob::ReadSave` and `CheckpointAnswer::SaveRead`; `Checkpoints::load` becomes ask, then finish.
@@ -2634,7 +2547,6 @@ Files: `host/src/client/chain_history/{mod.rs, tests.rs}`, `host/src/client/join
 
 #### 6 Seen outside the part
 
-- `crates/session/session/src/sim_server/server_session/replay_match.rs:145`: the frame-side caller of F2. It moves with B1.
 - `crates/session/session/src/sim_server/receipts.rs:46-58`: receipts are given only with a journal, which a server with no data directory lacks; D4 bounds the client's history either way.
 - `crates/base/store/src/stream_writer/`: has `standard_error` but no `standard_output`, and no `put_with` for zero-allocation serialization. B3 needs both (the proxy gains what a caller needs, per AGENTS.md Code).
 - `crates/base/log/src/log_tap/mod.rs:11-13`: by design the tap runs its taker on the logging thread. Nothing in its contract tells the taker not to block. Its only taker (F4) blocks.

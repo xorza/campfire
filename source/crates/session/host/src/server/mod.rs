@@ -8,6 +8,7 @@ pub(crate) mod error;
 pub(crate) mod journal_commands;
 pub(crate) mod journal_watch;
 pub(crate) mod player_slot_bot_arg;
+pub(crate) mod report_thread;
 pub(crate) mod reports;
 pub(crate) mod server_bots;
 pub(crate) mod server_dir;

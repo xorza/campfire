@@ -15,10 +15,10 @@ pub struct ServerThread {
 }
 
 impl ServerThread {
-    /// The longest a stop waits for the server's exit, which waits for its disk three times,
-    /// `EXIT_WAIT` each: for its last snapshot, its journal and its published log
+    /// The longest a stop waits for the server's exit, which waits for its disk four times,
+    /// `EXIT_WAIT` each: for its last snapshot, its journal, its published log and its reports
     /// (02-engine-core.md, An exit waits two seconds for a disk).
-    const STOP_WAIT: Duration = EXIT_WAIT.saturating_mul(3);
+    const STOP_WAIT: Duration = EXIT_WAIT.saturating_mul(4);
 
     /// Starts the thread of `job`, which runs `run`, a server's app that exits once `stop` is
     /// set.

@@ -1,11 +1,12 @@
 use std::convert::Infallible;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use bevy_ecs::entity::Entity;
-use bevy_ecs::system::{Query, Res};
+use bevy_ecs::system::{Query, Res, ResMut};
 use bevy_ecs::world::World;
 use bevy_time::{Fixed, Time};
-use campfire_common::{ErrorReport, Ticks};
+use campfire_common::Ticks;
 use campfire_host::JoinError;
 use campfire_host::JournalCommand;
 use campfire_host::JournalRefusal;
@@ -20,7 +21,7 @@ use campfire_net_messages::MessageReceiver;
 use campfire_net_timeline::LocalTimeline;
 use campfire_runner::{Session, SessionSource, SessionWorld};
 use campfire_values::TeamSet;
-use tracing::{error, info};
+use tracing::info;
 
 use crate::sim_server::offering::Offering;
 use crate::sim_server::pending_replay::PendingReplay;
@@ -39,6 +40,8 @@ pub(crate) struct ReplayMatch {
     clock: MatchClock,
     /// The pace the replay holds paused at its log's end.
     pace: Arc<Pace>,
+    /// The published log's file, which a report the spectator takes copies.
+    source: PathBuf,
     /// The session ran its log's last tick, which the replay told once.
     ended: bool,
 }
@@ -52,6 +55,7 @@ impl ReplayMatch {
     pub(crate) fn begin(world: &mut World, replay: PendingReplay) -> Result<(), MatchBeginError> {
         let PendingReplay {
             log,
+            source: log_file,
             seeds,
             through,
             packages,
@@ -83,6 +87,7 @@ impl ReplayMatch {
             offering,
             clock,
             pace,
+            source: log_file,
             ended: false,
         }));
         Ok(())
@@ -121,20 +126,26 @@ impl ReplayMatch {
         Ok(())
     }
 
-    /// Takes the journal commands of the spectator: a report's writes the log the replay replays
-    /// into the report's folder, so the report replays as the one it opens; a save or a load is
-    /// refused, as a replay keeps no save. Each is logged.
+    /// Takes the journal commands of the spectator: a report's copies the log the replay
+    /// replays into the report's folder, on the reports' thread, so the report replays as the
+    /// one it opens; a save or a load is refused, as a replay keeps no save. Each refusal is
+    /// logged.
     pub(crate) fn take_commands(
         mut links: Query<'_, '_, (&Seat, &mut MessageReceiver<JournalCommand>)>,
         session: Res<'_, Session>,
-        reports: Option<Res<'_, Reports>>,
+        server: Res<'_, ServerSession>,
+        mut reports: Option<ResMut<'_, Reports>>,
     ) {
+        let ServerSession::Replay(replay) = &*server else {
+            return;
+        };
         for (seat, mut receiver) in &mut links {
             if seat.watching().is_none() {
                 continue;
             }
             for command in receiver.receive() {
-                let (JournalCommand::Report(key), Some(reports)) = (command, reports.as_deref())
+                let (JournalCommand::Report(key), Some(reports)) =
+                    (command, reports.as_deref_mut())
                 else {
                     JournalRefused {
                         refusal: JournalRefusal::Replay,
@@ -142,12 +153,7 @@ impl ReplayMatch {
                     .log();
                     continue;
                 };
-                match reports.write_replayed(key, session.log()) {
-                    Ok(()) => info!(tick = %key.tick, "wrote the replayed log into the report"),
-                    Err(problem) => {
-                        error!(tick = %key.tick, error = %ErrorReport::of(&problem), "could not write the replayed log into the report");
-                    }
-                }
+                reports.copy_replayed(key, session.log().session_id(), &replay.source);
             }
         }
     }

@@ -272,6 +272,7 @@ fn a_client_plays_a_local_server_which_publishes_the_log_as_it_drops() {
         data: test_dir.path("data"),
         session: LocalSession::Replay(Box::new(LocalReplay {
             log: SessionLog::decode(&report_bytes).unwrap(),
+            source: test_dir.path(format!("client/reports/{folder}/session.campfire-log")),
             through: Tick::new(end.get() - 5),
         })),
         pace: Arc::clone(&pace),

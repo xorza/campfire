@@ -14,6 +14,8 @@ pub enum Job {
     Checkpoints,
     /// Writes a session's published log as its server exits.
     Publish,
+    /// Writes a local server's reports' logs.
+    Reports,
     /// Writes a client's latest receipt.
     Receipts,
     /// Runs a singleplayer client's local server.
@@ -71,7 +73,7 @@ mod tests {
     #[test]
     fn each_job_has_its_own_name_whole() {
         let names: Vec<&str> = Job::ALL.iter().map(|job| job.name()).collect();
-        assert_eq!(names.len(), 19);
+        assert_eq!(names.len(), 20);
         let long: Vec<&str> = (names.iter().copied())
             .filter(|name| name.len() > Job::MAX_NAME)
             .collect();

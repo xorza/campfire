@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use bevy_ecs::world::{Mut, World};
-use campfire_common::{ErrorReport, Version};
+use bevy_ecs::world::World;
+use campfire_common::Version;
 use campfire_log::LogEvent;
 use campfire_package::ModePackages;
 use campfire_protocol::{
@@ -22,14 +22,12 @@ use campfire_store::{
     PathError, ReadError,
 };
 use campfire_threads::{BoundedCall, Job, Unanswered};
-use tracing::{error, info};
 
 use crate::events::journal_cut::JournalCut;
 use crate::events::session_aborted::SessionAborted;
 use crate::server::checkpoints::Checkpoints;
 use crate::server::error::MatchBeginError;
 use crate::server::journal_watch::{JournalFrom, JournalWatch};
-use crate::server::reports::{DueReport, Reports};
 use crate::server::server_dir::ServerDir;
 use crate::server::server_layout::ServerLayout;
 use crate::server::session_dir::error::{
@@ -308,55 +306,6 @@ impl SessionDir {
         };
         Self::publish_into(layout, session, journal, revealed, &file)?;
         Ok(file)
-    }
-
-    /// Publishes the log so far into each report's folder once the journal synced its records,
-    /// the last segment's seed revealed, as `publish_into` writes it; logs each report written,
-    /// and each that failed.
-    pub fn publish_reports(world: &mut World) {
-        let Some(durable) = world
-            .get_resource::<JournalWatch>()
-            .map(|watch| watch.0.durable())
-        else {
-            return;
-        };
-        if world
-            .get_resource::<Reports>()
-            .is_none_or(Reports::is_empty)
-        {
-            return;
-        }
-        world.resource_scope(|world, mut reports: Mut<'_, Reports>| {
-            let mut session = world.resource_mut::<Session>();
-            let next = session.log().next_tick();
-            // A checkpoint begun puts its record's start in the journal before its end, which
-            // its snapshot's write holds back; a report marked between them would end inside it,
-            // which no file holds, so it waits for the frame the record lands in.
-            let between = session.log().begun_checkpoint().is_some();
-            if !between && let Some(journal) = session.journal_mut() {
-                reports.mark(next, journal);
-            }
-            let session = world.resource::<Session>();
-            let id = session.log().session_id();
-            let layout = world.resource::<ServerDir>().layout();
-            for DueReport { dir, bytes, shape } in reports.due(id, durable) {
-                let file = dir.log();
-                if let Err(problem) = dir.create() {
-                    error!(file = %file.display(), error = %ErrorReport::of(&problem), "could not make the report's folder");
-                    continue;
-                }
-                let journal = JournalBound {
-                    shape: &shape,
-                    bound: Bound::Bytes(bytes),
-                };
-                match Self::publish_into(layout, id, journal, session.seed_for(&shape), &file) {
-                    Ok(()) => info!(file = %file.display(), "wrote the log so far into the report"),
-                    Err(problem) => {
-                        error!(file = %file.display(), error = %ErrorReport::of(&problem), "could not write the log into the report");
-                    }
-                }
-            }
-        });
     }
 
     /// Writes durably into `file` the log of `session`, whose journal under `layout` holds it as

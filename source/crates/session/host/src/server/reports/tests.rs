@@ -3,14 +3,13 @@ use std::time::Duration;
 
 use campfire_harness::FixedSession;
 use campfire_protocol::internals::TestKey;
-use campfire_protocol::{SegmentCount, SessionPrivate};
+use campfire_protocol::{SegmentCount, SessionLog, SessionPrivate};
 use campfire_runner::SessionWorld;
 use campfire_store::internals::TestDir;
 use campfire_test_packages::TestMode;
 
 use super::*;
-use crate::server::journal_watch::{JournalFrom, JournalWatch};
-use crate::server::server_dir::ServerDir;
+use crate::server::journal_watch::JournalFrom;
 use crate::server::session_dir::SessionDir;
 
 const fn key(tick: u64) -> ReportKey {
@@ -72,7 +71,7 @@ fn a_report_marked_before_a_checkpoint_reveals_the_seed_of_its_own_last_segment(
     // A report of tick 1, which the log ran: the frame marks it on the records the journal took,
     // which it hands its writer then, so they are not durable yet and no file is written.
     Reports::take(world, key(1)).unwrap();
-    SessionDir::publish_reports(world);
+    Reports::publish(world);
     let file = format!("client/reports/{id}-1/session.campfire-log");
     assert!(!test_dir.exists(&file));
     let reports = world.resource::<Reports>();
@@ -89,7 +88,14 @@ fn a_report_marked_before_a_checkpoint_reveals_the_seed_of_its_own_last_segment(
     assert_eq!(fixed.game().session().log().segment(), 1);
     assert!(watch.0.wait_settled(Duration::from_secs(10)));
     assert_eq!(watch.0.durable(), records);
-    SessionDir::publish_reports(fixed.game_mut());
+    // The frame sends the report to its thread, which writes it.
+    Reports::publish(fixed.game_mut());
+    let mut reports = fixed.game_mut().resource_mut::<Reports>();
+    let settled = reports.thread.settle(Duration::from_secs(10), |done| {
+        assert!(matches!(done.job.log, ReportLog::Journal { .. }));
+        done.result.unwrap();
+    });
+    settled.unwrap();
     let report = SessionLog::decode(&test_dir.read(&file)).unwrap();
     assert_eq!(report.session_id(), id);
     assert_eq!((report.segment(), report.next_tick()), (0, Tick::new(2)));

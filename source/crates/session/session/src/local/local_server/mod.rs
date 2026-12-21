@@ -90,11 +90,12 @@ pub struct LocalLobby {
 }
 
 /// A player's report on a local server (08-sessions.md, The client opens a report): its log,
-/// which this server's key signed, and the tick the replay runs through and holds paused after,
-/// the last its client ran.
+/// which this server's key signed, the file it was read from, and the tick the replay runs
+/// through and holds paused after, the last its client ran.
 #[derive(Debug)]
 pub struct LocalReplay {
     pub log: SessionLog,
+    pub source: PathBuf,
     pub through: Tick,
 }
 
@@ -168,7 +169,11 @@ impl LocalServer {
         server: &ServerSetup,
         pace: &Arc<Pace>,
     ) -> Result<PendingReplay, LocalServerError> {
-        let LocalReplay { log, through } = *replay;
+        let LocalReplay {
+            log,
+            source,
+            through,
+        } = *replay;
         let terms = &log.header().terms;
         if terms.server_key != server.signer.public_key() {
             return Err(LocalServerError::OtherServer);
@@ -184,6 +189,7 @@ impl LocalServer {
         pace.set_paused(true);
         Ok(PendingReplay {
             log,
+            source,
             seeds,
             through,
             packages: Arc::clone(packages),

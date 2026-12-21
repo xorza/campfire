@@ -12,7 +12,6 @@ use campfire_host::Hosting;
 use campfire_host::JournalWatch;
 use campfire_host::MatchConsole;
 use campfire_host::Reports;
-use campfire_host::SessionDir;
 use campfire_host::WorkerFaults;
 use campfire_math::TickRate;
 use campfire_net_link::{LinkOf, LinkSystems};
@@ -186,7 +185,7 @@ impl Plugin for SimServerPlugin {
         );
         app.add_systems(
             Last,
-            SessionDir::publish_reports
+            Reports::publish
                 .after(JournalWatch::flush)
                 .run_if(resource_exists::<Reports>),
         );

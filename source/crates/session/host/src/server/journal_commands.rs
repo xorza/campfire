@@ -24,7 +24,13 @@ impl JournalCommands {
         }
         match command {
             JournalCommand::Save => Checkpoints::save(world),
-            JournalCommand::LoadLatest => Checkpoints::load_latest(world),
+            JournalCommand::LoadLatest => {
+                let taken = Checkpoints::load_latest(world)?;
+                if taken == JournalTaken::Loaded {
+                    Reports::loaded(world);
+                }
+                Ok(taken)
+            }
             JournalCommand::Report(key) => {
                 Reports::take(world, key)?;
                 Ok(JournalTaken::Planned)

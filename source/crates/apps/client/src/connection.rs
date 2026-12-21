@@ -98,10 +98,19 @@ impl Connection {
                 Self::host(data, packages, HostedLobby { lobby, waits, port })
             }
             PlayedServer::Replay {
-                log, through, data, ..
+                log,
+                source,
+                through,
+                data,
+                ..
             } => {
                 let data = Self::open_dir(&data)?;
-                let session = LocalSession::Replay(Box::new(LocalReplay { log: *log, through }));
+                let replay = LocalReplay {
+                    log: *log,
+                    source,
+                    through,
+                };
+                let session = LocalSession::Replay(Box::new(replay));
                 Ok(Self::open_local(&data, packages, session, console)?)
             }
         }

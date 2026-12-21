@@ -22,7 +22,6 @@ use crate::faults::WorkerFaults;
 use crate::faults::error::{SnapshotReadError, SnapshotWriteError};
 use crate::faults::fault::Fault;
 use crate::server::checkpoint_thread::{CheckpointThread, Returned};
-use crate::server::reports::Reports;
 use crate::server::snapshot_dir::SnapshotDir;
 
 /// A session's checkpoints on its server: the boundaries it checkpoints at, and the thread that
@@ -203,7 +202,6 @@ impl Checkpoints {
                 panic!("the log holds its own latest save")
             }
         }
-        Reports::loaded(world);
         world.remove_resource::<Self>();
         let mut base = StateDelta::default();
         world.track_again(&mut base);

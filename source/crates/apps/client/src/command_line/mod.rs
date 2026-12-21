@@ -99,6 +99,7 @@ pub(crate) enum PlayedServer {
     /// opens a report).
     Replay {
         log: Box<SessionLog>,
+        source: PathBuf,
         through: Tick,
         camera: ReportCamera,
         data: PathBuf,
@@ -414,7 +415,8 @@ impl Args {
         let report = path::absolute(report).map_err(ArgsError::ReportPath)?;
         let held = report.parent().and_then(Path::parent).map(Path::to_owned);
         let data = data.or(held).ok_or(ArgsError::ReportData)?;
-        let ReadReport { facts, log } = ReportDir::at(report).read().map_err(ArgsError::Report)?;
+        let dir = ReportDir::at(report);
+        let ReadReport { facts, log } = dir.read().map_err(ArgsError::Report)?;
         Ok(Self {
             bot: None,
             role: RoleArg::Watch { teams: Vec::new() },
@@ -423,6 +425,7 @@ impl Args {
             map: Some(facts.map),
             server: PlayedServer::Replay {
                 log: Box::new(log),
+                source: dir.log(),
                 through: facts.tick,
                 camera: facts.camera,
                 data,
