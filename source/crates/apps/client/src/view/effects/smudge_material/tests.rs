@@ -23,7 +23,7 @@ fn the_shader_composes_and_validates_with_what_lies_behind_and_draws_nothing_wit
     without.push(ShaderDefVal::UInt("MATERIAL_BIND_GROUP".into(), 3));
     let mut with = without.clone();
     with.push("VIEW_TRANSMISSION_TEXTURE".into());
-    let mut shaders = Shaders::new();
+    let mut shaders = Shaders::new(());
     let shader = include_str!("smudge.wesl");
     for (at, defs) in [(1, &without), (2, &with)] {
         let composed = shaders.compose(at, shader, SHADER, defs);

@@ -147,13 +147,91 @@ fn a_mark_stills_a_unit_of_its_tag_only_when_it_says_so() {
     );
 }
 
-/// The frame's fade over `world` after `ms` more milliseconds: the roots listed, and their fades.
+#[test]
+fn a_frames_new_roots_join_the_list_sorted_once_each_and_a_listed_one_flashes_in_place() {
+    // Roots 1 to 6, of 2 fades each, the flash's the last; 2 and 5 listed, of fades 0.5 and 0.25.
+    // The frame lists 6, 1 and 3, then 1 again flashing, 5 flashing and 4 twice, once flashing:
+    // 1, 3, 4 and 6 join, sorted, faded out, 1 and 4 flashing whole; 5 flashes in place.
+    // The list holds its roots sorted, whatever order that is; the fades are written here by
+    // root, and laid in the list's order.
+    let root = |at| Entity::from_raw_u32(at).unwrap();
+    let laid = |fades: [[f32; 2]; 6]| {
+        let mut by_root: Vec<(Entity, [f32; 2])> = (1..=6).map(root).zip(fades).collect();
+        by_root.sort_by_key(|&(root, _)| root);
+        let roots: Vec<Entity> = by_root.iter().map(|&(root, _)| root).collect();
+        (
+            roots,
+            by_root
+                .into_iter()
+                .flat_map(|(_, fades)| fades)
+                .collect::<Vec<f32>>(),
+        )
+    };
+    let mut held = [(root(2), [0.5, 0.0]), (root(5), [0.25, 0.0])];
+    held.sort_by_key(|&(root, _)| root);
+    let mut fading = FadingMarks {
+        roots: held.map(|(root, _)| root).to_vec(),
+        fades: held.iter().flat_map(|&(_, fades)| fades).collect(),
+        joining: Vec::new(),
+    };
+    for (at, flashes) in [
+        (6, false),
+        (1, false),
+        (3, false),
+        (1, true),
+        (5, true),
+        (4, false),
+        (4, true),
+    ] {
+        fading.joining.push((root(at), flashes));
+    }
+    fading.join(2);
+    let fades = [
+        [0.0, 1.0],
+        [0.5, 0.0],
+        [0.0, 0.0],
+        [0.0, 1.0],
+        [0.25, 1.0],
+        [0.0, 0.0],
+    ];
+    assert_eq!((fading.roots.clone(), fading.fades.clone()), laid(fades));
+    assert_eq!(fading.joining, []);
+    // A frame that lists only roots listed changes nothing but their flashes.
+    fading.joining.extend([(root(6), false), (root(2), true)]);
+    fading.join(2);
+    let fades = [
+        [0.0, 1.0],
+        [0.5, 1.0],
+        [0.0, 0.0],
+        [0.0, 1.0],
+        [0.25, 1.0],
+        [0.0, 0.0],
+    ];
+    assert_eq!((fading.roots.clone(), fading.fades.clone()), laid(fades));
+}
+
+/// The frame's fade over `world` after `ms` more milliseconds: the roots listed, which the list
+/// holds sorted, and their fades, each root's after the last's, here in the order the roots were
+/// spawned.
 fn faded(world: &mut World, ms: u64) -> (Vec<Entity>, Vec<f32>) {
     let mut time = world.resource_mut::<Time<ViewClock>>();
     time.advance_by(Duration::from_millis(ms));
     world.run_system_cached(TagMarksPlugin::fade).unwrap();
     let fading = world.resource::<FadingMarks>();
-    (fading.roots.clone(), fading.fades.clone())
+    assert!(fading.roots.is_sorted());
+    let slots = world.resource::<TagMarks>().slots();
+    let mut listed: Vec<_> = (fading.roots.iter().copied())
+        .zip(fading.fades.chunks(slots))
+        .collect();
+    listed.sort_by_key(|&(root, _)| root.index());
+    let roots = listed.iter().map(|&(root, _)| root).collect();
+    (
+        roots,
+        listed
+            .into_iter()
+            .flat_map(|(_, fades)| fades.to_vec())
+            .collect(),
+    )
 }
 
 #[test]
@@ -275,6 +353,6 @@ fn a_unit_flashes_as_the_player_selects_it_with_its_riders_and_none_held_selecte
     // The rider alone selected: it flashes again, as it was not selected before; the third's
     // flash gone, its mark shows, five eighths into its second: 18.75 steps up to 19, at 18.
     let alone = select(&mut world, &[ids[1]], 125);
-    assert_eq!(alone.0, [roots[2], roots[1]]);
+    assert_eq!(alone.0, [roots[1], roots[2]]);
     assert_eq!(tints(&world), [None, mark(2, 29), mark(0, 18)]);
 }

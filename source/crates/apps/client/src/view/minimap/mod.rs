@@ -1,7 +1,7 @@
 use std::num::NonZeroUsize;
 
 use bevy::app::{App, Plugin, PostStartup, Update};
-use bevy::asset::{Assets, Handle, RenderAssetUsages};
+use bevy::asset::{Assets, Handle, RenderAssetUsages, embedded_asset};
 use bevy::camera::visibility::Visibility;
 use bevy::camera::{Camera, Camera3d};
 use bevy::ecs::change_detection::{DetectChanges, DetectChangesMut, Ref};
@@ -22,8 +22,9 @@ use bevy::input::mouse::MouseButton;
 use bevy::math::{DVec2, Vec2, Vec3};
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::transform::components::GlobalTransform;
-use bevy::ui::widget::ImageNode;
 use bevy::ui::{Node, PositionType, RelativeCursorPosition, Val};
+use bevy::ui_render::UiMaterialPlugin;
+use bevy::ui_render::ui_material::MaterialNode;
 use campfire_client_files::{Minimap, RadarShown};
 use campfire_mode::MatchStage;
 use campfire_names::MatchNames;
@@ -46,6 +47,7 @@ use crate::view::fog::{FogSight, MatchFog};
 use crate::view::guise::Guise;
 use crate::view::match_colors::MatchColors;
 use crate::view::match_hud::MatchHud;
+use crate::view::minimap::minimap_material::{MinimapMaterial, ViewBox};
 use crate::view::minimap::radar_events::{AttackMarked, EventTime, RadarEvents};
 use crate::view::minimap::terrain_raster::TerrainRaster;
 use crate::view::worn::{ChangedWorn, Worn};
@@ -78,12 +80,17 @@ struct Frame {
     size: Vec2,
 }
 
-/// The minimap as the client shows it: its look, its image, which it writes again as what it
-/// draws changes, its radar, and each cell's fog cell, once the fog loaded.
+/// The minimap as the client shows it: its look, its two layers, each written again as what it
+/// draws changes, and the material that shows them under the camera's view, its radar, and each
+/// cell's fog cell, once the fog loaded.
 #[derive(Resource, Debug)]
 pub(crate) struct MinimapView {
     look: Minimap,
-    image: Handle<Image>,
+    /// The terrain, lit by the fog.
+    ground: Handle<Image>,
+    /// The units and the radar events' marks, each color multiplied by its alpha.
+    overlay: Handle<Image>,
+    material: Handle<MinimapMaterial>,
     radar: Radar,
     fog_cells: Vec<Option<usize>>,
     /// Who sees a unit of each type on the minimap, by the type's place.
@@ -118,6 +125,10 @@ const INSET_PX: f32 = 12.0;
 /// The color of the camera's view on the minimap.
 const VIEW: [u8; 3] = [255, 255, 255];
 
+/// The texels of a layer of the minimap: the bytes of sRGB colors, which its shader mixes as the
+/// original mixes them, and decodes once mixed.
+const LAYER_FORMAT: TextureFormat = TextureFormat::Rgba8Unorm;
+
 /// The units the minimap draws whose place, team, guise or owner changed, that died, or that
 /// entered a container, which draws no rider, since its last frame; those that left, lived again,
 /// came out of a container or lost their guise are read apart, as their parts went.
@@ -140,6 +151,8 @@ type ChangedUnits<'w, 's> = Query<
 
 impl Plugin for MinimapPlugin {
     fn build(&self, app: &mut App) {
+        embedded_asset!(app, "minimap.wesl");
+        app.add_plugins(UiMaterialPlugin::<MinimapMaterial>::default());
         app.add_message::<AttackMarked>();
         app.add_systems(PostStartup, MinimapView::spawn.before(ClientLoad::drop));
         app.add_systems(
@@ -153,7 +166,9 @@ impl Plugin for MinimapPlugin {
                 RadarEvents::hear.run_if(resource_exists::<MatchRate>),
                 RadarEvents::hear_beacons,
                 RadarEvents::hear_cues,
-                MinimapView::draw,
+                MinimapView::shade_ground,
+                MinimapView::draw_overlay,
+                MinimapView::frame,
                 MinimapView::click,
                 RadarEvents::view_last.run_if(InputMap::on(&[Act::ViewEvent])),
             )
@@ -183,8 +198,8 @@ impl MinimapGround {
         }
     }
 
-    /// Draws the unit at `point` of the ground on `texels`, a square of `dot` cells in `color`;
-    /// none of one past the minimap.
+    /// Draws the unit at `point` of the ground on `texels`, a square of `dot` cells in `color`,
+    /// whole; none of one past the minimap.
     fn unit(&self, texels: &mut [u8], point: Vec2, dot: usize, color: [u8; 3]) {
         if let Some(cell) = self.frame.cell_of(self.side, point) {
             square(texels, self.side, cell, dot, color);
@@ -267,16 +282,6 @@ impl Frame {
         };
         Some([cell(enters), cell(leaves)])
     }
-
-    /// Draws the outline through `corners`, in turn round it, on `texels`, a grid of `side` cells
-    /// across, in `color`: each side's part within the grid.
-    fn outline(self, texels: &mut [u8], side: usize, corners: [Vec2; 4], color: [u8; 3]) {
-        for at in 0..4 {
-            if let Some([from, to]) = self.clip(side, corners[at], corners[(at + 1) % 4]) {
-                line(texels, side, from, to, fill(color));
-            }
-        }
-    }
 }
 
 #[expect(
@@ -284,12 +289,16 @@ impl Frame {
     reason = "a Bevy query names its data and its filters in one type"
 )]
 impl MinimapView {
-    /// Spawns the minimap's node, hidden, its image, of the HUD's look, and its ground, all of the
-    /// map's until the match's play area comes, on a map whose terrain gave its raster.
+    /// Spawns the minimap's node, hidden, its layers and its material, of the HUD's look, and its
+    /// ground, all of the map's until the match's play area comes, on a map whose terrain gave its
+    /// raster.
     fn spawn(
         (raster, hud): (Option<Res<'_, TerrainRaster>>, Option<Res<'_, MatchHud>>),
         (load, origins): (Res<'_, ClientLoad>, Res<'_, TypeOriginBook>),
-        mut images: ResMut<'_, Assets<Image>>,
+        (mut images, mut materials): (
+            ResMut<'_, Assets<Image>>,
+            ResMut<'_, Assets<MinimapMaterial>>,
+        ),
         mut commands: Commands<'_, '_>,
     ) {
         let Some(raster) = raster else {
@@ -303,15 +312,23 @@ impl MinimapView {
             height: side,
             depth_or_array_layers: 1,
         };
-        let mut image = Image::new_fill(
-            size,
-            TextureDimension::D2,
-            &[0, 0, 0, u8::MAX],
-            TextureFormat::Rgba8UnormSrgb,
-            RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
-        );
-        image.sampler = ImageSampler::nearest();
-        let image = images.add(image);
+        let mut layer = |fill: [u8; 4]| {
+            let mut image = Image::new_fill(
+                size,
+                TextureDimension::D2,
+                &fill,
+                LAYER_FORMAT,
+                RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
+            );
+            image.sampler = ImageSampler::nearest();
+            images.add(image)
+        };
+        let (ground_layer, overlay) = (layer([0, 0, 0, u8::MAX]), layer([0; 4]));
+        let material = materials.add(MinimapMaterial {
+            ground: ground_layer.clone(),
+            overlay: overlay.clone(),
+            view: ViewBox::NONE,
+        });
         commands.spawn((
             Node {
                 position_type: PositionType::Absolute,
@@ -321,7 +338,7 @@ impl MinimapView {
                 height: Val::Px(SIDE_PX),
                 ..Node::default()
             },
-            ImageNode::new(image.clone()),
+            MaterialNode(material.clone()),
             RelativeCursorPosition::default(),
             Visibility::Hidden,
             PanelRoot,
@@ -342,7 +359,9 @@ impl MinimapView {
         commands.insert_resource(RadarEvents::new(&look));
         commands.insert_resource(Self {
             look,
-            image,
+            ground: ground_layer,
+            overlay,
+            material,
             radar,
             fog_cells: Vec::new(),
             shown,
@@ -419,67 +438,23 @@ impl MinimapView {
         node.into_inner().set_if_neq(visibility);
     }
 
-    /// Writes the minimap's image again: the terrain, darkened by the fog, each unit its player's
-    /// team sees as a square of its team's color, the marks of its events, and the camera's view
-    /// on the ground. It writes only as one of those changes, as a tick passes while a mark shows
-    /// or after the last went, or as it shows again: an image written changes its texture, which
-    /// the renderer uploads whole.
-    fn draw(
+    /// Writes the minimap's terrain again, darkened by the fog as its player sees it, as the ground,
+    /// the fog, or what its player sees or explored changes, or as it shows again: a layer written
+    /// changes its texture, which the renderer uploads whole.
+    fn shade_ground(
         (ground, fog): (Res<'_, MinimapGround>, Option<Res<'_, MatchFog>>),
         mut view: ResMut<'_, Self>,
         mut images: ResMut<'_, Assets<Image>>,
         own: OwnPlayer<'_, '_>,
-        (units, changed, mut gone, mut revived, (mut out, mut bare)): (
-            Query<
-                '_,
-                '_,
-                (&Position, Worn, &UnitType, Option<&Owner>),
-                (Without<Dead>, Allow<Unpredicted>),
-            >,
-            ChangedUnits<'_, '_>,
-            RemovedComponents<'_, '_, Position>,
-            RemovedComponents<'_, '_, Dead>,
-            (
-                RemovedComponents<'_, '_, Disabled>,
-                RemovedComponents<'_, '_, Guise>,
-            ),
-        ),
-        (colors, camera): (
-            Res<'_, MatchColors>,
-            Single<'_, '_, (Ref<'_, Camera>, Ref<'_, GlobalTransform>), With<Camera3d>>,
-        ),
-        (node, events, tick, rate, mut marked): (
-            Single<'_, '_, Ref<'_, Visibility>, With<MinimapNode>>,
-            Res<'_, RadarEvents>,
-            Res<'_, SimTick>,
-            Option<Res<'_, MatchRate>>,
-            Local<'_, bool>,
-        ),
+        node: Single<'_, '_, Ref<'_, Visibility>, With<MinimapNode>>,
     ) {
-        // Each frame reads every reader of the units that left, lived again or came out, so a
-        // frame that shows again reads none of before.
-        let removed =
-            gone.read().count() + revived.read().count() + out.read().count() + bare.read().count();
-        let units_changed = removed > 0 || !changed.is_empty();
         if **node == Visibility::Hidden {
             return;
         }
         let (seen, explored) = (own.seen_cells(), own.explored_cells());
-        let (camera, place) = &*camera;
-        let time = rate.map(|rate| EventTime {
-            now: tick.start(),
-            rate: *rate,
-        });
-        let shows = time.is_some_and(|time| events.shows(time));
         let changed = node.is_changed()
             || ground.is_changed()
-            || events.is_changed()
-            || ((shows || *marked) && tick.is_changed())
-            || units_changed
-            || colors.is_changed()
             || fog.as_ref().is_some_and(DetectChanges::is_changed)
-            || camera.is_changed()
-            || place.is_changed()
             || seen.as_ref().is_some_and(DetectChanges::is_changed)
             || explored.as_ref().is_some_and(DetectChanges::is_changed);
         if !changed {
@@ -487,10 +462,8 @@ impl MinimapView {
         }
         let side = ground.side;
         let Self {
-            image,
+            ground: layer,
             fog_cells,
-            look,
-            shown,
             ..
         } = &mut *view;
         if fog_cells.is_empty()
@@ -509,23 +482,93 @@ impl MinimapView {
                 explored: explored.as_deref().map_or(&none, ExploredCells::cells),
             },
         };
-        let Some(mut target) = images.get_mut(&*image) else {
+        let Some(mut target) = images.get_mut(&*layer) else {
             return;
         };
-        let texels = target.data.as_mut().expect("a minimap holds its texels");
+        let texels = target
+            .data
+            .as_mut()
+            .expect("a minimap's layer holds its texels");
         let light = fog.as_deref().map(|fog| FogLight {
             fog,
             sight,
             cells: fog_cells,
         });
         ground.terrain(texels, light);
+    }
+
+    /// Writes the minimap's overlay again: each unit its player's team sees as a square of its
+    /// team's color, and the marks of its events, as one of those changes, as a tick passes while
+    /// a mark shows or after the last went, or as it shows again.
+    fn draw_overlay(
+        (ground, fog): (Res<'_, MinimapGround>, Option<Res<'_, MatchFog>>),
+        view: Res<'_, Self>,
+        mut images: ResMut<'_, Assets<Image>>,
+        own: OwnPlayer<'_, '_>,
+        (units, changed, mut gone, mut revived, (mut out, mut bare)): (
+            Query<
+                '_,
+                '_,
+                (&Position, Worn, &UnitType, Option<&Owner>),
+                (Without<Dead>, Allow<Unpredicted>),
+            >,
+            ChangedUnits<'_, '_>,
+            RemovedComponents<'_, '_, Position>,
+            RemovedComponents<'_, '_, Dead>,
+            (
+                RemovedComponents<'_, '_, Disabled>,
+                RemovedComponents<'_, '_, Guise>,
+            ),
+        ),
+        colors: Res<'_, MatchColors>,
+        (node, events, tick, rate, mut marked): (
+            Single<'_, '_, Ref<'_, Visibility>, With<MinimapNode>>,
+            Res<'_, RadarEvents>,
+            Res<'_, SimTick>,
+            Option<Res<'_, MatchRate>>,
+            Local<'_, bool>,
+        ),
+    ) {
+        // Each frame reads every reader of the units that left, lived again or came out, so a
+        // frame that shows again reads none of before.
+        let removed =
+            gone.read().count() + revived.read().count() + out.read().count() + bare.read().count();
+        let units_changed = removed > 0 || !changed.is_empty();
+        if **node == Visibility::Hidden {
+            return;
+        }
+        let seen = own.seen_cells();
+        let time = rate.map(|rate| EventTime {
+            now: tick.start(),
+            rate: *rate,
+        });
+        let shows = time.is_some_and(|time| events.shows(time));
+        let changed = node.is_changed()
+            || ground.is_changed()
+            || events.is_changed()
+            || ((shows || *marked) && tick.is_changed())
+            || units_changed
+            || colors.is_changed()
+            || fog.as_ref().is_some_and(DetectChanges::is_changed)
+            || seen.as_ref().is_some_and(DetectChanges::is_changed);
+        if !changed {
+            return;
+        }
+        let Some(mut target) = images.get_mut(&view.overlay) else {
+            return;
+        };
+        let texels = target
+            .data
+            .as_mut()
+            .expect("a minimap's layer holds its texels");
+        texels.fill(0);
         let seen = seen.as_deref().map(SeenCells::cells);
         let own = own.player_slot();
-        let dot = NonZeroUsize::from(look.dot).get();
+        let dot = NonZeroUsize::from(view.look.dot).get();
         for (position, worn, &unit_type, owner) in &units {
             let unit_type = worn.type_drawn(unit_type);
             let mine = owner.is_some_and(|owner| Some(owner.player_slot()) == own);
-            let drawn = match shown.get(unit_type.index()).copied() {
+            let drawn = match view.shown.get(unit_type.index()).copied() {
                 Some(RadarShown::Everyone) | None => true,
                 Some(RadarShown::Owner) => mine,
                 Some(RadarShown::Never) => false,
@@ -549,8 +592,26 @@ impl MinimapView {
             events.draw(texels, &ground, time);
         }
         *marked = shows;
-        if let Some(corners) = view_corners(camera, place) {
-            ground.frame.outline(texels, side, corners, VIEW);
+    }
+
+    /// Lays the camera's view on the minimap's material, as the camera or the ground changes: a
+    /// uniform, so a camera that moves writes no layer.
+    fn frame(
+        (view, ground): (Res<'_, Self>, Res<'_, MinimapGround>),
+        camera: Single<'_, '_, (Ref<'_, Camera>, Ref<'_, GlobalTransform>), With<Camera3d>>,
+        mut materials: ResMut<'_, Assets<MinimapMaterial>>,
+    ) {
+        let (camera, place) = &*camera;
+        if !(ground.is_changed() || camera.is_changed() || place.is_changed()) {
+            return;
+        }
+        let corners = view_corners(camera, place);
+        let view_box = ViewBox::of(ground.frame, ground.side, corners);
+        let held = materials.get(&view.material).map(|material| material.view);
+        if held.is_some_and(|held| held != view_box)
+            && let Some(mut material) = materials.get_mut(&view.material)
+        {
+            material.view = view_box;
         }
     }
 
@@ -621,25 +682,21 @@ fn view_corners(camera: &Camera, place: &GlobalTransform) -> Option<[Vec2; 4]> {
     Some(points)
 }
 
-/// A paint of a line in `color`.
-fn fill(color: [u8; 3]) -> impl FnMut(&mut [u8], f32) {
-    move |texel, _| texel.copy_from_slice(&color)
-}
-
-/// Fills a square of `dot` cells at `cell` of `texels`, `side` cells across, with `color`.
+/// Fills a square of `dot` cells at `cell` of `texels`, `side` cells across, with `color`, whole.
 fn square(texels: &mut [u8], side: usize, [column, row]: [usize; 2], dot: usize, color: [u8; 3]) {
+    let [red, green, blue] = color;
     for near_row in row..(row + dot).min(side) {
         for near in column..(column + dot).min(side) {
             let at = (near_row * side + near) * 4;
-            texels[at..at + 3].copy_from_slice(&color);
+            texels[at..at + 4].copy_from_slice(&[red, green, blue, u8::MAX]);
         }
     }
 }
 
 /// Paints the line from cell `from` to cell `to` of `texels`, both cells of its grid of `side`
 /// cells across, as Bresenham steps it: one cell more than the longer of its two spans, so at most
-/// `side` cells, each between its ends. `paint` takes each cell's color and its share of the way
-/// from `from`, 0 there and 1 at `to`.
+/// `side` cells, each between its ends. `paint` takes each cell's color and alpha and its share of
+/// the way from `from`, 0 there and 1 at `to`.
 fn line(
     texels: &mut [u8],
     side: usize,
@@ -660,7 +717,7 @@ fn line(
         } else {
             step as f32 / steps as f32
         };
-        paint(&mut texels[at..at + 3], share);
+        paint(&mut texels[at..at + 4], share);
         step += 1;
     };
     let [mut x, mut y] = from;
@@ -691,6 +748,7 @@ fn line(
     write(to);
 }
 
+mod minimap_material;
 pub(super) mod radar_events;
 pub(super) mod terrain_raster;
 

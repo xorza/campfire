@@ -37,7 +37,7 @@ fn the_bars_leave_a_view_of_sixteen_to_nine() {
 
 #[test]
 fn the_grays_shader_is_valid() {
-    let mut shaders = Shaders::new();
+    let mut shaders = Shaders::new(());
     let shader = include_str!("gray.wesl");
     let composed = shaders.compose(1, shader, gray_view::SHADER, &[]);
     assert!(composed.is_ok(), "{composed:?}");

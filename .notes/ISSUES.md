@@ -19,6 +19,7 @@ The issue log: every open problem of the project, under the step it waits for. T
 ## Ready
 
 - **Build.** The workspace's patch of `bevy_replicon` names `https://github.com/xorza/bevy_replicon` at `39ec0a23`, a repository GitHub no longer serves, so a machine with no clone of it in cargo's cache, as CI's macOS runner, fails to load the workspace.
+- **Checks.** The Zero Hour check's bench loads the import of `~/zh-package` before criterion's filter takes its ids, so `cargo benches --exact` of another crate's bench fails when that import is older than the importer's output.
 - **Net.** `campfire-net-stepper` calls `EndpointPieces::plain_server` and `plain_client`, which `campfire-net-packets` builds only with its `internals` feature, and its manifest does not enable that feature: a build that leaves the feature off, as `cargo xtask test --in campfire-net-prediction` does, fails to compile the stepper.
 - **Script.** `PendingCalls::answered` removes its answered calls from the front of a `Vec`, which moves every call that waits, at most a whole queue a tick.
 - **Units.** A build's location in the world is named a place, against 02-engine-core.md, A place is a position in an ordered whole: `OrderRefs::Place` and its `QueuedPlace`, `LoadedPlace` and `GroundLocation`, `BuildPlaces`, `PlaceSearch`, and the `place` of `RefMap`.

@@ -48,11 +48,14 @@ struct ResolvedMark {
 /// frame's fade visits alone: each one's root, and how far each mark has faded in for it, from 0
 /// to 1, or the share left to a mark's next blink, 1 as one comes and 0 for no more, a value of
 /// each mark, by the marks' places, then the share of the flash left, for each root, in the roots'
-/// order. A unit is listed once, so it holds a root of each drawn unit at most.
+/// order. A unit is listed once, so it holds a root of each drawn unit at most, sorted, so a
+/// frame's new roots join in one merge however many there are.
 #[derive(Resource, Debug, Default)]
 struct FadingMarks {
     roots: Vec<Entity>,
     fades: Vec<f32>,
+    /// The roots a frame lists, each with whether it flashes, a buffer kept between frames.
+    joining: Vec<(Entity, bool)>,
 }
 
 /// What a selection's flash reads: the units by their ids, their drawings and their riders.
@@ -142,8 +145,8 @@ impl TagMarksPlugin {
             return;
         }
         for (tags, drawing) in &tagged {
-            if marks.holds(tags.tags) && !fading.roots.contains(&drawing.root()) {
-                fading.join(drawing.root(), slots);
+            if marks.holds(tags.tags) {
+                fading.joining.push((drawing.root(), false));
             }
         }
         if let Some(marked) = marked.filter(|_| marks.flash.is_some())
@@ -160,20 +163,21 @@ impl TagMarksPlugin {
                 .chain(riders)
                 .filter_map(|unit| drawings.get(unit).ok())
             {
-                fading.flash(drawing.root(), slots);
+                fading.joining.push((drawing.root(), true));
             }
             flashed.clear();
             flashed.extend_from_slice(marked.units());
         }
+        fading.join(slots);
         if fading.roots.is_empty() {
             return;
         }
         let seconds = time.delta_secs();
         let fading = &mut *fading;
-        let mut at = 0;
-        while at < fading.roots.len() {
-            let Ok((&DrawingOf(unit), models)) = roots.get(fading.roots[at]) else {
-                fading.leave(at, slots);
+        let mut kept = 0;
+        for at in 0..fading.roots.len() {
+            let root = fading.roots[at];
+            let Ok((&DrawingOf(unit), models)) = roots.get(root) else {
                 continue;
             };
             // A unit the client no longer holds, or that holds no tags, holds no marked one.
@@ -189,43 +193,64 @@ impl TagMarksPlugin {
                 }
             }
             if tint.is_none() && !marks.holds(tags) {
-                fading.leave(at, slots);
-            } else {
-                at += 1;
+                continue;
             }
+            fading.roots[kept] = root;
+            fading
+                .fades
+                .copy_within(at * slots..(at + 1) * slots, kept * slots);
+            kept += 1;
         }
+        fading.roots.truncate(kept);
+        fading.fades.truncate(kept * slots);
     }
 }
 
 impl FadingMarks {
-    /// Lists `root`, each of its `slots` marks and its flash faded out.
-    fn join(&mut self, root: Entity, slots: usize) {
-        self.roots.push(root);
-        self.fades.resize(self.roots.len() * slots, 0.0);
-    }
-
-    /// Flashes `root`, of `slots` fades, its flash the last, whole, listing it unless it is.
-    fn flash(&mut self, root: Entity, slots: usize) {
-        let listed = self.roots.iter().position(|&listed| listed == root);
-        let at = listed.unwrap_or_else(|| {
-            self.join(root, slots);
-            self.roots.len() - 1
+    /// Lists each root of the frame's `joining`, of `slots` fades, each of its marks and its flash
+    /// faded out, unless it is listed, and flashes each that flashes, whole, its flash the last
+    /// fade: the new roots sorted and merged into the list in one pass from its end.
+    fn join(&mut self, slots: usize) {
+        let Self {
+            roots,
+            fades,
+            joining,
+        } = self;
+        joining.sort_unstable_by_key(|&(root, _)| root);
+        joining.dedup_by(|later, kept| {
+            let same = later.0 == kept.0;
+            kept.1 |= same && later.1;
+            same
         });
-        self.fades[(at + 1) * slots - 1] = 1.0;
-    }
-
-    /// Takes the root at `at` and its `slots` fades off the list, the last root in its place.
-    fn leave(&mut self, at: usize, slots: usize) {
-        debug_assert_eq!(
-            self.fades.len(),
-            self.roots.len() * slots,
-            "a fade of each mark"
-        );
-        self.roots.swap_remove(at);
-        let last = self.roots.len();
-        self.fades
-            .copy_within(last * slots..(last + 1) * slots, at * slots);
-        self.fades.truncate(last * slots);
+        joining.retain(|&(root, flashes)| match roots.binary_search(&root) {
+            Ok(at) => {
+                if flashes {
+                    fades[(at + 1) * slots - 1] = 1.0;
+                }
+                false
+            }
+            Err(_) => true,
+        });
+        let (mut read, mut write) = (roots.len(), roots.len() + joining.len());
+        roots.resize(write, Entity::PLACEHOLDER);
+        fades.resize(write * slots, 0.0);
+        for &(root, flashes) in joining.iter().rev() {
+            while read > 0 && roots[read - 1] > root {
+                read -= 1;
+                write -= 1;
+                roots[write] = roots[read];
+                fades.copy_within(read * slots..(read + 1) * slots, write * slots);
+            }
+            write -= 1;
+            roots[write] = root;
+            let held = &mut fades[write * slots..(write + 1) * slots];
+            held.fill(0.0);
+            if flashes {
+                held[slots - 1] = 1.0;
+            }
+        }
+        debug_assert_eq!(read, write, "the old roots before the first new stay");
+        joining.clear();
     }
 }
 

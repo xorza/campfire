@@ -353,7 +353,10 @@ impl RadarEvents {
                 let color: [f32; 4] =
                     std::array::from_fn(|channel| first[channel].lerp(second[channel], share));
                 let alpha = color[3] / 255.0 * faded;
-                for (drawn, &over) in texel.iter_mut().zip(&color[..3]) {
+                // Laid over what the overlay holds, each color multiplied by its alpha: whole of
+                // its own color at its alpha, and of what lies under at what that leaves.
+                let over = [color[0], color[1], color[2], 255.0];
+                for (drawn, &over) in texel.iter_mut().zip(&over) {
                     *drawn = f32::from(*drawn).lerp(over, alpha).round() as u8;
                 }
             });

@@ -54,37 +54,21 @@ fn a_segment_is_cut_at_the_grids_edge_before_it_becomes_cells() {
     ] {
         assert_eq!(frame.clip(side, from, to), None, "{from} to {to}");
     }
-    // An outline with a corner 10⁹ m away draws the texels of the same outline cut by hand
-    // where its two sides leave the grid: from (320, 100) and (320, 540) toward (10⁹, 320), a
-    // rise of 220 m over 10⁹ m, they leave at the east edge 2 × 10⁻⁴ m short of their rows.
-    let lit = |corners: [Vec2; 4]| {
-        let mut texels = vec![0; side * side * 4];
-        frame.outline(&mut texels, side, corners, [9, 9, 9]);
-        let lit: Vec<usize> = (0..side * side).filter(|&at| texels[at * 4] == 9).collect();
-        lit
-    };
-    let [north, south, inner] = [(320.0, 100.0), (320.0, 540.0), (100.0, 320.0)].map(Vec2::from);
-    let whole = lit([north, east, south, inner]);
-    let mut texels = vec![0; side * side * 4];
-    for (from, to) in [
-        ([32, 10], [63, 10]),
-        ([63, 53], [32, 54]),
-        ([32, 54], [10, 32]),
-        ([10, 32], [32, 10]),
-    ] {
-        line(&mut texels, side, from, to, fill([9, 9, 9]));
-    }
-    let cut: Vec<usize> = (0..side * side).filter(|&at| texels[at * 4] == 9).collect();
-    assert_eq!(whole, cut);
+}
+
+/// A paint of a line in `color`, whole.
+pub(super) fn fill(color: [u8; 3]) -> impl FnMut(&mut [u8], f32) {
+    move |texel, _| texel.copy_from_slice(&[color[0], color[1], color[2], u8::MAX])
 }
 
 #[test]
 fn a_square_and_a_line_fill_their_cells_within_the_grid() {
     let mut texels = vec![0; 4 * 4 * 4];
     let lit = |texels: &[u8]| -> Vec<usize> { (0..16).filter(|&at| texels[at * 4] == 9).collect() };
-    // A square of 2 at the last column is cut at the grid's edge.
+    // A square of 2 at the last column is cut at the grid's edge, its texels whole.
     square(&mut texels, 4, [3, 1], 2, [9, 9, 9]);
     assert_eq!(lit(&texels), [7, 11]);
+    assert_eq!(texels[7 * 4..8 * 4], [9, 9, 9, 255]);
     // A line along a row fills its cells from end to end, either way; one down a diagonal steps
     // a cell each; one of one cell fills it.
     for (from, to, cells) in [
@@ -107,26 +91,48 @@ fn a_square_and_a_line_fill_their_cells_within_the_grid() {
 }
 
 #[test]
-fn the_minimap_writes_its_image_only_as_what_it_draws_changes() {
-    // A minimap of 2 × 2 cells of one color, no fog and no unit, its texels zeroed after each
-    // frame: a frame that changes nothing writes none, and a camera that moves, or a unit that
-    // dies or lives again, writes them all.
+fn the_minimap_writes_each_layer_only_as_what_it_draws_changes_and_a_camera_none() {
+    // A minimap of 2 × 2 cells of one color, no fog and no unit, its layers' texels zeroed after
+    // each frame: a frame that changes nothing writes neither, nor does a camera that moves, whose
+    // view, of a camera of no viewport, meets no ground; a unit that dies or lives again writes the
+    // overlay alone, cleared, as no unit stands on it.
     let mut app = test_app::view();
     app.init_asset::<Image>();
-    app.add_systems(Update, MinimapView::draw);
+    app.init_asset::<MinimapMaterial>();
+    app.add_systems(
+        Update,
+        (
+            MinimapView::shade_ground,
+            MinimapView::draw_overlay,
+            MinimapView::frame,
+        )
+            .chain(),
+    );
     let size = Extent3d {
         width: 2,
         height: 2,
         depth_or_array_layers: 1,
     };
-    let blank = Image::new_fill(
-        size,
-        TextureDimension::D2,
-        &[0; 4],
-        TextureFormat::Rgba8UnormSrgb,
-        RenderAssetUsages::MAIN_WORLD,
-    );
-    let image = app.world_mut().resource_mut::<Assets<Image>>().add(blank);
+    let blank = || {
+        Image::new_fill(
+            size,
+            TextureDimension::D2,
+            &[0; 4],
+            LAYER_FORMAT,
+            RenderAssetUsages::MAIN_WORLD,
+        )
+    };
+    let mut images = app.world_mut().resource_mut::<Assets<Image>>();
+    let (ground, overlay) = (images.add(blank()), images.add(blank()));
+    let material = MinimapMaterial {
+        ground: ground.clone(),
+        overlay: overlay.clone(),
+        view: ViewBox::NONE,
+    };
+    let material = app
+        .world_mut()
+        .resource_mut::<Assets<MinimapMaterial>>()
+        .add(material);
     app.insert_resource(MinimapGround {
         side: 2,
         frame: Frame {
@@ -137,7 +143,9 @@ fn the_minimap_writes_its_image_only_as_what_it_draws_changes() {
     });
     app.insert_resource(MinimapView {
         look: Minimap::default(),
-        image: image.clone(),
+        ground: ground.clone(),
+        overlay: overlay.clone(),
+        material: material.clone(),
         radar: Radar::None,
         fog_cells: Vec::new(),
         shown: Vec::new(),
@@ -148,41 +156,67 @@ fn the_minimap_writes_its_image_only_as_what_it_draws_changes() {
         .spawn((Camera3d::default(), GlobalTransform::default()))
         .id();
     app.world_mut().spawn((Visibility::Inherited, MinimapNode));
+    // The texels each layer was written with in a frame, none for one not written, each then
+    // marked unwritten by a byte no write leaves, 7.
     let written = |app: &mut App| {
         app.update();
         let mut images = app.world_mut().resource_mut::<Assets<Image>>();
-        let mut target = images.get_mut(&image).unwrap();
-        let texels = target.data.as_mut().unwrap();
-        let drawn = texels.clone();
-        texels.fill(0);
-        drawn
+        [&ground, &overlay].map(|layer| {
+            let mut target = images.get_mut(layer).unwrap();
+            let texels = target.data.as_mut().unwrap();
+            let drawn = (texels[..] != [7; 16]).then(|| texels.clone());
+            texels.fill(7);
+            drawn
+        })
     };
-    assert_eq!(written(&mut app), [200, 100, 50, 255].repeat(4));
-    assert_eq!(written(&mut app), [0; 16]);
+    let lit = Some([200, 100, 50, 255].repeat(4));
+    let clear = Some(vec![0; 16]);
+    assert_eq!(written(&mut app), [lit.clone(), clear.clone()]);
+    assert_eq!(written(&mut app), [None, None]);
+    let view = |app: &App| {
+        app.world()
+            .resource::<Assets<MinimapMaterial>>()
+            .get(&material)
+            .unwrap()
+            .view
+    };
+    assert_eq!(view(&app), ViewBox::NONE);
     app.world_mut()
         .entity_mut(camera)
         .insert(GlobalTransform::from_xyz(1.0, 0.0, 0.0));
-    assert_eq!(written(&mut app), [200, 100, 50, 255].repeat(4));
+    assert_eq!(written(&mut app), [None, None]);
     let unit = app.world_mut().spawn(Dead).id();
-    assert_eq!(written(&mut app), [200, 100, 50, 255].repeat(4));
-    assert_eq!(written(&mut app), [0; 16]);
+    assert_eq!(written(&mut app), [None, clear.clone()]);
+    assert_eq!(written(&mut app), [None, None]);
     app.world_mut().entity_mut(unit).remove::<Dead>();
-    assert_eq!(written(&mut app), [200, 100, 50, 255].repeat(4));
-    // A unit that enters a container, which draws no rider, writes them all, as one that comes
+    assert_eq!(written(&mut app), [None, clear.clone()]);
+    // A unit that enters a container, which draws no rider, writes the overlay, as one that comes
     // out does.
-    assert_eq!(written(&mut app), [0; 16]);
+    assert_eq!(written(&mut app), [None, None]);
     app.world_mut().entity_mut(unit).insert(Disabled);
-    assert_eq!(written(&mut app), [200, 100, 50, 255].repeat(4));
-    assert_eq!(written(&mut app), [0; 16]);
+    assert_eq!(written(&mut app), [None, clear.clone()]);
+    assert_eq!(written(&mut app), [None, None]);
     app.world_mut().entity_mut(unit).remove::<Disabled>();
-    assert_eq!(written(&mut app), [200, 100, 50, 255].repeat(4));
-    // A unit that leaves in the frame another lives again writes them once: the frame reads both,
+    assert_eq!(written(&mut app), [None, clear.clone()]);
+    // A unit that leaves in the frame another lives again writes it once: the frame reads both,
     // so the next writes none.
     let placed = app.world_mut().spawn(Position::from(SimVec3::ZERO)).id();
     app.world_mut().entity_mut(unit).insert(Dead);
-    assert_eq!(written(&mut app), [200, 100, 50, 255].repeat(4));
+    assert_eq!(written(&mut app), [None, clear.clone()]);
     app.world_mut().entity_mut(placed).remove::<Position>();
     app.world_mut().entity_mut(unit).remove::<Dead>();
-    assert_eq!(written(&mut app), [200, 100, 50, 255].repeat(4));
-    assert_eq!(written(&mut app), [0; 16]);
+    assert_eq!(written(&mut app), [None, clear]);
+    assert_eq!(written(&mut app), [None, None]);
+    // A minimap shown again writes both.
+    let node = app
+        .world_mut()
+        .query_filtered::<Entity, With<MinimapNode>>()
+        .single(app.world())
+        .unwrap();
+    app.world_mut().entity_mut(node).insert(Visibility::Hidden);
+    assert_eq!(written(&mut app), [None, None]);
+    app.world_mut()
+        .entity_mut(node)
+        .insert(Visibility::Inherited);
+    assert_eq!(written(&mut app), [lit, Some(vec![0; 16])]);
 }

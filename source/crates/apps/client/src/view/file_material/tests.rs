@@ -183,7 +183,7 @@ fn the_shader_composes_and_validates_opaque_and_where_it_may_discard() {
     opaque.push(ShaderDefVal::UInt("MATERIAL_BIND_GROUP".into(), 3));
     let mut discards = opaque.clone();
     discards.push("MAY_DISCARD".into());
-    let mut shaders = Shaders::new();
+    let mut shaders = Shaders::new(());
     let shader = include_str!("file_material.wesl");
     for (at, defs) in [(1, &opaque), (2, &discards)] {
         let composed = shaders.compose(at, shader, SHADER, defs);

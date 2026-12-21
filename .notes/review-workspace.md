@@ -160,7 +160,7 @@ Each part's own decisions, with their sources, are in its section of Part 3. The
 
 The batches are those of Part 3, named `P<part>-B<n>`, in the order below. A batch keeps its part's files and items. Each batch ends as AGENTS.md's Workflow says: `cargo xtask check`, the tests of its packages, then `cargo xtask gate` before its commit. Waves go most impactful first. Within a wave, batches are independent unless an arrow says otherwise.
 
-5. **Deltas instead of rebuilds:** P14-B6, P14-B7, P09-B1, P08-B4, P08-B5, P08-B6.
+5. **Deltas instead of rebuilds:** P09-B1, P08-B4, P08-B5, P08-B6.
 6. **Types and one route:** P11-B2, P03-B3, P03-B4, P02-B3, P02-B4, P02-B5, P04-B3, P08-B7, P09-B2 → P09-B3, P09-B4, P12-B2, P12-B3, P12-B4, P12-B5, P13-B3, P13-B4, P13-B5, P13-B6, P14-B3, P14-B5, P06-B3, P14-B9.
 7. **Granularity and layout:** P06-B4, P14-B4, P12-B6 → P12-B7, P12-B8, P12-B9, P12-B10, P13-B7, P13-B8, P13-B9, P13-B10, P15-B4 → P15-B5, P02-B6, P07-B6, P05-B4.
 8. **Small items:** P01-B1, P01-B2, P01-B3, P02-B7, P02-B8, P03-B5, P04-B5, P04-B6, P04-B7, P06-B5, P07-B5, P09-B5, P09-B6, P09-B7, P10-B4, P11-B4, P14-B8, P15-B6, P12-B11.
@@ -189,6 +189,7 @@ The user took these, each folded into its part with its options refused; the fir
 
 ## Changed
 
+- **P14-B6, the minimap's layers.** The overlay is written as its units, their places or the radar's marks change, with no tick counter, as a counter would also hold back a tick's change; the view is the four sides of the camera's outline clipped to the grid, in texel centers with a mask of the sides shown, as the shader steps Bresenham's line between them, the drawing the old outline gave; and the layers are `Rgba8Unorm`, the shader decoding sRGB, as a UI material writes linear color.
 - **P10-B2, install-time facts.** The install asserts that the component registry holds the predicted component, rather than that the registry is sealed and adding its systems only where it holds it: `predict` takes a registration whose mode only a replication gives, so the component is always held, and one that is not is a logic error; the test is of that assert, as the stack's rollback tests already run the survey and the scan of each replicated component.
 - **P04-B4, income as a timed process.** The clock no longer keeps its own copy of the unit's owner, which only a poll needed and which its spawn always made empty, as a part is made before its unit holds its owner, so a snapshot of a unit spawned or changed after the tick's incomes failed its restore; the snapshots' data version rises with it. The capture's bonus is paid as the side changes, not in the tick's pass of incomes, and its test changes sides by `change_side`, the one route, whose existing case already holds a capture between two periods.
 - **P07-B4, one fog key per look kind.** The guard pins the sizes of the three keys, 48, 56 and 56 bytes against 80, as `Taken` is the run cache's own; and the spied seer's test takes the 64th team where it took the 101st, past the most teams the book lets a grid hold, which a set of 64 groups no longer serves.
@@ -236,6 +237,7 @@ The user took these, each folded into its part with its options refused; the fir
 
 ## Declined
 
+- **P14-B7, `unit_ring/mod.rs:60`, the ring pass gated by change (F12).** A gate lowers only the average: the frame whose selection or target changes still rebuilds every ring, and a gate on new drawings is a scan of every unit's `Drawing` each frame, more than the selection's sort it saves.
 - **P07-B3, vision's share follows what flipped.** The share's whole compare, OR and copy is a pass at memory speed over 3 × cells/64 words a player: about 280 word operations on a Zero Hour map, and 65,536 × 3 on the largest grid the book allows, about 1.5 MiB of traffic, an estimate of a hundred microseconds a player, on a grid that holds two teams at most; a record of the flipped words beside the counts would be a second record of change that a restore, a fog's rebuild, a new player and a team's change must each reset, on the cells each client receives, where an error shows nowhere.
 - **P05-B2, `TickBodies`, one read of the Move stage's bodies.** Its three reads take different units by a motion that changes within the stage: `plan_routes` and `steer` give and clear routes, and `steer` arrives walkers, so one snapshot at the stage's head would brake walkers on the motion of before; what the reads share, a body's place and layers, costs one end-layer lookup a unit, none on a map of no decks.
 - **P05-B2, the allocation audit of a party, a step aside and a static's removal (T1).** A crowd's walk on a pathing grid allocates in its 880th tick and its 3,350th, as the planner's open buckets and the walkers' routes each grow past a size they had not reached, which a budget of flat costs cannot name; both are in the issue log, and the audit waits for them.
@@ -3498,8 +3500,7 @@ The client is in good health where it was measured: the view's hot passes are ch
 1. **Production systems shaped for partial test apps.** Systems take `Option<Res<_>>` or a `resource_exists` run condition for a capability's part, against the design's module list, or for a resource every window end holds, so tests can skip it.
 2. **A queue hung on the wrong owner.** `ParticleRun` is also the frame's mailbox for sounds and shakes, so the sound systems take `ResMut<ParticleRun>`.
 3. **God systems with positional tuples.** `CommandPanelPlugin::show` takes 26 parameters, does 9 jobs and reads a query item by `.9`.
-4. **Whole redraws where one layer changed.** The minimap rebuilds and uploads its whole texture on any camera move or unit step.
-5. **One game's constants in generic code.** The corner panel and the power bar use Zero Hour's pixel sizes.
+4. **One game's constants in generic code.** The corner panel and the power bar use Zero Hour's pixel sizes.
 
 #### 2. Findings
 
@@ -3551,27 +3552,12 @@ The client is in good health where it was measured: the view's hot passes are ch
 - **F9** — `engine_text.rs:132-135` and `command_panel/mod.rs:664-679` — Resources (hot path). While a button is hovered, the tooltip is rebuilt every frame, and each `EngineText::write` allocates a `FluentArgs` plus one `String` per argument.
   - Cost: `ButtonTip::write` makes 2 to 4 calls, so about 3 to 8 allocations per frame while hovering. The rebuilt text is then compared and dropped by `ui_style::set_text` when unchanged.
 
-##### RC4 — Whole redraws where one layer changed
-
-- **F10** — `view/minimap/mod.rs:474-547` — Resources (compute and GPU upload). `MinimapView::draw` recomposes the whole texture and marks it modified (`images.get_mut`, `:512`) whenever any of these changes:
-  - the camera or its transform;
-  - any unit's `Position`, which happens every tick of a live match;
-  - fog, colors or events.
-
-  Each redraw relights `side²` texels, draws every unit's square and outlines the view box, followed by a full texture upload.
-  - Cost at the bench's side of 256 with 500 units: 65,536 texels relit, 500 squares and a 256 KiB upload per redraw.
-  - While the camera pans, that is every frame: about 30 MiB/s of uploads at 120 Hz.
-  - Zero Hour draws a static terrain image, refreshes its object overlay once every 6 frames (`OVERLAY_REFRESH_RATE`) and draws the view box as lines over them (GeneralsX `W3DRadar.cpp:62, 1509-1545`).
-- **F12** — `hud/unit_ring/mod.rs:60-131` — Resources. `UnitRing::mark` rebuilds, sorts and checks the wanted rings of the whole selection every frame, with no gate on `MarkedUnits` or the target changing.
-  - Cost: O(s log s) plus s index and drawing lookups per frame. Small, but it runs on every frame.
-- **F13** — `view/tag_marks/mod.rs:145` — Resources. `fading.roots.contains` is a linear scan per tagged unit, so a frame where many units' tags change (one EMP over an army) costs O(tagged × fading). `flashed` beside it is already searched by `binary_search`.
-
-##### RC5 — One game's constants in generic code
+##### RC4 — One game's constants in generic code
 
 - **F15** — `command_panel/mod.rs:298-300` and `power_bar/mod.rs:37-39` — Direction. The corner panel's cell (56×48, "as Zero Hour's buttons of 50 by 44 at 800 by 600") and the power bar's size ("Zero Hour's 278 by 6 … 56 to the game's 50") are one game's pixel sizes. They are the look of every mode that has no control bar.
 - **F16** — `view/match_colors/mod.rs:92` — **design disagreement: the design is wrong.** `FADE_STEPS = 30` quantizes every mode's tag fades to Zero Hour's tint envelope, as 12-client.md, A tag marks its unit, decides. That decision names a constant of one game, against AGENTS Direction. The step count belongs in the HUD file's `tag_marks`, with the importer writing 30.
 
-##### RC6 — Text loses its types on the way to Fluent
+##### RC5 — Text loses its types on the way to Fluent
 
 
 ##### Other
@@ -3593,11 +3579,11 @@ Count by lens:
 | Structure | 4 (F1, F6, F7, F21) |
 | Interfaces | 1 (F18) |
 | Code | 5 (F2, F5, F8, F19, F23) |
-| Resources | 6 (F3, F9, F10, F12, F13, F22) |
+| Resources | 3 (F3, F9, F22) |
 | Direction/design | 2 (F15, F16) |
 | Tests | 2 (F4, F24) |
 
-Total: 21.
+Total: 18.
 
 #### 3. Shared ownership
 
@@ -3624,12 +3610,8 @@ No `Rc`, `RefCell`, `Mutex`, `RwLock`, `OnceLock`, `LazyLock` or `thread_local!`
 - **RC1:** the per-capability `Option`s become client modules or contracts with a no-capability default, and resources every window holds become `Res`. A frame test per capability subset replaces the guard.
 - **RC2:** sound asks become Bevy messages, and the particle run keeps particles only.
 - **RC3:** the command panel splits into one system per type it writes, over a named `QueryData`.
-- **RC4:**
-  - The minimap layers: the ground and fog in one texture, units and events in an overlay redrawn at most once a tick, and the view box as uniforms of a UI material.
-  - The root transform gets one writer.
-  - Ring and tag passes are gated by change.
-- **RC5:** the corner looks move into the HUD file. The design's 30 fade steps become HUD data.
-- **RC6:** numbers reach Fluent as numbers, and the tooltip is written only when it changes.
+- **RC4:** the corner looks move into the HUD file. The design's 30 fade steps become HUD data.
+- **RC5:** numbers reach Fluent as numbers, and the tooltip is written only when it changes.
 
 ##### Data structures
 
@@ -3720,29 +3702,6 @@ impl ButtonStates {
 ```
 `ButtonStates` is cleared and refilled each frame and holds `len == Shown::buttons.len()`, which a `debug_assert` checks in every reader. `ButtonValue` gains `PartialEq`, so the tooltip can compare.
 
-```rust
-// src/view/minimap/minimap_material.rs  (new; as screen_fade/fade_material.rs)
-#[derive(Asset, AsBindGroup, TypePath, Debug, Clone)]
-pub(crate) struct MinimapMaterial {
-    #[texture(0)] #[sampler(1)] pub(crate) ground: Handle<Image>,   // terrain lit by the fog
-    #[texture(2)] #[sampler(3)] pub(crate) overlay: Handle<Image>,  // units and radar events, RGBA over
-    #[uniform(4)] pub(crate) view_box: [Vec4; 2],                   // the 4 corners in UV, packed
-    #[uniform(4)] pub(crate) box_color: LinearRgba,
-}
-impl UiMaterial for MinimapMaterial { fn fragment_shader() -> ShaderRef; }
-// src/view/minimap/mod.rs  (changed)
-pub(crate) struct MinimapView {
-    look: Minimap, ground: Handle<Image>, overlay: Handle<Image>, material: Handle<MinimapMaterial>,
-    radar: Radar, fog_cells: Vec<Option<usize>>, shown: Vec<RadarShown>,
-    /// The tick the overlay was last drawn at; it is drawn at most once a tick.
-    overlay_tick: Option<Tick>,
-}
-```
-The texture invariants:
-- `ground` is written only when the fog, the seen or explored cells, or the play area change.
-- `overlay` is written at most once per `SimTick`.
-- A camera move writes only `view_box`, 32 bytes.
-
 Unchanged types named below: `Shown`, `ButtonCell`, `QueueCell`, `SiteRow`, `Tooltip`, `Glide`, `ChassisRun`, `EffectBook`, `MatchSounds`, `Selection`, `InputMode`, `ClientModule`, `LobbyState`, `ShowsMenu` (its field changes only).
 
 ##### Ownership graph
@@ -3755,10 +3714,6 @@ App (window end)                                              ownership
 ├─ owns Messages<HeardAt>, Messages<HeldAt>    (Bevy; written by effects and voices, read by SoundsPlugin::play each frame)
 ├─ owns Res<ParticleRun>               (particles and systems only)
 ├─ owns Res<ButtonStates>              (judged each frame from Res<Shown> and the world)
-├─ owns Res<MinimapView>
-│  ├─ handle Handle<Image> ground  → Assets<Image>
-│  ├─ handle Handle<Image> overlay → Assets<Image>
-│  └─ handle Handle<MinimapMaterial> → Assets<MinimapMaterial>
 ├─ shared Arc<ModePackages>            (kept: sim client, local/hosted server thread)
 ├─ shared Arc<Pace> ── thread boundary → local server thread (kept)
 ├─ shared Arc<EventSources>, PlayStop ── thread boundary → audio thread (kept)
@@ -3783,10 +3738,6 @@ Update — EffectSystems::Play (chain)
 SoundsPlugin chain
 ├─ voice / unit_sounds(.., MessageWriter<HeardAt>, MessageWriter<HeldAt>)
 └─ play(MessageReader<HeardAt>, MessageReader<HeldAt>, Res<WorldSight>, ..) → spawns AudioPlayer
-Minimap chain (run_if MinimapView exists)
-├─ MinimapView::shade_ground(Res<WorldSight>, seen, explored) → Assets<Image>::get_mut(ground)   [on change]
-├─ MinimapView::draw_overlay(units, events, Res<SimTick>) → get_mut(overlay)                     [≤ once a tick]
-└─ MinimapView::frame(camera) → Assets<MinimapMaterial>::get_mut(material).view_box             [on camera change]
 Command panel (Update, chain after SelectionSystems)
 ├─ Shown::pick(Res<Selection>, Query<PanelUnitData>, ..) → ResMut<Shown>   (remakes cells on change)
 ├─ ButtonStates::judge(Res<Shown>, Query<PanelUnitData>, books, OwnPlayer) → ResMut<ButtonStates>
@@ -3804,7 +3755,6 @@ Test seam — client_module::tests: for each capability subset, add the window e
 - `src/view/world_sight.rs`: `WorldSight`. `view/fog` holds `FogGrid` and writes `WorldSight`. `view/sounds` and `view/minimap` no longer import `view::fog`.
 - `src/selection/unselectable_types.rs`: `UnselectableTypes`. `src/selection/follower_selection.rs`, `src/command_panel/rider_networks.rs`, `src/command_panel/radius_cursor/watch_radii.rs`, `src/view/effects/orbit_beams.rs` and `src/view/look_states/node_looks.rs` each hold one of the client modules above, and `ClientModule` gains their five entries.
 - `src/command_panel/{panel_unit.rs, button_states.rs, tooltip.rs, queue_cell.rs, site_row.rs}`: one type per file with its systems. `command_panel/mod.rs` keeps the plugin and `Shown::pick`.
-- `src/view/minimap/minimap_material.rs` and `minimap.wesl` (embedded, as `smudge.wesl`).
 - `src/view/effects/*`: each `impl EffectsPlugin { fn x }` moves onto the type it writes: `EffectSteps::step`, `ParticleMeshes::draw`, `TracerMesh::draw`, `ScorchMesh::draw`, `BeamMeshes::draw`, `DeathsUnderWay::play`, `FireSeen`/`MuzzleFlashes::fire`, `DrawingFollows::fly`/`follow`, `DamageRun::run`, `StateRun::run`, `ChassisRun::drive`; `stand_orbits` goes to `OrbitBeams`. `effects/mod.rs` keeps `EffectsPlugin::{build, load, light}`.
 - No new cycle: `world_sight` depends only on `campfire_vision` and `bevy`, and `fog → world_sight`, `sounds → world_sight`, `minimap → world_sight`.
 
@@ -3836,13 +3786,6 @@ Test seam — client_module::tests: for each capability subset, add the window e
   - Choice: `Shown::pick`, `ButtonStates::judge`, `ButtonCell::tint`, `Tooltip::write`, `QueueCell::show_progress`, `SiteRow::show_progress`, chained, with each button's value judged once.
   - Refused: one 26-parameter system.
   - Source: AGENTS Code, "Each operation has one home, by what it acts on".
-- **The minimap draws in layers.**
-  - Choice: the fog-lit ground in one texture, units and events in an overlay redrawn at most once a tick, and the view box as uniforms of a `UiMaterial` that composes them.
-  - Refused:
-    - one texture recomposed on any change, which costs a full relight and upload per camera move;
-    - a third texture for the box, which still uploads per pan;
-    - Bevy gizmos, which draw in a camera's world and not in a UI node.
-  - Sources: GeneralsX `W3DRadar::draw` (`OVERLAY_REFRESH_RATE = 6`, the view box drawn over); Bevy's UI material example (https://github.com/bevyengine/bevy/blob/main/examples/ui/ui_material.rs); the crate's own `screen_fade/fade_material.rs`.
 - **The corner looks are HUD data.**
   - Choice: the panel's cell size, the power bar's size and the tag fade's step count come from `client/hud.toml`. The cell and bar sizes are required fields of the sections that place the corner panel and the power bar, so the engine holds no size of its own; `tag_marks.fade_steps: Option<NonZeroU8>`, none for a continuous fade. The importer writes Zero Hour's, and the test packages' `hud.toml` write what they show today.
   - Refused: constants of one game in the engine.
@@ -3867,13 +3810,6 @@ Test seam — client_module::tests: for each capability subset, add the window e
 
 **B5 — Sounds through messages** (F6). Files: `view/effects/particle_run/{mod.rs, tests.rs}`, `view/effects/{fire_plays.rs, death_plays.rs, damage_run/mod.rs, state_run/mod.rs, drives.rs, drawing_follows.rs, effect_steps.rs}`, `view/sounds/{mod.rs, tests.rs}`.
 - [ ] `particle_run/mod.rs:42-48, 274-303`: remove the queues, and have `play`/`step` take `&mut EffectCues`. Writers take `ResMut<Messages<HeardAt>>`/`MessageWriter`. `sounds/mod.rs:518, 589, 870` take messages, not `ResMut<ParticleRun>`. `felt` becomes a `Local` of the step.
-
-**B6 — Minimap layers** (F10). Files: `view/minimap/{mod.rs, minimap_material.rs, minimap.wesl, radar_events/mod.rs, bench.rs, tests.rs}`, `test_shaders.rs`.
-- [ ] `minimap/mod.rs:427-547`: split `draw` into `shade_ground` (on fog, seen or explored change), `draw_overlay` (at most once a `SimTick`) and `frame` (camera into `MinimapMaterial::view_box`). The bench `minimap/draw` measures a camera pan before and after.
-
-**B7 — Per-frame gates** (F12, F13). Files: `hud/unit_ring/mod.rs`, `view/tag_marks/mod.rs`.
-- [ ] `unit_ring/mod.rs:60`: run only when `MarkedUnits` changed, the avatar's attack target changed, or a marked unit's drawing is new (`Added<Drawing>`).
-- [ ] `tag_marks/mod.rs:145`: keep `FadingMarks::roots` sorted and use `binary_search`, as `flashed` already does.
 
 **B8 — Layout, ownership and small fixes** (F18, F19, F21, F22, F23, F24). Files: `view/effects/*`, `view/sounds/{audio_load.rs, held_plays.rs, asked_plays.rs}`, `shell/{mod.rs, lobby_screen/mod.rs, lobby_screen/tests.rs, setup_screen/tests.rs}`, `connection.rs`, `lib.rs`, `input_mode.rs`.
 - [ ] `impl EffectsPlugin` across 10 files: move each system onto the type it writes.

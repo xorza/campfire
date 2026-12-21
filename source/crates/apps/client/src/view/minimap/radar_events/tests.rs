@@ -10,7 +10,8 @@ use campfire_sim::IdAllocator;
 
 use super::*;
 use crate::test_app;
-use crate::view::minimap::{Frame, Radar, fill};
+use crate::view::minimap::tests::fill;
+use crate::view::minimap::{Frame, Radar};
 
 /// A mark of one color, red, which lives 1 s, fades over its last 0.5 s, stands 4 cells from its
 /// event, never shrinking, and turns clockwise once a second.
@@ -189,7 +190,9 @@ fn a_drop_of_the_player_s_unit_s_life_marks_an_attack_after_the_quiet() {
     app.insert_resource(rate());
     app.insert_resource(MinimapView {
         look: Minimap::default(),
-        image: Handle::default(),
+        ground: Handle::default(),
+        overlay: Handle::default(),
+        material: Handle::default(),
         radar: Radar::None,
         fog_cells: Vec::new(),
         shown: vec![RadarShown::Everyone, RadarShown::Never],
