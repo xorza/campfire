@@ -66,7 +66,7 @@ impl NavigationEffect {
             id,
             to,
             step,
-            delivers: frame.dash_delivers(),
+            delivers: frame.running().dash_delivers(),
         })
     }
 
@@ -128,7 +128,7 @@ impl Effect for NavigationEffect {
 
     // A unit gone or dead since the call moves no more.
     fn apply(self, world: &mut World, frame: &mut Frame) {
-        let now = frame.now();
+        let now = frame.running().now;
         let id = match self {
             Self::Dash { id, .. } | Self::KnockBack { id, .. } | Self::Teleport { id, .. } => id,
         };

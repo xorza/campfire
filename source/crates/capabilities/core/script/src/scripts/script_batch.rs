@@ -58,12 +58,13 @@ impl ScriptBatch<'_> {
         body: impl FnOnce(&mut ScriptBatch<'_>) -> Result<T, CallError>,
     ) -> Result<T, CallError> {
         // The frame's borrow ends before `body`, which borrows it again.
-        ctx.frame().begin(self.world, start)?;
-        let ran = body(self)?;
-        if start.purity == Purity::Writes {
+        let begun = ctx.frame().begin(self.world, start);
+        let ran = begun.and_then(|()| body(self));
+        if ran.is_ok() && start.purity() == Purity::Writes {
             ctx.apply(self.world);
         }
-        Ok(ran)
+        ctx.frame().end();
+        ran
     }
 
     /// Runs one call of `hook` as `run` does, and answers its end: a failure is recorded, for
@@ -94,7 +95,7 @@ impl ScriptBatch<'_> {
         script: ScriptId,
         args: H::Args,
     ) -> Result<ScriptValue, CallError> {
-        let draws_from = self.ctx.frame().draws_from();
+        let draws_from = self.ctx.frame().running().draws_from();
         let called = match draws_from {
             DrawsFrom::Budget => {
                 let budget = self.ctx.frame().budget();
@@ -116,7 +117,7 @@ impl ScriptBatch<'_> {
         args: H::Args,
     ) -> Result<ScriptValue, CallError> {
         debug_assert!(
-            self.ctx.frame().is_pure(),
+            self.ctx.frame().running().purity() == Purity::Reads,
             "only a pure call draws from no budget"
         );
         let called = call_in::<H>(self.host, &mut Budget::new(u64::MAX), script, args);
@@ -136,7 +137,7 @@ impl ScriptBatch<'_> {
         args: H::Args,
     ) -> Result<ScriptValue, CallError> {
         debug_assert!(
-            self.ctx.frame().is_pure(),
+            self.ctx.frame().running().purity() == Purity::Reads,
             "a call from its caller's budget reads"
         );
         let kept = memory.clone();

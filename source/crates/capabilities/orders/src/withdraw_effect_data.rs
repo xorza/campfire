@@ -89,7 +89,7 @@ impl ListedSpec for WithdrawEffectSpec {
     /// plane; none for an acting unit gone, a list that reached nothing, a reached unit gone, or
     /// a unit on the point it would walk away from.
     fn queue(&self, at: ListedAt, frame: &mut Frame, view: &View) -> Result<(), CallError> {
-        let Some(acting) = frame.acting().and_then(|id| view.row(id)) else {
+        let Some(acting) = frame.running().acting().and_then(|id| view.row(id)) else {
             return Ok(());
         };
         let from = match at.reached {

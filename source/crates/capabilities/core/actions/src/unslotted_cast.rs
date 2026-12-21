@@ -1,6 +1,6 @@
 use bevy_ecs::world::World;
 use campfire_common::Tick;
-use campfire_script::{ActionCast, CallStart, Ctx, ScriptBatch, ScriptId, ScriptValue};
+use campfire_script::{ActionCast, CallStart, CastCall, Ctx, ScriptBatch, ScriptId, ScriptValue};
 
 use crate::action_book::ActionBook;
 use crate::action_target::ActionTarget;
@@ -25,7 +25,7 @@ impl UnslottedCast {
     pub fn run(self, batch: &mut ScriptBatch<'_>, ctx: &Ctx) {
         let script = self.script(batch.world());
         let Self { cast, reached, now } = self;
-        let start = CallStart::cast(cast, now);
+        let start = CallStart::cast(CastCall::of(cast), now);
         let hook = ListHook::OnResolve.hook();
         batch.answer(start, hook, Some(cast.caster), |batch| {
             let call = ListCall {

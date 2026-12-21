@@ -17,7 +17,7 @@ impl Effect for Hit {
     const KIND: EffectKind = EffectKind::Change;
 
     fn apply(self, world: &mut World, frame: &mut Frame) {
-        let now = frame.now();
+        let now = frame.running().now;
         world
             .resource_mut::<Applied>()
             .0
@@ -33,7 +33,7 @@ impl Effect for Heal {
     const KIND: EffectKind = EffectKind::Change;
 
     fn apply(self, world: &mut World, frame: &mut Frame) {
-        let now = frame.now();
+        let now = frame.running().now;
         world
             .resource_mut::<Applied>()
             .0

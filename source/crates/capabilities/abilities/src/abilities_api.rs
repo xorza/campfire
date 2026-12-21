@@ -123,7 +123,7 @@ impl AbilitiesApi {
 
     /// Where the running call's action's unit stood as the action started.
     fn origin(ctx: &Ctx) -> Checked<Vec3> {
-        let start = ctx.frame().start();
+        let start = ctx.frame().running().start();
         Ok(start
             .ok_or_else(|| AbilitiesRefusal::NoStart.fail())?
             .origin)
@@ -131,7 +131,7 @@ impl AbilitiesApi {
 
     /// The share of its most the running call's charged action charged.
     fn charge(ctx: &Ctx) -> Checked<Num> {
-        let start = ctx.frame().start();
+        let start = ctx.frame().running().start();
         let start = start.ok_or_else(|| AbilitiesRefusal::NoStart.fail())?;
         Ok(start
             .charge
@@ -142,8 +142,11 @@ impl AbilitiesApi {
     fn range(ctx: &Ctx) -> ScriptValue {
         let (action, rank) = {
             let frame = ctx.frame();
-            let action = frame.action().expect("an action's call has its action");
-            (action, frame.rank())
+            let action = frame
+                .running()
+                .action()
+                .expect("an action's call has its action");
+            (action, frame.running().rank())
         };
         match ActionsColumn::range(ctx.view(), action, rank) {
             ActionRange::Meters(meters) => ScriptValue::of(meters.get()),

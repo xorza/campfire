@@ -60,7 +60,7 @@ impl Effect for VisionEffect {
         match self {
             Self::Reveal { team, area, ticks } => {
                 let lasts = ticks.map_or(RevealLasts::Held, |ticks| {
-                    RevealLasts::To(frame.now().after(Ticks::new(ticks.get() - 1)))
+                    RevealLasts::To(frame.running().now.after(Ticks::new(ticks.get() - 1)))
                 });
                 Self::reveal(world, Reveal { team, area, lasts });
             }

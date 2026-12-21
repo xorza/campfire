@@ -1,7 +1,8 @@
 use bevy_ecs::resource::Resource;
 use bevy_ecs::world::World;
 use campfire_script::{
-    Ctx, Hook, HookDecl, ModeAnswer, ModeEvents, PendingCalls, ScriptRole, ScriptValue, Unit,
+    Ctx, Hook, HookAnswer, HookDecl, ModeAnswer, ModeEvents, PendingCalls, ScriptRole, ScriptValue,
+    Unit,
 };
 use campfire_sim::{SimResource, StableId};
 use serde::{Deserialize, Serialize};
@@ -34,6 +35,7 @@ pub struct OnUnitTrained;
 
 impl HookDecl for OnUnitTrained {
     const NAME: &'static str = "on_unit_trained";
+    const ANSWERS: HookAnswer = HookAnswer::Event;
     const ROLE: ScriptRole = ScriptRole::Mode;
     const PARAMS: &'static [&'static str] = &["ctx", "unit", "producer"];
     type Args = (Ctx, Unit, ScriptValue);

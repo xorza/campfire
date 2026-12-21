@@ -8,8 +8,8 @@ use campfire_mode::InputData;
 use campfire_players::PlayersCall;
 use campfire_production::{ProductionColumn, StartCost};
 use campfire_script::{
-    ApiBuilder, ApiError, Checked, Ctx, DataNode, HookDecl, MemberDecl, PlayerHandle, RoleSet,
-    ScriptList, ScriptMap, ScriptRole, ScriptText, ScriptValue, Unit,
+    ApiBuilder, ApiError, Checked, Ctx, DataNode, HookAnswer, HookDecl, MemberDecl, PlayerHandle,
+    RoleSet, ScriptList, ScriptMap, ScriptRole, ScriptText, ScriptValue, Unit,
 };
 use campfire_sim::Capability;
 use campfire_values::{ResourceId, UnitType};
@@ -33,6 +33,7 @@ pub struct OnBotThink;
 
 impl HookDecl for OnBotThink {
     const NAME: &'static str = "on_bot_think";
+    const ANSWERS: HookAnswer = HookAnswer::Event;
     const ROLE: ScriptRole = ScriptRole::Bot;
     const PARAMS: &'static [&'static str] = &["ctx"];
     type Args = (Ctx,);
@@ -187,7 +188,7 @@ impl BotApi {
             |ctx: &mut Ctx, units: ScriptList, directive: ScriptMap| -> Checked<()> {
                 let units = Self::units(&units)?;
                 let directive = Self::directive(directive)?;
-                if ctx.frame().role() == Some(ScriptRole::Mode) {
+                if ctx.frame().running().role() == ScriptRole::Mode {
                     OrderEffect::give(ctx, units.iter().map(|unit| unit.id).collect(), directive)
                 } else {
                     Self::order(ctx, &units, directive)
@@ -221,7 +222,7 @@ impl BotApi {
     /// (04-capabilities/production.md, A computer side's team waits for its money).
     fn start_cost(ctx: &Ctx, unit: &Unit, action: &ScriptText) -> Checked<Option<StartCost>> {
         let names = ctx.view().names();
-        if ctx.frame().role() == Some(ScriptRole::Mode) {
+        if ctx.frame().running().role() == ScriptRole::Mode {
             let owner = unit.read(|row| row.owner)?;
             let frame = ctx.frame();
             let players = frame.extension::<PlayersCall>();
@@ -244,7 +245,7 @@ impl BotApi {
 
     /// Whether `unit` stood idle; a bot's of one not its own fails.
     fn is_idle(ctx: &Ctx, unit: &Unit) -> Checked<bool> {
-        if ctx.frame().role() == Some(ScriptRole::Bot) {
+        if ctx.frame().running().role() == ScriptRole::Bot {
             Self::own(ctx, unit)?;
         }
         BotColumn::idle(ctx.view(), unit)
@@ -275,7 +276,7 @@ impl BotApi {
 
     /// The player slot of the bot whose think runs.
     fn player_slot(ctx: &Ctx) -> Checked<PlayerSlot> {
-        let payer = ctx.frame().payer();
+        let payer = ctx.frame().running().payer();
         payer.ok_or_else(|| ApiError::NotForRole.fail().into())
     }
 

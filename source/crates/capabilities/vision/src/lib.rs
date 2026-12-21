@@ -243,7 +243,9 @@ pub mod internals {
     use campfire_geometry::{Bounds, Grid, Polygon};
     use campfire_math::Num;
     use campfire_script::FailureKind;
-    use campfire_script::{ActionCast, Budget, CallError, CallStart, Ctx, ScriptHost, ScriptRole};
+    use campfire_script::{
+        ActionCast, Budget, CallError, CallStart, CastCall, Ctx, ModeScriptCall, ScriptHost,
+    };
     use campfire_sim::internals::SimWorldInternals;
     use campfire_sim::{SimTick, StableId};
     use campfire_units::UnitsWorld;
@@ -381,23 +383,25 @@ pub mod internals {
                         allegiance: world.allegiance_of(actor).unwrap(),
                         package: PackageIndex::MODE,
                     };
-                    CallStart::cast(cast, now)
+                    CallStart::cast(CastCall::of(cast), now)
                 }
-                None => CallStart::mode(ScriptRole::Mode, now),
+                None => CallStart::mode(ModeScriptCall::UNLISTED, now),
             };
-            ctx.begin_alone(world, start).unwrap();
-            let at = ctx.view().unit(at).unwrap();
             let source = format!("fn probe(ctx, at) {{ {body} }}");
-            let returned = {
-                let mut host = world.non_send_mut::<ScriptHost>();
-                let script = host.compile(&source).unwrap();
-                let mut budget = Budget::new(u64::MAX);
-                host.call(&mut budget, script, "probe", (ctx.clone(), at))
-            };
-            let returned = returned.map_err(|error| CallError::from_script(error).kind())?;
-            assert!(returned.is_unit());
-            ctx.apply(world);
-            Ok(())
+            let ran = ctx.run_alone(world, start, |world| {
+                let at = ctx.view().unit(at).unwrap();
+                let returned = {
+                    let mut host = world.non_send_mut::<ScriptHost>();
+                    let script = host.compile(&source).unwrap();
+                    let mut budget = Budget::new(u64::MAX);
+                    host.call(&mut budget, script, "probe", (ctx.clone(), at))
+                };
+                let returned = returned.map_err(CallError::from_script)?;
+                assert!(returned.is_unit());
+                ctx.apply(world);
+                Ok(())
+            });
+            ran.map_err(|error| error.kind())
         }
 
         pub fn seen_by(world: &World, id: StableId) -> TeamSet {

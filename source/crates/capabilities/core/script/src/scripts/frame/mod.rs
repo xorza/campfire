@@ -1,17 +1,13 @@
 use bevy_ecs::world::World;
-use campfire_common::{PlayerSlot, Tick};
 use campfire_sim::{IdAllocator, StableId};
-use campfire_values::{
-    ActionId, ActionStart, Allegiance, DashDelivery, Hit, PackageIndex, Rank, Scalar,
-};
+use campfire_values::Scalar;
 
 use crate::scripts::budget_of::BudgetOf;
 use crate::scripts::call_extension::{CallExtension, CallExtensions, CallParams, Commit};
-use crate::scripts::call_start::{CallStart, DrawsFrom, Purity};
+use crate::scripts::call_start::CallStart;
 use crate::scripts::error::{ApiError, CallError};
 use crate::scripts::frame::effects::{Effect, Effects};
 use crate::scripts::script_limits::ScriptLimits;
-use crate::scripts::script_role::ScriptRole;
 use crate::scripts::script_value::ScriptValue;
 
 pub(crate) mod effects;
@@ -22,8 +18,7 @@ pub(crate) mod effects;
 /// again, so a call allocates none of them.
 #[derive(Debug, Default)]
 pub struct Frame {
-    /// How the running call started: its role, purity, acting unit, action and the rest; none
-    /// before the first call.
+    /// How the running call started; none between calls.
     call: Option<CallStart>,
     /// The stable ids as the call takes them for the units it creates, and the first it took.
     ids: IdAllocator,
@@ -34,76 +29,14 @@ pub struct Frame {
 }
 
 impl Frame {
-    /// The tick the running call runs in, which its effects apply in.
-    pub const fn now(&self) -> Tick {
-        self.running().now
+    /// How the running call started; a logic error of its caller outside a call.
+    pub const fn running(&self) -> &CallStart {
+        self.call.as_ref().expect("a call runs")
     }
 
-    const fn running(&self) -> &CallStart {
-        self.call.as_ref().expect("a call began")
-    }
-
-    pub fn role(&self) -> Option<ScriptRole> {
-        self.call.map(|call| call.role)
-    }
-
-    /// The budget the running call draws from, none for a pure call, one that draws from none,
-    /// or none running.
-    pub(crate) fn budget(&self) -> Option<BudgetOf> {
-        self.call.as_ref().and_then(BudgetOf::of_call)
-    }
-
-    /// What the running call draws from.
-    pub(crate) const fn draws_from(&self) -> DrawsFrom {
-        self.running().draws_from
-    }
-
-    pub fn acting(&self) -> Option<StableId> {
-        self.call?.acting
-    }
-
-    /// The allegiance of a cast's caster as its action began, which a list reads once the caster
-    /// is gone.
-    pub fn allegiance(&self) -> Option<Allegiance> {
-        self.call?.allegiance
-    }
-
-    /// The player slot whose player pays for the running call, or whose bot thinks in it.
-    pub fn payer(&self) -> Option<PlayerSlot> {
-        self.call?.payer
-    }
-
-    pub fn action(&self) -> Option<ActionId> {
-        self.call?.action
-    }
-
-    pub const fn rank(&self) -> Rank {
-        self.running().rank
-    }
-
-    pub const fn depth(&self) -> u8 {
-        self.running().depth
-    }
-
-    pub const fn package(&self) -> PackageIndex {
-        self.running().package
-    }
-
-    pub fn hit(&self) -> Option<Hit> {
-        self.call?.hit
-    }
-
-    pub fn start(&self) -> Option<ActionStart> {
-        self.call?.start
-    }
-
-    pub fn dash_delivers(&self) -> Option<DashDelivery> {
-        self.call?.dash_delivers
-    }
-
-    /// Whether the running call is a pure hook's, whose `ctx` only reads.
-    pub fn is_pure(&self) -> bool {
-        self.call.is_some_and(|call| call.purity == Purity::Reads)
+    /// The budget the running call draws from, none for a pure call or one that draws from none.
+    pub(crate) const fn budget(&self) -> Option<BudgetOf> {
+        BudgetOf::of_call(self.running())
     }
 
     /// Adds `extension`, which every call readies, and which commits what a call wrote to it.
@@ -152,7 +85,8 @@ impl Frame {
     /// as a param that overflows at the call's rank, fails the call, and so does one at
     /// `ScriptLimits::CHAIN_DEPTH` of a chain of combat events, which the pass must end.
     pub(crate) fn begin(&mut self, world: &World, start: &CallStart) -> Result<(), CallError> {
-        if start.depth >= ScriptLimits::CHAIN_DEPTH {
+        debug_assert!(self.call.is_none(), "a call begins as none runs");
+        if start.depth() >= ScriptLimits::CHAIN_DEPTH {
             return Err(CallError::Api(ApiError::ChainTooDeep));
         }
         self.ids.clone_from(world.resource::<IdAllocator>());
@@ -160,6 +94,11 @@ impl Frame {
         self.call = Some(*start);
         self.effects.clear();
         self.extensions.begin(world, start)
+    }
+
+    /// Ends the running call, which begun, applied or failed, holds no start after it.
+    pub(crate) const fn end(&mut self) {
+        self.call = None;
     }
 
     /// Queues `effect`, which applies when the call's effects do.
@@ -203,13 +142,13 @@ impl Frame {
     /// The running call's param `name`, of the part that holds its role's scope of params; an
     /// error when no part holds them, or that part's call declares no such param.
     pub fn param(&self, name: &str) -> Result<ScriptValue, ApiError> {
-        self.extensions.param(self.running().role.params(), name)
+        self.extensions.param(self.running().role().params(), name)
     }
 
     /// The running call's param at place `at` among its call's, of the part that holds its
     /// role's scope of params; none when no part holds them, or the call has no param there.
     pub fn param_at(&self, at: usize) -> Option<Scalar> {
-        self.extensions.param_at(self.running().role.params(), at)
+        self.extensions.param_at(self.running().role().params(), at)
     }
 }
 
@@ -217,16 +156,15 @@ impl Frame {
 pub(crate) mod internals {
     use campfire_common::Tick;
 
-    use crate::scripts::call_start::CallStart;
+    use crate::scripts::call_start::{CallStart, ModeScriptCall};
     use crate::scripts::frame::Frame;
-    use crate::scripts::script_role::ScriptRole;
 
     impl Frame {
         /// A frame whose mode call runs in tick `now`, as a test applies an effect in: it reads
         /// no world.
         pub fn in_tick(now: Tick) -> Self {
             Self {
-                call: Some(CallStart::mode(ScriptRole::Mode, now)),
+                call: Some(CallStart::mode(ModeScriptCall::UNLISTED, now)),
                 ..Self::default()
             }
         }

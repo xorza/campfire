@@ -4,7 +4,9 @@ use campfire_combat::{Damage, DamageCause, DamageHandle};
 use campfire_common::Tick;
 use campfire_math::Num;
 use campfire_measure::{Allocations, Kind, Scale};
-use campfire_script::{Budget, CallStart, Ctx, ListPlace, ScriptArgs, ScriptHost, ScriptId};
+use campfire_script::{
+    Budget, CallError, CallStart, Ctx, ListPlace, ScriptArgs, ScriptHost, ScriptId,
+};
 use campfire_sim::{SimTick, StableId};
 use campfire_units::Units;
 use campfire_values::{DamageKind, DeathKind, PackageIndex, UnitType};
@@ -79,44 +81,46 @@ impl CallScene {
 
     /// Makes `case`'s call once, at `now`, through `ctx`, from `budget`.
     fn call(&mut self, case: Case, ctx: &Ctx, now: Tick, budget: &mut Budget) {
+        let (unit, find, ai, mode) = (self.unit, self.find, self.ai, self.mode);
         let world = self.fixed.game_mut();
-        let unit = self.unit;
         let handle = ctx.view().unit(unit).expect("a unit of the 3v3");
         let start = match case {
             Case::Find | Case::Think => CallStart::think(unit, PackageIndex::MODE, now),
             // The 3v3 lists its own script alone.
             Case::Weigh => CallStart::pure(ListPlace::FIRST, now),
         };
-        ctx.begin_alone(world, start).unwrap();
-        let mut host = world.non_send_mut::<ScriptHost>();
-        let called = match case {
-            Case::Find => {
-                let args = (ctx.clone(), handle).into_engine();
-                host.call(budget, self.find, "probe", args)
-            }
-            Case::Think => {
-                let args = (ctx.clone(), handle).into_engine();
-                host.call(budget, self.ai, "on_think", args)
-            }
-            Case::Weigh => {
-                let damage = Damage {
-                    source: None,
-                    target: unit,
-                    amount: Num::from_int(40).unwrap(),
-                    kind: DamageKind::new(0),
-                    cause: DamageCause::Effect {
-                        death: DeathKind::FIRST,
-                        allegiance: None,
-                    },
-                    action: None,
-                    depth: 0,
-                    hit: None,
-                };
-                let damage = DamageHandle::new(damage, ctx.view().clone());
-                let args = (ctx.clone(), damage).into_engine();
-                host.call(budget, self.mode, "calc_damage", args)
-            }
-        };
+        let called = ctx.run_alone(world, start, |world| {
+            let mut host = world.non_send_mut::<ScriptHost>();
+            let called = match case {
+                Case::Find => {
+                    let args = (ctx.clone(), handle).into_engine();
+                    host.call(budget, find, "probe", args)
+                }
+                Case::Think => {
+                    let args = (ctx.clone(), handle).into_engine();
+                    host.call(budget, ai, "on_think", args)
+                }
+                Case::Weigh => {
+                    let damage = Damage {
+                        source: None,
+                        target: unit,
+                        amount: Num::from_int(40).unwrap(),
+                        kind: DamageKind::new(0),
+                        cause: DamageCause::Effect {
+                            death: DeathKind::FIRST,
+                            allegiance: None,
+                        },
+                        action: None,
+                        depth: 0,
+                        hit: None,
+                    };
+                    let damage = DamageHandle::new(damage, ctx.view().clone());
+                    let args = (ctx.clone(), damage).into_engine();
+                    host.call(budget, mode, "calc_damage", args)
+                }
+            };
+            called.map_err(CallError::from_script)
+        });
         drop(black_box(called.expect("the case's call runs")));
     }
 }

@@ -132,7 +132,9 @@ impl ListedSpec for NearestEffectSpec {
     /// Queues its list at the nearest target about the unit, as `view` reads them; a unit the
     /// view does not hold, as a unit gone, or a call of no allegiance, reaches none.
     fn queue(&self, at: ListedAt, frame: &mut Frame, view: &View) -> Result<(), CallError> {
-        let (Some(of), Some(allegiance)) = (view.row_index(at.unit()), frame.allegiance()) else {
+        let (Some(of), Some(allegiance)) =
+            (view.row_index(at.unit()), frame.running().allegiance())
+        else {
             return Ok(());
         };
         let query = NearQuery {

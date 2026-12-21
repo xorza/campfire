@@ -700,7 +700,7 @@ impl ModeApi {
                  milliseconds, in place of any",
             ),
             |ctx: &mut Ctx, caption: CaptionId, ms: ScriptTicks| {
-                let since = ctx.frame().now();
+                let since = ctx.frame().running().now;
                 let lasts = ms.get();
                 ctx.queue(ModeEffect::Caption(MatchCaption {
                     caption,
@@ -1634,7 +1634,7 @@ impl ModeApi {
             ms.map(|ms| rate.window(ms))
         };
         let [rise, fall] = [ticks(rise_ms)?, ticks(fall_ms)?];
-        let since = ctx.frame().now();
+        let since = ctx.frame().running().now;
         ctx.queue(ModeEffect::Music(MatchMusic {
             music,
             since,
@@ -1657,7 +1657,7 @@ impl ModeApi {
         }
         let rate = ctx.view().rate();
         let ticks = |ms: u64| u32::try_from(rate.window(ms).get()).map_err(|_| refused());
-        let start = ctx.frame().now();
+        let start = ctx.frame().running().now;
         ctx.queue(ModeEffect::Fade(MatchFade {
             blend,
             from: table.from,

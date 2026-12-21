@@ -8,6 +8,7 @@ use rhai::{Dynamic, NativeCallContext};
 
 use crate::script_host::ScriptHost;
 use crate::scripts::api_holder::{ApiHolder, ScriptHandle};
+use crate::scripts::call_start::Purity;
 use crate::scripts::error::{ApiError, Checked};
 use crate::scripts::frame::Frame;
 use crate::scripts::frame::effects::{Effect, EffectKind};
@@ -73,7 +74,10 @@ impl Ctx {
     /// an AI's, which reads, orders and draws (06-script-api.md, An AI reads and orders), and a
     /// bot's, which runs outside the sim.
     pub fn write(&self) -> Checked<RefMut<'_, Frame>> {
-        if matches!(self.frame().role(), Some(ScriptRole::Ai | ScriptRole::Bot)) {
+        if matches!(
+            self.frame().running().role(),
+            ScriptRole::Ai | ScriptRole::Bot
+        ) {
             return Err(ApiError::NotForRole.fail().into());
         }
         self.drawing()
@@ -82,21 +86,21 @@ impl Ctx {
     /// The frame to draw from, or to give an order through, as `frame`; a pure hook's call fails.
     pub(crate) fn drawing(&self) -> Checked<RefMut<'_, Frame>> {
         let frame = self.frame();
-        if frame.is_pure() {
+        if frame.running().purity() == Purity::Reads {
             return Err(ApiError::PureCall.fail().into());
         }
         Ok(frame)
     }
 
     /// Fails a call of a name for `roles` that its role may not make: one for every role passes,
-    /// one for the sim's fails a bot's call alone, as a call outside any role, a test's probe,
-    /// makes those, and one for some roles fails any other's.
+    /// one for the sim's fails a bot's call alone, and one for some roles fails any other's; a
+    /// name made outside a call is a logic error of its caller.
     pub(crate) fn admit(&self, roles: RoleSet) -> Checked<()> {
         if roles == RoleSet::ALL {
             return Ok(());
         }
         if roles == RoleSet::SIM {
-            if self.frame().role() == Some(ScriptRole::Bot) {
+            if self.frame().running().role() == ScriptRole::Bot {
                 return Err(ApiError::NotForRole.fail().into());
             }
             return Ok(());
@@ -107,8 +111,7 @@ impl Ctx {
     /// Fails the call unless its role is one of `roles`: a call given to some roles reads or
     /// writes what only their frames hold.
     pub(crate) fn require(&self, roles: RoleSet) -> Checked<()> {
-        let role = self.frame().role();
-        if role.is_none_or(|role| !roles.contains(role)) {
+        if !roles.contains(self.frame().running().role()) {
             return Err(ApiError::NotForRole.fail().into());
         }
         Ok(())
@@ -130,7 +133,7 @@ impl Ctx {
 
     /// The running call's acting unit.
     pub fn acting(&self) -> Option<StableId> {
-        self.frame().acting()
+        self.frame().running().acting()
     }
 
     /// Applies the effects of the call that ran, in its tick.
@@ -170,14 +173,25 @@ pub(crate) mod internals {
     use crate::scripts::view::call_sight::CallSight;
 
     impl Ctx {
-        /// Starts the call `start` in `world` alone, as a test's probe makes one: in a batch of
-        /// its own, as `Frame::begin` says, read by the viewer of its role until the next call
-        /// begins.
-        pub fn begin_alone(&self, world: &World, start: CallStart) -> Result<(), CallError> {
+        /// Runs `body` in the call `start` in `world` alone, as a test's probe makes one: in a
+        /// batch of its own, begun as `Frame::begin` says, then ended, whether `body` applies its
+        /// effects or not; the view stays read by the viewer of its role until another call
+        /// begins, so a test reads what the call's viewer held.
+        pub fn run_alone<T>(
+            &self,
+            world: &mut World,
+            start: CallStart,
+            body: impl FnOnce(&mut World) -> Result<T, CallError>,
+        ) -> Result<T, CallError> {
             self.view().set_sight(CallSight::of(&start));
-            let mut frame = self.frame();
-            frame.begin_batch(world);
-            frame.begin(world, &start)
+            let begun = {
+                let mut frame = self.frame();
+                frame.begin_batch(world);
+                frame.begin(world, &start)
+            };
+            let ran = begun.and_then(|()| body(world));
+            self.frame().end();
+            ran
         }
     }
 }

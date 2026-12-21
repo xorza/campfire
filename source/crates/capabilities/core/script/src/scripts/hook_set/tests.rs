@@ -1,10 +1,12 @@
 use super::*;
+use crate::scripts::hook::HookAnswer;
 
 #[test]
 fn a_set_holds_exactly_its_hooks() {
     let hook = |name, role| Hook {
         name,
         role,
+        answers: HookAnswer::Event,
         param_names: &["ctx"],
         param_kinds: &[None],
     };

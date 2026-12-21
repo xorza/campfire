@@ -1,7 +1,7 @@
 use bevy_ecs::resource::Resource;
 use bevy_ecs::world::World;
 use campfire_script::{
-    Ctx, Hook, HookDecl, ModeAnswer, ModeEvents, PendingCalls, ScriptRole, Unit,
+    Ctx, Hook, HookAnswer, HookDecl, ModeAnswer, ModeEvents, PendingCalls, ScriptRole, Unit,
 };
 use campfire_sim::{SimResource, StableId};
 use serde::{Deserialize, Serialize};
@@ -28,6 +28,7 @@ pub struct OnSiteComplete;
 
 impl HookDecl for OnSiteComplete {
     const NAME: &'static str = "on_site_complete";
+    const ANSWERS: HookAnswer = HookAnswer::Event;
     const ROLE: ScriptRole = ScriptRole::Mode;
     const PARAMS: &'static [&'static str] = &["ctx", "unit"];
     type Args = (Ctx, Unit);

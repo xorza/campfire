@@ -407,8 +407,10 @@ pub(crate) mod internals {
     use campfire_declarations::internals::BookLoad;
     use campfire_declarations::{ById, PerId};
     use campfire_names::MatchNames;
-    use campfire_script::{CallError, CompileError, Ctx, ScriptHost, ScriptId, ScriptValue};
-    use campfire_sim::StableId;
+    use campfire_script::{
+        CallError, CallStart, CompileError, Ctx, ModeScriptCall, ScriptHost, ScriptId, ScriptValue,
+    };
+    use campfire_sim::{SimTick, StableId};
     use campfire_values::{Block, PackageIndex, Relation, Scalar, Team, TypeScope, UnitType};
 
     use crate::script::script_book::ScriptBook;
@@ -537,7 +539,8 @@ pub(crate) mod internals {
             ById::<UnitType, T>::amend(world, |_, book| book.set(unit_type, value));
         }
 
-        /// `probe(ctx, of)` in `source`, run on the units as they are now.
+        /// `probe(ctx, of)` in `source`, run on the units as they are now in a call of the mode's
+        /// role, which reads the match whole and applies nothing.
         pub fn probe(
             world: &mut World,
             source: &str,
@@ -545,8 +548,12 @@ pub(crate) mod internals {
         ) -> Result<ScriptValue, CallError> {
             let ctx = world.non_send::<Ctx>().clone();
             ctx.view().read(world);
-            let unit = ctx.view().unit(of).expect("a unit of the match");
-            ScriptValue::probe(world, source, (ctx, unit))
+            let now = world.resource::<SimTick>().start();
+            let start = CallStart::mode(ModeScriptCall::UNLISTED, now);
+            ctx.run_alone(world, start, |world| {
+                let unit = ctx.view().unit(of).expect("a unit of the match");
+                ScriptValue::probe(world, source, (ctx.clone(), unit))
+            })
         }
 
         /// `expression` evaluated with `ctx` and `of`, the unit `of`, on the units as they are now.

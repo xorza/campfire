@@ -1,7 +1,8 @@
 use bevy_ecs::resource::Resource;
 use bevy_ecs::world::{Mut, World};
 use campfire_script::{
-    Ctx, Hook, HookDecl, ModeAnswer, ModeEvents, PendingCalls, ScriptList, ScriptRole, ScriptValue,
+    Ctx, Hook, HookAnswer, HookDecl, ModeAnswer, ModeEvents, PendingCalls, ScriptList, ScriptRole,
+    ScriptValue,
 };
 use campfire_sim::{EntityIndex, SimResource, StableId};
 use campfire_units::{DeathView, Deaths};
@@ -16,6 +17,7 @@ pub struct OnUnitDeath;
 
 impl HookDecl for OnUnitDeath {
     const NAME: &'static str = "on_unit_death";
+    const ANSWERS: HookAnswer = HookAnswer::Event;
     const ROLE: ScriptRole = ScriptRole::Mode;
     const PARAMS: &'static [&'static str] = &["ctx", "unit", "killer", "assisters"];
     type Args = (Ctx, ScriptValue, ScriptValue, ScriptList);

@@ -23,7 +23,7 @@ use campfire_players::{
     OnMatch, PlayerResources, PlayerRows, PlayerRowsMut, PlayersCall, PlayersWorld,
 };
 use campfire_script::{
-    ActionCast, Answered, CallError, CallStart, Ctx, LivingUnit, ScriptBatch, ScriptId,
+    ActionCast, Answered, CallError, CallStart, CastCall, Ctx, LivingUnit, ScriptBatch, ScriptId,
     ScriptValue, ScriptsWorld, View,
 };
 use campfire_sim::{
@@ -108,17 +108,20 @@ impl Prepared {
             package: checked.action.package,
         };
         Self {
-            start: CallStart {
-                start,
-                dash_delivers: checked.action.delivery.is_none().then_some(DashDelivery {
-                    source: caster.into(),
-                    action,
-                    rank,
+            start: CallStart::cast(
+                CastCall {
                     start,
-                }),
-                payer: allegiance.owner,
-                ..CallStart::cast(cast, now)
-            },
+                    dash_delivers: checked.action.delivery.is_none().then_some(DashDelivery {
+                        source: caster.into(),
+                        action,
+                        rank,
+                        start,
+                    }),
+                    payer: allegiance.owner,
+                    ..CastCall::of(cast)
+                },
+                now,
+            ),
             caster,
             owner: allegiance.owner,
             action,

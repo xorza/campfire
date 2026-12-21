@@ -167,7 +167,7 @@ impl Effect for ModeEffect {
     /// kind's first rank, and nothing for a unit that is gone. A spawned unit's grants make its
     /// slots before it spawns, so it spawns whole.
     fn apply(self, world: &mut World, frame: &mut Frame) {
-        let now = frame.now();
+        let now = frame.running().now;
         match self {
             Self::Timer(start) => (world.resource_mut::<Timers>().set(now, start))
                 .expect("a call counts its timers against their bound"),

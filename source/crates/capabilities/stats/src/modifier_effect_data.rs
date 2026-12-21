@@ -116,7 +116,11 @@ fn add_modifier(
     }
     let given = StatsColumn::given(ctx.view(), id, values)?;
     let mut frame = ctx.write()?;
-    let (source, action, rank) = (frame.acting(), frame.action(), frame.rank());
+    let (source, action, rank) = (
+        frame.running().acting(),
+        frame.running().action(),
+        frame.running().rank(),
+    );
     let call = StatsCall::of_mut(&mut frame);
     StatsColumn::check_way(ctx.view(), call, id, action, rank)?;
     let handle = StatsColumn::applied_handle(ctx.view(), call, target.id, id, source);

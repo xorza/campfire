@@ -1,7 +1,8 @@
 use bevy_ecs::resource::Resource;
 use bevy_ecs::world::World;
 use campfire_script::{
-    Ctx, Hook, HookDecl, ModeAnswer, ModeEvents, PendingCalls, ScriptRole, ScriptText, Unit,
+    Ctx, Hook, HookAnswer, HookDecl, ModeAnswer, ModeEvents, PendingCalls, ScriptRole, ScriptText,
+    Unit,
 };
 use campfire_sim::{SimResource, StableId};
 use campfire_values::{NameId, PathId};
@@ -39,6 +40,7 @@ pub struct OnPathEnd;
 
 impl HookDecl for OnPathEnd {
     const NAME: &'static str = "on_path_end";
+    const ANSWERS: HookAnswer = HookAnswer::Event;
     const ROLE: ScriptRole = ScriptRole::Mode;
     const PARAMS: &'static [&'static str] = &["ctx", "unit", "path"];
     type Args = (Ctx, Unit, ScriptText);

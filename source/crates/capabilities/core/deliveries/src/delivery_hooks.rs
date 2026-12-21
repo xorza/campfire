@@ -4,7 +4,7 @@ use bevy_ecs::world::World;
 use campfire_actions::{
     ActionBook, ActionTarget, EffectListBook, ListCall, ListHook, ListsOf, OnEnd, OnHit, Reached,
 };
-use campfire_script::{ActionCast, CallStart, ScriptValue, ScriptsWorld};
+use campfire_script::{ActionCast, CallStart, CastCall, ScriptValue, ScriptsWorld};
 use campfire_sim::{SimTick, StableId};
 use campfire_units::{HitHandle, UnitsWorld};
 
@@ -112,12 +112,15 @@ impl DeliveryHooks {
                     allegiance,
                     package,
                 };
-                let start = CallStart {
-                    hit: Some(hit),
-                    start: by.start,
-                    payer: allegiance.owner,
-                    ..CallStart::cast(cast, now)
-                };
+                let start = CallStart::cast(
+                    CastCall {
+                        hit: Some(hit),
+                        start: by.start,
+                        payer: allegiance.owner,
+                        ..CastCall::of(cast)
+                    },
+                    now,
+                );
                 batch.answer(start, hook, Some(by.source), |batch| {
                     let call = ListCall { of, reached };
                     EffectListBook::queue(batch.world(), call, &ctx)?;

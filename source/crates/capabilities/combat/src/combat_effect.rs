@@ -94,7 +94,11 @@ impl Effect for CombatEffect {
     /// extra attack queues the damage of the weapon the source would choose against its target,
     /// when it still has one.
     fn apply(self, world: &mut World, frame: &mut Frame) {
-        let (source, action, depth) = (frame.acting(), frame.action(), frame.depth());
+        let (source, action, depth) = (
+            frame.running().acting(),
+            frame.running().action(),
+            frame.running().depth(),
+        );
         let damage = |target, amount, kind, cause| Damage {
             source,
             target,
@@ -103,7 +107,7 @@ impl Effect for CombatEffect {
             cause,
             action,
             depth,
-            hit: frame.hit(),
+            hit: frame.running().hit(),
         };
         match self {
             Self::Damage {
@@ -115,7 +119,7 @@ impl Effect for CombatEffect {
             } => {
                 let allegiance = match named {
                     Some(named) => world.allegiance_of(named),
-                    None => source.and_then(|_| frame.allegiance()),
+                    None => source.and_then(|_| frame.running().allegiance()),
                 };
                 let cause = DamageCause::Effect { death, allegiance };
                 let damage = Damage {
@@ -136,9 +140,9 @@ impl Effect for CombatEffect {
                 DamagePass::queue(world, PassEntry::Heal(heal));
             }
             Self::Kill { unit } => world.drain_life(unit),
-            Self::Disarm { unit } => Mines::disarm(world, unit, frame.now()),
+            Self::Disarm { unit } => Mines::disarm(world, unit, frame.running().now),
             Self::Respond { unit, kind } => {
-                let side = source.and_then(|_| frame.allegiance());
+                let side = source.and_then(|_| frame.running().allegiance());
                 ResponseLimits::set_off(world, unit, kind, Applier::own(source, side));
             }
             Self::Attack {
@@ -168,7 +172,7 @@ impl Effect for CombatEffect {
             Self::Respawn { unit, ticks } => {
                 let entity = world.entity_of(unit);
                 let entity = entity.expect("a dead unit that stays is in the world");
-                let at = frame.now().after(ticks);
+                let at = frame.running().now.after(ticks);
                 world.entity_mut(entity).insert(Respawn { at });
             }
             Self::Detonate {
@@ -178,7 +182,7 @@ impl Effect for CombatEffect {
                 past_host,
             } => {
                 let source = source.expect("an action's list runs for its acting unit");
-                let allegiance = frame.allegiance();
+                let allegiance = frame.running().allegiance();
                 let allegiance =
                     allegiance.expect("an action's list runs for its caster's allegiance");
                 let index = world.resource::<EntityIndex>();

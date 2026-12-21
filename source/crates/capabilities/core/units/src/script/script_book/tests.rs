@@ -1,6 +1,6 @@
 use std::num::NonZeroU64;
 
-use campfire_script::ScriptHost;
+use campfire_script::{HookAnswer, ScriptHost};
 
 use super::*;
 
@@ -14,6 +14,7 @@ fn a_script_defines_a_hook_only_by_its_name_and_its_count_of_parameters() {
     let hook = |name, role, param_names| Hook {
         name,
         role,
+        answers: HookAnswer::Event,
         param_names,
         param_kinds: &[],
     };

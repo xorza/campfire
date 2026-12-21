@@ -8,7 +8,7 @@ use campfire_common::{PlayerSlot, Tick};
 use campfire_sim::StableId;
 
 use crate::script_host::ScriptId;
-use crate::scripts::call_start::{CallStart, DrawsFrom};
+use crate::scripts::call_start::{CallStart, DrawsFrom, ModeScriptCall};
 use crate::scripts::ctx::Ctx;
 use crate::scripts::hook::{Hook, HookDecl};
 use crate::scripts::hook_set::HookSet;
@@ -152,11 +152,14 @@ impl<'a, 'w> ModeAnswer<'a, 'w> {
         let defining = defining.filter(|(_, listed)| listed.hooks.contains(hook));
         for (answered, (at, listed)) in defining.enumerate().skip(skip) {
             let place = ListPlace::new(at).expect("a mode's list is within its limit");
-            let start = CallStart {
-                payer,
-                draws_from,
-                ..CallStart::listed(place, self.now)
-            };
+            let start = CallStart::mode(
+                ModeScriptCall {
+                    payer,
+                    draws_from,
+                    ..ModeScriptCall::listed(place)
+                },
+                self.now,
+            );
             match self.answer_in::<H>(&start, listed.script, id, &args) {
                 Outcome::Answered => {}
                 Outcome::NoCall => return ControlFlow::Continue(()),
@@ -185,10 +188,13 @@ impl<'a, 'w> ModeAnswer<'a, 'w> {
         if !listed.hooks.contains(Hook::of::<H>()) {
             return ControlFlow::Continue(());
         }
-        let start = CallStart {
-            draws_from,
-            ..CallStart::listed(place, self.now)
-        };
+        let start = CallStart::mode(
+            ModeScriptCall {
+                draws_from,
+                ..ModeScriptCall::listed(place)
+            },
+            self.now,
+        );
         match self.answer_in::<H>(&start, listed.script, id, &args) {
             Outcome::Answered | Outcome::NoCall => ControlFlow::Continue(()),
             Outcome::Waits => ControlFlow::Break(()),

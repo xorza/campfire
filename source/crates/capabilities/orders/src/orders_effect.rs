@@ -25,8 +25,11 @@ impl Effect for OrdersEffect {
     const KIND: EffectKind = EffectKind::Order;
 
     fn apply(self, world: &mut World, frame: &mut Frame) {
-        let now = frame.now();
-        let id = frame.acting().expect("an order goes to the acting unit");
+        let now = frame.running().now;
+        let id = frame
+            .running()
+            .acting()
+            .expect("an order goes to the acting unit");
         let entity = world.entity_of(id).expect("an acting unit lives");
         let bounds = world.resource::<MapBook>().bounds;
         let unit = world.entity(entity);

@@ -74,7 +74,7 @@ impl ListedEffect for DisguiseEffectData {
 impl ListedSpec for DisguiseEffectData {
     // A list of no acting unit, as a mode's, disguises none.
     fn queue(&self, at: ListedAt, frame: &mut Frame, _: &View) -> Result<(), CallError> {
-        if let Some(unit) = frame.acting() {
+        if let Some(unit) = frame.running().acting() {
             frame.queue(VisionEffect::Disguise {
                 unit,
                 of: at.unit(),

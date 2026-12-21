@@ -7,7 +7,7 @@ use campfire_common::{PlayerSlot, Tick};
 use campfire_math::Num;
 use campfire_script::{
     CallError, CallStart, CapabilityRefusal, Ctx, Hook, HookDecl, ListPlace, ModeAnswer,
-    ScriptBatch, ScriptsWorld,
+    ModeScriptCall, ScriptBatch, ScriptsWorld,
 };
 use campfire_sim::{SimTick, StableId};
 
@@ -68,7 +68,7 @@ impl<'w> Calls<'_, 'w> {
                 continue;
             }
             let place = ListPlace::new(at).expect("a mode's list is within its limit");
-            let start = CallStart::listed(place, self.now);
+            let start = CallStart::mode(ModeScriptCall::listed(place), self.now);
             let script = listed.script;
             self.batch
                 .run(start, |batch| batch.call::<H>(script, args()).map(drop))?;

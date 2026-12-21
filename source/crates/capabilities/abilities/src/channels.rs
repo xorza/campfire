@@ -15,8 +15,8 @@ use campfire_actions::{
 use campfire_common::Tick;
 use campfire_players::{GainKind, PlayersWorld};
 use campfire_script::{
-    ActionCast, CallStart, Ctx, Hook, HookDecl, ScriptBatch, ScriptRole, ScriptValue, ScriptsWorld,
-    Unit,
+    ActionCast, CallStart, CastCall, Ctx, Hook, HookAnswer, HookDecl, ScriptBatch, ScriptRole,
+    ScriptValue, ScriptsWorld, Unit,
 };
 use campfire_sim::{DueUnit, Keyed, SimTick, StableId};
 use campfire_stats::{Held, HeldModifiers};
@@ -85,6 +85,7 @@ pub(crate) struct OnInterrupt;
 
 impl HookDecl for OnInterrupt {
     const NAME: &'static str = "on_interrupt";
+    const ANSWERS: HookAnswer = HookAnswer::Event;
     const ROLE: ScriptRole = ScriptRole::Action;
     const PARAMS: &'static [&'static str] = &["ctx", "caster", "target"];
     type Args = (Ctx, Unit, ScriptValue);
@@ -262,11 +263,14 @@ impl Channeling {
             allegiance: Allegiance { team, owner },
             package: action.package,
         };
-        let start = CallStart {
-            start: Some(start),
-            payer: owner,
-            ..CallStart::cast(cast, now)
-        };
+        let start = CallStart::cast(
+            CastCall {
+                start: Some(start),
+                payer: owner,
+                ..CastCall::of(cast)
+            },
+            now,
+        );
         let target = Abilities::target(ctx.view(), aim.target);
         batch.answer(start, hook, Some(caster), |batch| {
             if let Some(of) = list {

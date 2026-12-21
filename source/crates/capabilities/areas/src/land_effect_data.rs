@@ -123,7 +123,8 @@ impl ListedSpec for LandEffectSpec {
     /// ground alone; none when that unit is gone (04-capabilities/actions.md, A landing may land at
     /// a point).
     fn queue(&self, at: ListedAt, frame: &mut Frame, view: &View) -> Result<(), CallError> {
-        let (Some(source), Some(action)) = (frame.acting(), frame.action()) else {
+        let (Some(source), Some(action)) = (frame.running().acting(), frame.running().action())
+        else {
             unreachable!("a list runs for its action's acting unit")
         };
         // A unit gone, as a source despawned while its delivery flew, has no place: its area
@@ -138,8 +139,8 @@ impl ListedSpec for LandEffectSpec {
         let by = Delivering {
             source,
             action,
-            rank: frame.rank(),
-            start: frame.start(),
+            rank: frame.running().rank(),
+            start: frame.running().start(),
             launch: Some(self.launch),
         };
         let position = match view.metric() {

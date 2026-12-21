@@ -15,7 +15,7 @@ pub(crate) enum CallSight {
 impl CallSight {
     /// Who reads the view in the call `start`: a bot's call reads as the player it plays as.
     pub(crate) const fn of(start: &CallStart) -> Self {
-        match start.sight {
+        match start.sight() {
             Some(player) => Self::Player(player),
             None => Self::Match,
         }

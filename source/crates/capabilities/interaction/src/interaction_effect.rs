@@ -39,6 +39,7 @@ impl Effect for InteractionEffect {
         match self {
             Self::Enter { container } => {
                 let rider = frame
+                    .running()
                     .acting()
                     .expect("an entry's resolve runs for its rider");
                 let index = world.resource::<EntityIndex>();

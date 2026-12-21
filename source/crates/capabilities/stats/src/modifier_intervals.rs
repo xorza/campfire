@@ -3,7 +3,7 @@ use bevy_ecs::system::{Local, Query, Res, ResMut};
 use bevy_ecs::world::World;
 use campfire_actions::{ActionTarget, UnslottedCast};
 use campfire_declarations::ById;
-use campfire_script::{ActionCast, Ctx, HookDecl, ScriptRole, ScriptsWorld};
+use campfire_script::{ActionCast, Ctx, HookAnswer, HookDecl, ScriptRole, ScriptsWorld};
 use campfire_sim::{DueUnit, Removals, SimTick, SimWorld, StableId};
 use campfire_units::{Dead, Due, TagBook, TagEffect};
 use campfire_values::{ActionId, ModifierId, TagSet, UnitTags};
@@ -50,6 +50,7 @@ pub(crate) struct OnInterval;
 
 impl HookDecl for OnInterval {
     const NAME: &'static str = "on_interval";
+    const ANSWERS: HookAnswer = HookAnswer::Event;
     const ROLE: ScriptRole = ScriptRole::Modifier;
     const PARAMS: &'static [&'static str] = &["ctx", "m"];
     type Args = (Ctx, ModifierHandle);

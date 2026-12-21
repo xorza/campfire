@@ -92,7 +92,12 @@ impl ListedSpec for SweepEffectSpec {
     /// Queues the sweep of the acting unit about the point the list reached, or the unit it
     /// applies to, at least a tick between its scans; none for an acting unit gone.
     fn queue(&self, at: ListedAt, frame: &mut Frame, view: &View) -> Result<(), CallError> {
-        if frame.acting().and_then(|id| view.row(id)).is_none() {
+        if frame
+            .running()
+            .acting()
+            .and_then(|id| view.row(id))
+            .is_none()
+        {
             return Ok(());
         }
         let point = match (at.to, at.reached) {

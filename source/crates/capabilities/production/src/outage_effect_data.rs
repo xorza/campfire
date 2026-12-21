@@ -85,7 +85,8 @@ impl ListedSpec for OutageEffectSpec {
             return Ok(());
         };
         let ends = frame
-            .now()
+            .running()
+            .now
             .after(self.duration.duration(frame, view.rate()));
         frame.queue(ProductionEffect::Outage {
             player,

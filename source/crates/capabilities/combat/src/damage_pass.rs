@@ -10,7 +10,8 @@ use campfire_common::Tick;
 use campfire_declarations::{BookWorld, ById};
 use campfire_math::{Num, Rounding};
 use campfire_script::{
-    ActionCast, CallStart, Ctx, Hook, HookDecl, ScriptBatch, ScriptRole, ScriptsWorld,
+    ActionCast, CallStart, CastCall, Ctx, Hook, HookAnswer, HookDecl, ScriptBatch, ScriptRole,
+    ScriptsWorld,
 };
 use campfire_sim::{EntityIndex, SimTick, SimWorld, StableId};
 use campfire_stats::{
@@ -99,6 +100,7 @@ pub struct CalcHeal;
 
 impl HookDecl for CalcDamage {
     const NAME: &'static str = "calc_damage";
+    const ANSWERS: HookAnswer = HookAnswer::Value;
     const ROLE: ScriptRole = ScriptRole::Mode;
     const PARAMS: &'static [&'static str] = &["ctx", "d"];
     type Args = (Ctx, DamageHandle);
@@ -106,6 +108,7 @@ impl HookDecl for CalcDamage {
 
 impl HookDecl for CalcHeal {
     const NAME: &'static str = "calc_heal";
+    const ANSWERS: HookAnswer = HookAnswer::Value;
     const ROLE: ScriptRole = ScriptRole::Mode;
     const PARAMS: &'static [&'static str] = &["ctx", "h"];
     type Args = (Ctx, HealHandle);
@@ -296,11 +299,14 @@ impl DamagePass {
             allegiance,
             package,
         };
-        let start = CallStart {
-            depth: damage.depth.saturating_add(1),
-            hit: damage.hit,
-            ..CallStart::cast(cast, now)
-        };
+        let start = CallStart::cast(
+            CastCall {
+                depth: damage.depth.saturating_add(1),
+                hit: damage.hit,
+                ..CastCall::of(cast)
+            },
+            now,
+        );
         batch.answer(start, ListHook::OnHit.hook(), Some(source), |batch| {
             let call = ListCall {
                 of: ListsOf::Action(weapon, ListHook::OnHit),

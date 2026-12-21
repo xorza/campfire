@@ -1,4 +1,4 @@
-use campfire_script::{Ctx, Hook, HookDecl, ScriptRole, ScriptValue, Unit};
+use campfire_script::{Ctx, Hook, HookAnswer, HookDecl, ScriptRole, ScriptValue, Unit};
 
 /// The hook an action's effect list runs before: its resolve's, its delivery's hit or end, or a
 /// tick of its channel.
@@ -30,6 +30,7 @@ pub struct OnChannelTick;
 
 impl HookDecl for OnResolve {
     const NAME: &'static str = "on_resolve";
+    const ANSWERS: HookAnswer = HookAnswer::Event;
     const ROLE: ScriptRole = ScriptRole::Action;
     const PARAMS: &'static [&'static str] = &["ctx", "caster", "target"];
     type Args = (Ctx, Unit, ScriptValue);
@@ -37,6 +38,7 @@ impl HookDecl for OnResolve {
 
 impl HookDecl for OnHit {
     const NAME: &'static str = "on_hit";
+    const ANSWERS: HookAnswer = HookAnswer::Event;
     const ROLE: ScriptRole = ScriptRole::Action;
     const PARAMS: &'static [&'static str] = &["ctx", "caster", "target", "hit"];
     type Args = (Ctx, ScriptValue, ScriptValue, ScriptValue);
@@ -44,6 +46,7 @@ impl HookDecl for OnHit {
 
 impl HookDecl for OnEnd {
     const NAME: &'static str = "on_end";
+    const ANSWERS: HookAnswer = HookAnswer::Event;
     const ROLE: ScriptRole = ScriptRole::Action;
     const PARAMS: &'static [&'static str] = &["ctx", "caster", "hit"];
     type Args = (Ctx, ScriptValue, ScriptValue);
@@ -51,6 +54,7 @@ impl HookDecl for OnEnd {
 
 impl HookDecl for OnChannelTick {
     const NAME: &'static str = "on_channel_tick";
+    const ANSWERS: HookAnswer = HookAnswer::Event;
     const ROLE: ScriptRole = ScriptRole::Action;
     const PARAMS: &'static [&'static str] = &["ctx", "caster", "target"];
     type Args = (Ctx, Unit, ScriptValue);

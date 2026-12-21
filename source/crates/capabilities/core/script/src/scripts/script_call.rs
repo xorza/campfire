@@ -49,7 +49,7 @@ impl CallExtension for ScriptCall {
                 .is_some_and(|opener| opener.is_current(world.resource::<SimRng>())),
             "a call's batch opened the tick's draws"
         );
-        self.drawer = start.acting;
+        self.drawer = start.acting();
         Ok(())
     }
 

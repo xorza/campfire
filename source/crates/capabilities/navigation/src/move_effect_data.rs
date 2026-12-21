@@ -219,7 +219,7 @@ impl ListedSpec for MoveEffectSpec {
     /// Queues the move by the rules of the script's calls, `ctx.dash` and `ctx.knock_back`.
     fn queue(&self, at: ListedAt, frame: &mut Frame, view: &View) -> Result<(), CallError> {
         let id = at.unit();
-        let acting = frame.acting();
+        let acting = frame.running().acting();
         let other = |to: MoveUnit| match to {
             MoveUnit::Reached => Ok(at.reached.unit().expect(
                 "the load lets a move name the reached unit only in a list that reaches one",

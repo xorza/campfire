@@ -219,12 +219,14 @@ pub(crate) mod internals {
 mod tests {
     use super::*;
     use crate::scripts::error::ApiError;
+    use crate::scripts::hook::HookAnswer;
     use crate::scripts::script_role::ScriptRole;
 
     /// The hook of the failures the tests record.
     const THINK: Hook = Hook {
         name: "on_think",
         role: ScriptRole::Ai,
+        answers: HookAnswer::Event,
         param_names: &["ctx", "unit"],
         param_kinds: &[None, None],
     };

@@ -1,4 +1,4 @@
-use campfire_script::{Ctx, HookDecl, ScriptBatch, ScriptRole, ScriptValue};
+use campfire_script::{Ctx, HookAnswer, HookDecl, ScriptBatch, ScriptRole, ScriptValue};
 use campfire_sim::StableId;
 use campfire_stats::{ModifierHandle, ModifierHook, ModifierHooks};
 
@@ -57,6 +57,7 @@ macro_rules! combat_hook {
     ($($hook:ident: $name:literal, $param:literal, $event:ty;)*) => {$(
         impl HookDecl for $hook {
             const NAME: &'static str = $name;
+            const ANSWERS: HookAnswer = HookAnswer::Event;
             const ROLE: ScriptRole = ScriptRole::Modifier;
             const PARAMS: &'static [&'static str] = &["ctx", "m", $param];
             type Args = (Ctx, ModifierHandle, $event);

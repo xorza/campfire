@@ -81,9 +81,9 @@ impl CallExtension for ModeCall {
     /// and one of its own script the mode's state too.
     fn begin(&mut self, world: &World, start: &CallStart) -> Result<(), CallError> {
         self.players.begin();
-        self.running = start.listed.filter(|_| start.role == ScriptRole::Mode);
+        self.running = start.listed();
         // A bot's think reads the choices as the match holds them, between its ticks.
-        if start.role == ScriptRole::Bot {
+        if start.role() == ScriptRole::Bot {
             self.choices.clone_from(world.resource::<Choices>());
         }
         let Some(script) = self.running else {

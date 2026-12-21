@@ -131,11 +131,14 @@ impl Effect for StatsEffect {
 
     fn apply(self, world: &mut World, frame: &mut Frame) {
         let applier = Applier {
-            source: frame.acting(),
-            action: frame.action(),
-            rank: frame.rank(),
+            source: frame.running().acting(),
+            action: frame.running().action(),
+            rank: frame.running().rank(),
             hold: None,
-            side: frame.acting().and_then(|_| frame.allegiance()),
+            side: frame
+                .running()
+                .acting()
+                .and_then(|_| frame.running().allegiance()),
         };
         self.apply_world(world, applier);
     }

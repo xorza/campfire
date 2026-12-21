@@ -29,9 +29,15 @@ impl Launcher {
     /// not deliver.
     pub fn of(ctx: &Ctx, capability: Capability) -> Checked<Self> {
         let frame = ctx.frame();
-        let source = frame.acting().expect("an action's call has its unit");
-        let action = frame.action().expect("an action's call has its action");
-        let (rank, start) = (frame.rank(), frame.start());
+        let source = frame
+            .running()
+            .acting()
+            .expect("an action's call has its unit");
+        let action = frame
+            .running()
+            .action()
+            .expect("an action's call has its action");
+        let (rank, start) = (frame.running().rank(), frame.running().start());
         drop(frame);
         let delivery = ActionsColumn::delivers(ctx.view(), action);
         let Some(delivery) = delivery.filter(|delivery| delivery.capability == capability) else {

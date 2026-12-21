@@ -20,7 +20,10 @@ pub use crate::scripts::arg_ctx::ArgCtx;
 pub use crate::scripts::budget_of::BudgetOf;
 pub use crate::scripts::budget_setup::BudgetSetup;
 pub use crate::scripts::call_extension::{CallExtension, CallParams, Commit};
-pub use crate::scripts::call_start::{ActionCast, CallStart, DrawsFrom, Purity, Spent};
+pub use crate::scripts::call_start::{
+    ActionCast, CallStart, CastCall, DrawsFrom, ModeScriptCall, ModifierCall, Purity, RoleCall,
+    Spent,
+};
 pub use crate::scripts::capability_refusal::CapabilityRefusal;
 pub use crate::scripts::core_api::CoreApi;
 pub use crate::scripts::ctx::{Ctx, Params};
@@ -36,7 +39,7 @@ pub use crate::scripts::frame::Frame;
 pub use crate::scripts::frame::effects::{Effect, EffectKind};
 pub use crate::scripts::given_names::{GivenNames, NameShape};
 pub use crate::scripts::handle_holds::HandleHolds;
-pub use crate::scripts::hook::{Hook, HookDecl};
+pub use crate::scripts::hook::{Hook, HookAnswer, HookDecl};
 pub use crate::scripts::hook_set::HookSet;
 pub use crate::scripts::id_name::{IdName, MaybeName};
 pub use crate::scripts::id_names::IdNames;

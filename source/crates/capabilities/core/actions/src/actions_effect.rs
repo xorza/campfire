@@ -107,7 +107,7 @@ impl Effect for ActionsEffect {
     // read it; a kill of the tethered is a timed death of this tick, so their deaths come after the
     // tick's damage, as the deaths' record holds them, and their removal a life that ends with it.
     fn apply(self, world: &mut World, frame: &mut Frame) {
-        let now = frame.now();
+        let now = frame.running().now;
         match self {
             Self::Spawn {
                 mut at,

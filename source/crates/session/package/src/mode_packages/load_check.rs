@@ -9,8 +9,8 @@ use campfire_declarations::{
 use campfire_mode::HostPicks;
 use campfire_names::Filter;
 use campfire_script::{
-    ApiHolder, ApiVersion, CtxMisuse, DataTable, EnumRecord, EnumString, Hook, MemberKind,
-    MemberUse, ScriptFacts, ScriptFunction, ScriptName, ScriptRole, Status,
+    ApiHolder, ApiVersion, CtxMisuse, DataTable, EnumRecord, EnumString, Hook, HookAnswer,
+    MemberKind, MemberUse, ScriptFacts, ScriptFunction, ScriptName, ScriptRole, Status,
 };
 use campfire_sim::{Capability, MatchRate};
 use campfire_values::{
@@ -195,7 +195,7 @@ impl<'a> LoadCheck<'a> {
                 let Some(held) = self.base.api.hook_named(&function.name) else {
                     continue;
                 };
-                if held.hook.role != ScriptRole::Mode || !held.hook.is_pure() {
+                if held.hook.role != ScriptRole::Mode || held.hook.answers != HookAnswer::Value {
                     continue;
                 }
                 if pure.contains(&held.hook.name) {

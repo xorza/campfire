@@ -39,16 +39,16 @@ impl CallExtension for StatsCall {
     }
 
     fn begin(&mut self, world: &World, start: &CallStart) -> Result<(), CallError> {
-        self.action = start.action;
-        self.modifier = start.modifier;
+        self.action = start.action();
+        self.modifier = start.modifier();
         let unshared = self.handles.drain(..).filter(ModifierHandle::is_unshared);
         self.spare.extend(unshared);
         let reads = self.action.is_some() || self.modifier.is_some();
         let source = start
-            .acting
+            .acting()
             .filter(|_| reads)
             .and_then(|acting| ParamSource::of(world, acting));
-        let rank = start.rank;
+        let rank = start.rank();
         let fill = |values: &mut Vec<Scalar>, table: &ParamTable, run: Option<usize>| {
             values.clear();
             let Some(run) = run else {

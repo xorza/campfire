@@ -1,7 +1,8 @@
 use campfire_common::PlayerSlot;
 
-use crate::scripts::call_start::{CallStart, DrawsFrom, Purity};
-use crate::scripts::script_role::ScriptRole;
+use crate::scripts::call_start::{
+    CallStart, CastCall, DrawsFrom, ModeScriptCall, ModifierCall, RoleCall,
+};
 
 /// The budget a script call draws from, as scripting gives them (02-engine-core.md, Operation
 /// budgets); its `systems` budget, of `on_system`, is planned, and `calc_damage`, `calc_heal` and
@@ -26,17 +27,36 @@ impl BudgetOf {
     /// budget when none does or the unit is gone, and the mode's when it has no acting unit, as a
     /// modifier from no source; none for a call that draws from none.
     pub const fn of_call(start: &CallStart) -> Option<Self> {
-        if matches!(start.purity, Purity::Reads) || matches!(start.draws_from, DrawsFrom::Nothing) {
-            return None;
-        }
-        Some(match (start.role, start.payer, start.acting) {
+        Some(match start.call {
             // A bot's call reads, from the bot driver's own budget.
-            (ScriptRole::Bot, _, _) => return None,
-            (ScriptRole::Ai, _, _) => Self::Think,
-            (_, Some(slot), _) => Self::Player(slot),
-            (ScriptRole::Mode, None, _)
-            | (ScriptRole::Action | ScriptRole::Modifier, None, None) => Self::Mode,
-            (ScriptRole::Action | ScriptRole::Modifier, None, Some(_)) => Self::Think,
+            RoleCall::Pure { .. }
+            | RoleCall::Bot { .. }
+            | RoleCall::Mode(ModeScriptCall {
+                draws_from: DrawsFrom::Nothing,
+                ..
+            }) => return None,
+            RoleCall::Think { .. } => Self::Think,
+            RoleCall::Cast(CastCall {
+                payer: Some(slot), ..
+            })
+            | RoleCall::Modifier(ModifierCall {
+                payer: Some(slot), ..
+            })
+            | RoleCall::Mode(ModeScriptCall {
+                payer: Some(slot), ..
+            }) => Self::Player(slot),
+            RoleCall::Mode(ModeScriptCall { payer: None, .. })
+            | RoleCall::Modifier(ModifierCall {
+                payer: None,
+                source: None,
+                ..
+            }) => Self::Mode,
+            RoleCall::Cast(CastCall { payer: None, .. })
+            | RoleCall::Modifier(ModifierCall {
+                payer: None,
+                source: Some(_),
+                ..
+            }) => Self::Think,
         })
     }
 }

@@ -35,9 +35,11 @@ impl ListedAt {
     ) -> Option<Self> {
         let unit = match to {
             EffectTo::Reached => reached.unit(),
-            EffectTo::Source => frame.acting(),
+            EffectTo::Source => frame.running().acting(),
             EffectTo::Maker => {
-                let maker = view.row(frame.acting()?).and_then(|row| row.maker)?;
+                let maker = view
+                    .row(frame.running().acting()?)
+                    .and_then(|row| row.maker)?;
                 view.row(maker)?;
                 Some(maker)
             }

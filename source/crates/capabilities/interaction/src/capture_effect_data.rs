@@ -145,6 +145,7 @@ impl ListedSpec for CaptureEffectSpec {
         let side = match self.team {
             Some(team) => Allegiance { team, owner: None },
             None => frame
+                .running()
                 .allegiance()
                 .expect("an action's list runs for its caster's allegiance"),
         };

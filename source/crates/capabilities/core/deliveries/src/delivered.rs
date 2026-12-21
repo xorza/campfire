@@ -2,7 +2,7 @@ use campfire_actions::{
     ActionBook, ActionTarget, EffectListBook, ListCall, ListHook, ListsOf, Reached, ShotDamage,
 };
 use campfire_math::Vec3;
-use campfire_script::{ActionCast, CallStart, ScriptBatch};
+use campfire_script::{ActionCast, CallStart, CastCall, ScriptBatch};
 use campfire_sim::{SimTick, StableId};
 use campfire_values::{Allegiance, Hit};
 
@@ -63,11 +63,14 @@ impl AttackShot {
             allegiance,
             package,
         };
-        let start = CallStart {
-            hit,
-            payer: allegiance.owner,
-            ..CallStart::cast(cast, world.resource::<SimTick>().start())
-        };
+        let start = CallStart::cast(
+            CastCall {
+                hit,
+                payer: allegiance.owner,
+                ..CastCall::of(cast)
+            },
+            world.resource::<SimTick>().start(),
+        );
         let ctx = batch.ctx().clone();
         let reached = ActionTarget::Point(at);
         batch.answer(start, ListHook::OnEnd.hook(), Some(source), |batch| {

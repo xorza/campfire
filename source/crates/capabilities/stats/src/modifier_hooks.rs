@@ -1,5 +1,5 @@
 use bevy_ecs::entity::Entity;
-use campfire_script::{CallStart, Ctx, Hook, HookDecl, ScriptBatch, View};
+use campfire_script::{CallStart, Ctx, Hook, HookDecl, ModifierCall, ScriptBatch, View};
 use campfire_sim::{SimTick, SimWorld, StableId};
 use campfire_units::{Owner, TagEffect};
 use campfire_values::ModifierId;
@@ -145,13 +145,16 @@ impl ModifierHooks {
             Some(world.get::<Owner>(entity)?.player_slot())
         });
         let now = world.resource::<SimTick>().start();
-        let start = CallStart {
-            acting: heard.source,
-            action,
-            rank,
-            payer,
-            ..CallStart::hook(heard.id, package, depth, now)
-        };
+        let start = CallStart::hook(
+            ModifierCall {
+                source: heard.source,
+                action,
+                rank,
+                payer,
+                ..ModifierCall::of(heard.id, package, depth)
+            },
+            now,
+        );
         let ctx = &self.ctx;
         batch.answer(start, hook, Some(carrier), |batch| {
             let handle = {

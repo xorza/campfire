@@ -433,12 +433,13 @@ impl ListedSpec for SpawnEffectSpec {
     /// acting unit when `turned`. A spawn to the source of a caster gone spawns nothing, as it has no place, as the area of a land
     /// does, and nor does a tethered spawn of a caster gone, which its tie would end at once.
     fn queue(&self, at: ListedAt, frame: &mut Frame, view: &View) -> Result<(), CallError> {
-        let tethered = match (self.tethered, frame.acting()) {
+        let tethered = match (self.tethered, frame.running().acting()) {
             (None, _) => None,
             (Some(tether), Some(maker)) => Some(Tethered::to(maker, tether)),
             (Some(_), None) => return Ok(()),
         };
         let allegiance = frame
+            .running()
             .allegiance()
             .expect("an action's list runs for its caster's allegiance");
         let row = |id| view.row(id).expect("a list reaches a unit the view holds");
@@ -449,7 +450,7 @@ impl ListedSpec for SpawnEffectSpec {
         };
         let (position, bound) = match (at.to, at.reached) {
             (EffectTo::Source, _) => {
-                let Some(source) = frame.acting().and_then(|id| view.row(id)) else {
+                let Some(source) = frame.running().acting().and_then(|id| view.row(id)) else {
                     return Ok(());
                 };
                 (source.position, source.shape.bound())
@@ -471,7 +472,7 @@ impl ListedSpec for SpawnEffectSpec {
             .team
             .map_or(allegiance, |team| Allegiance { team, owner: None });
         let stuck = self.stick.map(|stick| Stuck::to(at.unit(), stick));
-        let inherits = match (self.inherits, frame.acting()) {
+        let inherits = match (self.inherits, frame.running().acting()) {
             (Some(track), Some(maker)) => Some(Inherits { track, maker }),
             _ => None,
         };
@@ -512,7 +513,7 @@ impl ListedSpec for SpawnEffectSpec {
                 tethered,
                 inherits,
                 open: self.open,
-                faces: self.turned.then(|| frame.acting()).flatten(),
+                faces: self.turned.then(|| frame.running().acting()).flatten(),
             });
         };
         match (self.border, self.scatter) {

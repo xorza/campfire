@@ -41,7 +41,7 @@ impl Effect for AbilitiesEffect {
     const KIND: EffectKind = EffectKind::Change;
 
     fn apply(self, world: &mut World, frame: &mut Frame) {
-        let now = frame.now();
+        let now = frame.running().now;
         let unit = match self {
             Self::CutCooldown { unit, .. }
             | Self::SetCooldown { unit, .. }

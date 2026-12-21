@@ -2,7 +2,7 @@ use campfire_common::Ticks;
 use campfire_declarations::{
     BookCx, BookError, ById, ByIdBuilder, NamedScript, NamedScripts, PerId, ScriptAt, ScriptParams,
 };
-use campfire_script::{Ctx, Hook, HookDecl, ScriptId, ScriptRole, Unit};
+use campfire_script::{Ctx, Hook, HookAnswer, HookDecl, ScriptId, ScriptRole, Unit};
 use campfire_sim::MatchRate;
 use campfire_stats::ModifierAppliers;
 use campfire_units::ScriptBook;
@@ -33,6 +33,7 @@ pub(crate) struct OnThink;
 
 impl HookDecl for OnThink {
     const NAME: &'static str = "on_think";
+    const ANSWERS: HookAnswer = HookAnswer::Event;
     const ROLE: ScriptRole = ScriptRole::Ai;
     const PARAMS: &'static [&'static str] = &["ctx", "unit"];
     type Args = (Ctx, Unit);

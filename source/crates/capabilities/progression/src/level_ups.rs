@@ -6,7 +6,8 @@ use campfire_declarations::ById;
 use campfire_math::{Num, Rounding};
 use campfire_players::PlayersWorld;
 use campfire_script::{
-    Ctx, Hook, HookDecl, ModeAnswer, ModeEvents, PendingCalls, ScriptRole, ScriptText, Unit,
+    Ctx, Hook, HookAnswer, HookDecl, ModeAnswer, ModeEvents, PendingCalls, ScriptRole, ScriptText,
+    Unit,
 };
 use campfire_sim::{SimResource, StableId};
 use campfire_stats::{Level, LevelRaised, PlayerModifiers, UnitStats};
@@ -260,6 +261,7 @@ pub struct OnLevelUp;
 
 impl HookDecl for OnLevelUp {
     const NAME: &'static str = "on_level_up";
+    const ANSWERS: HookAnswer = HookAnswer::Event;
     const ROLE: ScriptRole = ScriptRole::Mode;
     const PARAMS: &'static [&'static str] = &["ctx", "unit", "track", "level"];
     type Args = (Ctx, Unit, ScriptText, i64);

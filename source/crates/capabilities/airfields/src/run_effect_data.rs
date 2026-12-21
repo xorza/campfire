@@ -381,7 +381,7 @@ impl ListedSpec for RunEffectSpec {
     /// draws them. None for an acting unit gone, which has no place to fly from, as a spawn to the
     /// source of a caster gone spawns nothing.
     fn queue(&self, at: ListedAt, frame: &mut Frame, view: &View) -> Result<(), CallError> {
-        let Some(source) = frame.acting().and_then(|id| view.row(id)) else {
+        let Some(source) = frame.running().acting().and_then(|id| view.row(id)) else {
             return Ok(());
         };
         let target = match (at.to, at.reached) {
@@ -393,12 +393,13 @@ impl ListedSpec for RunEffectSpec {
             }
         };
         let side = frame
+            .running()
             .allegiance()
             .expect("an action's list runs for its caster's allegiance");
         let rate = view.rate();
         let drops = self.drops.map(|drops| RunDrops {
             action: drops.action,
-            rank: frame.rank(),
+            rank: frame.running().rank(),
             count: Self::whole(drops.count, frame),
             every: drops.every.duration(frame, rate),
             door: drops
@@ -414,7 +415,7 @@ impl ListedSpec for RunEffectSpec {
             end: dive.end,
             strafe: dive.strafe.map(|strafe| RunStrafe {
                 action: strafe.action,
-                rank: frame.rank(),
+                rank: frame.running().rank(),
                 every: strafe.every.duration(frame, rate),
                 length: strafe.length,
             }),
@@ -436,7 +437,7 @@ impl ListedSpec for RunEffectSpec {
                 lag: orbit.lag.duration(frame, rate),
                 second: orbit.second.map(|second| SecondPlan {
                     action: second.action,
-                    rank: frame.rank(),
+                    rank: frame.running().rank(),
                     spread: second.spread,
                 }),
             },

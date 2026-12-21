@@ -713,7 +713,8 @@ pub mod internals {
     use campfire_players::PlayerSlotHolder;
     use campfire_script::FailureKind;
     use campfire_script::{
-        ActionCast, CallError, CallStart, Ctx, ScriptFailures, ScriptValue, StateValue,
+        ActionCast, CallError, CallStart, CastCall, Ctx, ModeScriptCall, ModifierCall,
+        ScriptFailures, ScriptValue, StateValue,
     };
     use campfire_sim::internals::SimWorldInternals;
     use campfire_sim::{
@@ -936,15 +937,12 @@ pub mod internals {
             let ctx = world.non_send::<Ctx>().clone();
             ctx.view().read(world);
             let now = world.resource::<SimTick>().start();
-            match role {
+            let start = match role {
                 ProbeRole::Mode => {
                     let place = world.resource::<MatchMode>().schema.mode;
-                    let start = CallStart::listed(place, now);
-                    ctx.begin_alone(world, start).unwrap();
+                    CallStart::mode(ModeScriptCall::listed(place), now)
                 }
-                ProbeRole::Ai => ctx
-                    .begin_alone(world, CallStart::think(actor, PackageIndex::MODE, now))
-                    .unwrap(),
+                ProbeRole::Ai => CallStart::think(actor, PackageIndex::MODE, now),
                 ProbeRole::Bot => {
                     let player_slot = PlayerSlot::new(0);
                     let team = world
@@ -955,7 +953,7 @@ pub mod internals {
                         team,
                         out: false,
                     };
-                    ctx.begin_alone(world, CallStart::bot(player, now)).unwrap();
+                    CallStart::bot(player, now)
                 }
                 ProbeRole::Action(action) => {
                     let action = Actions::named(world, PackageIndex::MODE, action).unwrap();
@@ -966,22 +964,23 @@ pub mod internals {
                         allegiance: world.allegiance_of(actor).unwrap(),
                         package: PackageIndex::MODE,
                     };
-                    let start = CallStart::cast(cast, now);
-                    ctx.begin_alone(world, start).unwrap();
+                    CallStart::cast(CastCall::of(cast), now)
                 }
                 ProbeRole::Modifier(modifier) => {
                     let modifier = Stats::modifier(world, PackageIndex::MODE, modifier).unwrap();
-                    let start = CallStart {
-                        acting: Some(actor),
-                        ..CallStart::hook(modifier, PackageIndex::MODE, 1, now)
+                    let call = ModifierCall {
+                        source: Some(actor),
+                        ..ModifierCall::of(modifier, PackageIndex::MODE, 1)
                     };
-                    ctx.begin_alone(world, start).unwrap();
+                    CallStart::hook(call, now)
                 }
-            }
-            let handle = ctx.view().unit(id).unwrap();
-            let returned = ScriptValue::probe(world, source, (ctx.clone(), handle))?;
-            ctx.apply(world);
-            Ok(returned)
+            };
+            ctx.run_alone(world, start, |world| {
+                let handle = ctx.view().unit(id).unwrap();
+                let returned = ScriptValue::probe(world, source, (ctx.clone(), handle))?;
+                ctx.apply(world);
+                Ok(returned)
+            })
         }
     }
 }

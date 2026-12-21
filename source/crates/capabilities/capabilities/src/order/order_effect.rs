@@ -48,7 +48,7 @@ impl OrderEffect {
         }
         let mut refs = ModeRefs {
             view: ctx.view(),
-            package: ctx.frame().package(),
+            package: ctx.frame().running().package(),
             searches: false,
         };
         let directive = directive.map_refs(&mut refs).map_err(ApiError::fail)?;

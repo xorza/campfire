@@ -148,7 +148,7 @@ impl CallExtension for BotCall {
 
     /// A bot's think starts with no order given and no input sent.
     fn begin(&mut self, _: &World, start: &CallStart) -> Result<(), CallError> {
-        if start.role == ScriptRole::Bot {
+        if start.role() == ScriptRole::Bot {
             self.orders.clear();
             self.inputs.clear();
         }

@@ -5,8 +5,8 @@ use bevy_ecs::system::{Local, Res, ResMut};
 use bevy_ecs::world::World;
 use campfire_common::PlayerSlot;
 use campfire_script::{
-    Ctx, HookDecl, IdName, ModeEvents, PlayerHandle, ScriptList, ScriptRole, ScriptText,
-    ScriptValue,
+    Ctx, HookAnswer, HookDecl, IdName, ModeEvents, PlayerHandle, ScriptList, ScriptRole,
+    ScriptText, ScriptValue,
 };
 use campfire_sim::{SimTick, TickInputs, UnreadCause, UnreadCommands};
 
@@ -65,6 +65,7 @@ macro_rules! mode_hook {
     ($($hook:ident: $name:literal, [$($param:literal),*], $args:ty;)*) => {$(
         impl HookDecl for $hook {
             const NAME: &'static str = $name;
+            const ANSWERS: HookAnswer = HookAnswer::Event;
             const ROLE: ScriptRole = ScriptRole::Mode;
             const PARAMS: &'static [&'static str] = &["ctx", $($param),*];
             type Args = $args;

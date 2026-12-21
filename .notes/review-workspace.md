@@ -158,7 +158,7 @@ Each part's own decisions, with their sources, are in its section of Part 3. The
 
 The batches are those of Part 3, named `P<part>-B<n>`, in the order below. A batch keeps its part's files and items. Each batch ends as AGENTS.md's Workflow says: `cargo xtask check`, the tests of its packages, then `cargo xtask gate` before its commit. Waves go most impactful first. Within a wave, batches are independent unless an arrow says otherwise.
 
-6. **Types and one route:** P03-B3, P03-B4, P02-B3, P02-B4, P02-B5, P04-B3, P08-B7, P09-B2 → P09-B3, P09-B4, P12-B2, P12-B3, P12-B4, P12-B5, P13-B3, P13-B4, P13-B5, P13-B6, P14-B3, P14-B5, P06-B3, P14-B9.
+6. **Types and one route:** P03-B4, P02-B3, P02-B4, P02-B5, P04-B3, P08-B7, P09-B2 → P09-B3, P09-B4, P12-B2, P12-B3, P12-B4, P12-B5, P13-B3, P13-B4, P13-B5, P13-B6, P14-B3, P14-B5, P06-B3, P14-B9.
 7. **Granularity and layout:** P06-B4, P14-B4, P12-B6 → P12-B7, P12-B8, P12-B9, P12-B10, P13-B7, P13-B8, P13-B9, P13-B10, P15-B4 → P15-B5, P02-B6, P07-B6, P05-B4.
 8. **Small items:** P01-B1, P01-B2, P01-B3, P02-B7, P02-B8, P03-B5, P04-B5, P04-B6, P04-B7, P06-B5, P07-B5, P09-B5, P09-B6, P09-B7, P10-B4, P11-B4, P14-B8, P15-B6, P12-B11.
 
@@ -186,6 +186,7 @@ The user took these, each folded into its part with its options refused; the fir
 
 ## Changed
 
+- **P03-B3, a call's start a sum by role.** `CallStart { now, call: RoleCall }` as proposed, its variants' types named `RoleCall` and `ModeScriptCall`, as `CallKind` and `ModeCall` name the import's and the mode's types; the mode's variant keeps whether it draws from its budget, which an event past its queue's bound draws from none; a modifier's call holds no allegiance, which none of its starts set, and its action and rank apart, as an instance's rank stands without its action; the hook's constant is `ANSWERS: HookAnswer`, an event or a value, not its purity, as a bot's think reads yet answers an event, so a hook's prefix and a call's purity are two facts; and `Ctx::begin_alone` became `run_alone`, which ends the probe's call, so no call outlives its run.
 - **P11-B2, the seams typed.** The established route is one sum type, and a mismatch with the endpoint's routing is one panic, as a type cannot hold that an endpoint and its establishment agree; the queues keep one type, with `opened()` gone for `drop_opened`, as a view each holder of `Link`'s public queues takes for either side holds no seam: both crates reach them through that field, and a lower crate cannot grant a side to one upper crate.
 - **P08-B6, the chain history's window.** `ChainHistory::of` takes its `most`, which `ChainHistory::window` gives of the joined terms and the server pin's rate, as the host knows the rate by its pin and not by a `MatchRate`; nothing is reserved at `of`, as a server's terms bound `most` by nothing; a server copy before the history's start or its last receipt stays rewritten, by `HeadAt::Confirmed`, as the server's word put the chain past it, and only one between that and the window is forgotten; and a forgotten start closes its link with a new `CloseCode::ChainForgotten`.
 - **P08-B5, untrusted Nostr input and relay I/O.** Each relay's worker keeps a `PublishCause`, its URL beside it, as a close's `unwritten` is a function pointer that holds no URL, and the writer's failure is the list of its relays'; `LatestWriter::close_all` closes them all in one wait, as their drops one after another would wait 2 s each; `MOST_RELAYS` is the `relays` crate's, and the server's command line refuses a listing on more relays, as the writer asserts the cap; a delegation checks its keys are points after its signature, as a point's decompression costs more than the id's hash.
@@ -723,34 +724,9 @@ Scope: `source/crates/capabilities/core/{script,declarations,values,players,visi
 
 The part is in good health. The Rhai sandbox is a raw engine with every limit set explicitly, each pinned by a test, and a manifest's limits stop at the engine's ceiling. Operation counting is deterministic, and native list work is charged to the call. A bot's memory holds data alone, and a stale unit handle fails its call with `ApiError::Stale` in every build. `Declarations` has no default methods, there are no production module cycles, and errors and data are typed at the boundary. The first batches carried out the review's R1, R2 and R5, and F12, F13, F15, F16 and the enum half of F14; what remains comes from two root causes:
 
-1. **R3: what a call starts with is a flat bag of options, not a sum by role.** `CallStart` has 16 `pub` fields. Every role-specific field is optional, and two hold the same truth. `Frame` holds `Option<CallStart>` with panicking getters. A hook's purity is read from its name prefix.
-2. **R4: some declarations live in the wrong crate.** `MatchEntity` sits in `players`, above `units`, so one part of `units` is declared by two modules.
+1. **R4: some declarations live in the wrong crate.** `MatchEntity` sits in `players`, above `units`, so one part of `units` is declared by two modules.
 
 #### 2. Findings
-
-##### R3: the call's start is a bag of options
-
-- **F5.** `script/src/scripts/call_start.rs:213-235`.
-  - Lens: Types (illegal states).
-  - Defect: `CallStart` has 16 `pub` fields, and `role` is a tag whose per-role fields are each optional. Every combination can be built, as the 8 struct-update sites outside the crate do, for example `deliveries/src/delivery_hooks.rs:115-120`:
-    - an `Action` call with `action: None`;
-    - `listed: Some` on a non-mode role;
-    - a `Bot` call that `Writes`;
-    - `sight.player_slot != payer`.
-  - Consequences:
-    - `BudgetOf::of_call` carries a `Bot` arm that only an illegal state reaches (`budget_of/mod.rs:34`).
-    - `payer` and `sight` are two sources of one truth for a bot (`call_start.rs:319-326`).
-    - `Purity` is stored, although the role and the call's kind decide it.
-- **F6.** `script/src/scripts/frame/mod.rs:203-224,226-276`.
-  - Lens: Types / Correctness.
-  - Defect: `Frame.call: Option<CallStart>` is `None` only before the first call, and then keeps the last call forever.
-  - Two kinds of getter disagree on what that means:
-    - `now`, `rank`, `depth`, `package` and `param` panic through `running()` with `None`;
-    - `role`, `acting`, `payer` and the rest return `None` before the first call, and the *previous* call's value after a call ends.
-  - So `Ctx::admit`/`require`, made outside a call, judge by a stale role (`ctx.rs:93-114`).
-- **F7.** `script/src/scripts/hook.rs:28-55`.
-  - Lens: Code ("no data in strings").
-  - Defect: a hook's purity is `name.starts_with("calc_")`, and `session/package/.../load_check.rs:198` reads it. `HookDecl` already carries `ROLE` as a type-level constant. Purity is a fact of the hook type, decided once, and is re-derived from text at every read.
 
 ##### R4: declarations in the wrong home
 
@@ -797,106 +773,6 @@ The part is in good health. The Rhai sandbox is a raw engine with every limit se
 ##### Data structures
 
 ```rust
-// script/src/scripts/call_start.rs
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct CallStart {
-    pub now: Tick,
-    pub kind: CallKind,
-}
-
-/// What a call is, by its role: each role's facts and no other's.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CallKind {
-    /// An action's own call: a cast, a delivery's hook, a channel's tick.
-    Cast(CastCall),
-    /// A modifier's hook.
-    Modifier(ModifierCall),
-    /// A hook of the mode's script at `place`; `payer` the player whose input it answers.
-    Mode { place: Option<ListPlace>, payer: Option<PlayerSlot> },
-    /// A pure hook of the mode's script at `place`.
-    Pure { place: ListPlace },
-    /// An AI's `on_think` of `unit`, whose type is of `package`.
-    Think { unit: StableId, package: PackageIndex },
-    /// A bot's think: it reads as `player` sees and pays from the driver's budget.
-    Bot { player: PlayerView },
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct CastCall {
-    pub cast: ActionCast,               // action, rank, caster, allegiance, package (kept)
-    pub depth: u8,
-    pub hit: Option<Hit>,
-    pub start: Option<ActionStart>,
-    pub dash_delivers: Option<DashDelivery>,
-    pub payer: Option<PlayerSlot>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ModifierCall {
-    pub modifier: ModifierId,
-    pub package: PackageIndex,
-    pub depth: u8,
-    /// The instance's source, if any, with its action at its rank.
-    pub source: Option<StableId>,
-    pub allegiance: Option<Allegiance>,
-    pub action: Option<(ActionId, Rank)>,
-    pub payer: Option<PlayerSlot>,
-}
-
-impl CallStart {
-    pub const fn role(&self) -> ScriptRole;            // derived from `kind`
-    pub const fn purity(&self) -> Purity;              // Pure and Bot read, the rest write
-    pub const fn payer(&self) -> Option<PlayerSlot>;   // Bot: player.player_slot
-    pub const fn acting(&self) -> Option<StableId>;
-    pub const fn package(&self) -> PackageIndex;       // Mode/Pure/Bot: PackageIndex::MODE
-    pub const fn rank(&self) -> Rank;                  // Rank::FIRST unless Cast or a modifier's action
-    pub const fn depth(&self) -> u8;
-    pub const fn when_spent(&self) -> Spent;
-}
-```
-
-- **Responsibility.** `CallStart` is what a call starts with.
-- **Invariants.** The enum makes every role-specific field present exactly where its role has it. The checked constructors replace the struct-update sites one for one: `CallStart::cast`, `modifier`, `listed`, `pure`, `think`, `bot`.
-- **`BudgetOf::of_call`.** It becomes an exhaustive `match self.kind` with no unreachable arm.
-- **Field map.** The fields of `CastCall` and `ModifierCall` are exactly those the 8 current construction sites set (`abilities/src/{casts,channels}.rs`, `combat/src/damage_pass.rs`, `deliveries/src/{delivered,delivery_hooks}.rs`, `stats/src/modifier_hooks.rs`, `mode/src/lib.rs:975`, `scripts/mode_events.rs:180`). The implementer maps each site's `..` overrides onto its variant.
-
-```rust
-// script/src/scripts/frame/mod.rs
-pub struct Frame {
-    /// The call that runs; none between calls.
-    call: Option<CallStart>,
-    ids: IdAllocator,
-    first_taken: Option<StableId>,
-    effects: Effects,
-    extensions: CallExtensions,
-}
-impl Frame {
-    pub(crate) fn begin(&mut self, world: &World, start: &CallStart) -> Result<(), CallError>; // sets Some
-    pub(crate) fn end(&mut self);                                                               // sets None, after apply or on failure
-    pub fn running(&self) -> &CallStart;   // panics outside a call: a logic error of the caller
-}
-```
-
-- **Invariant.** `call` is `Some` exactly while a call runs. `ScriptBatch::run_framed` calls `end` on every exit, success and failure alike.
-- **One reader.** All the per-field getters go: `CallStart`'s methods are the one reader (Structure, one way).
-- **Outside a call.** `Ctx::admit` and `Ctx::require` outside a call are logic errors and assert. The `internals` probe begins a frame through `Ctx::begin_alone`, as now.
-
-```rust
-// script/src/scripts/hook.rs
-pub trait HookDecl: 'static {
-    const NAME: &'static str;
-    const ROLE: ScriptRole;
-    const PURITY: Purity;          // new: replaces the `calc_` prefix test
-    const PARAMS: &'static [&'static str];
-    type Args: ScriptArgs;
-}
-pub struct Hook { pub name: &'static str, pub role: ScriptRole, pub purity: Purity, pub param_names: …, pub param_kinds: … }
-```
-
-- **Name check.** `Hook::of` const-asserts that `PURITY == Reads` exactly when `NAME` starts with `calc_`. The naming rule of 06-script-api.md, *Hooks by name*, stays checked, but is read once at compile time.
-- **Caller.** `load_check.rs:198` reads `hook.purity`.
-
-```rust
 // units/src/match_entity.rs  (moved from players)
 #[derive(Component, …)] pub struct MatchEntity;
 ```
@@ -924,52 +800,24 @@ Match World (sim thread)                         ownership
 │  └─ owns Vec<AST>
 ├─ non-send Ctx = shared Rc<CtxShared> (kept: Rhai tag)
 │  ├─ owns RefCell<Frame>
-│  │  └─ owns Option<CallStart{ now, kind: CallKind }>   (Some only within a call)
 │  └─ owns View = shared Rc<ViewFields> (kept: handles)
 ├─ entity MatchEntity  (kind of `units`)  ─ parts LoweredSamples, PlayArea (declared by `units`)
 └─ resource MatchNames ─ shared Arc<PackageNames> (kept)
 ```
 
-##### Call graph
-
-```
-ScriptBatch::run(start: CallStart, body) -> Result<T, CallError>          script
-├─ View::set_sight(CallSight::of(&start))
-├─ Frame::begin(&World, &CallStart) -> Result<(), CallError>             (frame.call = Some)
-├─ body(batch)
-│  └─ ScriptBatch::call::<H>(ScriptId, H::Args) -> Result<ScriptValue, CallError>
-│     ├─ BudgetOf::of_call(&CallStart) -> Option<BudgetOf>            (exhaustive on CallKind)
-│     └─ ScriptHost::call(&mut Budget, ScriptId, &str, args) -> Result<Dynamic, ScriptError>
-├─ Frame::apply(&mut World)            (if start.purity() == Writes)
-└─ Frame::end()                        (always)
-```
-
 ##### Module layout
 
-- `script/src/scripts/call_start.rs` holds `CallStart`, `CallKind`, `CastCall`, `ModifierCall`, `ActionCast`, `Spent` and `Purity`. If the file passes the one-major-type rule's comfort, `CastCall` and `ModifierCall` may each take a file beside it.
 - `units/src/match_entity.rs` is new; `players/src/match_entity.rs` goes.
 - Dependencies: `players → units` is unchanged.
 - No module cycle appears.
 
 ##### Decisions
 
-- **`CallStart` is a sum by role.** Refused: per-field `Option`s with a `role` tag, the current state, which the Rust API Guidelines' [type safety](https://rust-lang.github.io/api-guidelines/type-safety.html) and the workspace's "make illegal states unrepresentable" rule refuse. Bevy's `RunSystemOnce` and rustc's `ty::InstanceKind` model per-kind payloads the same way, as an enum with data.
-- **A call's frame holds its start only while it runs.** Refused: stale reads of the last call, which make "outside a call" indistinguishable from "after one".
-- **Purity is a constant of the hook type, the prefix checked against it at compile time.** Refused: the prefix as the one source, which is data in a string; dropping the prefix rule, which 06-script-api.md, *Hooks by name*, sets.
 - **`MatchEntity` lives in `units`, the lowest module whose parts ride on it.** Refused:
   - the map parts moved to `players`, which puts the map's state outside the module that owns the map;
   - `MatchEntity` in `declarations`, a layer of no kinds.
 
 #### 5. Plan
-
-##### Batch 3: `CallStart` as a sum; the frame's call only while it runs; purity a constant
-
-Files: `script/src/scripts/{call_start.rs,budget_of/mod.rs,budget_of/tests.rs,frame/mod.rs,ctx.rs,script_batch.rs,hook.rs,mode_events.rs,call_extension.rs}`, every `HookDecl` impl, the 8 construction sites listed in Proposal, `session/package/src/mode_packages/load_check.rs:198`, `session/bots/src/thinking_bot/mod.rs`.
-
-- [ ] `call_start.rs:213-235`: a flat bag of options (F5). Build `CallStart { now, kind: CallKind }` with the derived methods.
-- [ ] `budget_of/mod.rs:28-41`: an unreachable `Bot` arm (F5). Make the match on `CallKind` exhaustive; keep the budget table test's cases, adapted.
-- [ ] `frame/mod.rs:203-276`: the start is stale after a call, and getters panic or not by field (F6). Add `Frame::end`, called by `ScriptBatch::run_framed` on every exit; the getters fold into `running()`'s `CallStart` methods; `Ctx::admit` and `require` assert that a call runs.
-- [ ] `hook.rs:28-55`: purity read from the name (F7). Add `HookDecl::PURITY` and `Hook::purity`, with a const assert against the `calc_` prefix.
 
 ##### Batch 4: declarations in their homes
 

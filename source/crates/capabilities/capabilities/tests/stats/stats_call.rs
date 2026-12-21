@@ -3,7 +3,7 @@ use std::ptr;
 use bevy_ecs::world::World;
 use campfire_capabilities::Match;
 use campfire_common::Tick;
-use campfire_script::{CallExtension, CallStart, ScriptRole, StateValue, View};
+use campfire_script::{CallExtension, CallStart, ModeScriptCall, StateValue, View};
 use campfire_sim::IdAllocator;
 use campfire_stats::*;
 use campfire_values::ModifierId;
@@ -35,8 +35,11 @@ fn a_handle_no_script_holds_serves_the_next_call_again() {
     let first = ptr::from_ref(&*call.handles_mut()[0].data()).addr();
     let mut world = World::new();
     world.init_resource::<ParamBook>();
-    call.begin(&world, &CallStart::mode(ScriptRole::Mode, Tick::ZERO))
-        .unwrap();
+    call.begin(
+        &world,
+        &CallStart::mode(ModeScriptCall::UNLISTED, Tick::ZERO),
+    )
+    .unwrap();
     assert!(call.handles_mut().is_empty());
     let spare = call.spare().unwrap();
     assert!(call.spare().is_none());
