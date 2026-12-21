@@ -1,4 +1,4 @@
-use std::fmt::{self, Write as _};
+use std::fmt::Write as _;
 
 use bevy::app::{App, Plugin, Startup, Update};
 use bevy::camera::visibility::Visibility;
@@ -30,7 +30,7 @@ use campfire_sim::Unpredicted;
 use campfire_values::PerkId;
 
 use crate::client_packages::ClientPackages;
-use crate::engine_text::{EngineMessage, EngineText};
+use crate::engine_text::{EngineArg, EngineMessage, EngineText};
 use crate::input_map::{Act, InputMap};
 use crate::own_player::OwnPlayer;
 use crate::ui_style::{self, Corner, DIMMED, Panel, PanelFunds, PanelRow, PanelRows, TEXT};
@@ -171,7 +171,7 @@ impl PerkPanelPlugin {
         (experience, points, holdings): PlayerProgress<'_, '_>,
         funds: Single<'_, '_, Entity, With<PanelFunds<Self>>>,
         (mut texts, mut colors, mut perk_rows): RowLines<'_, '_>,
-        (text, mut line): (Res<'_, EngineText>, Local<'_, String>),
+        (text, mut line, mut xp): (Res<'_, EngineText>, Local<'_, String>, Local<'_, String>),
     ) {
         let Some(player_slot) = own.player_slot() else {
             return;
@@ -188,13 +188,16 @@ impl PerkPanelPlugin {
             .map(|points| points.get());
         line.clear();
         if let Some(rank) = rank {
-            let level = rank.level.get();
-            let rank: [(&str, &dyn fmt::Display); 2] = [("level", &level), ("xp", &rank.xp)];
+            xp.clear();
+            write!(xp, "{}", rank.xp).expect("a String takes any text");
+            let level = EngineArg::Count(u64::from(rank.level.get()));
+            let rank = [("level", level), ("xp", EngineArg::Text(&xp))];
             text.write(EngineMessage::Rank, &rank, &mut line);
             line.push_str(" · ");
         }
         let shown = points.unwrap_or(0);
-        text.write(EngineMessage::Points, &[("points", &shown)], &mut line);
+        let shown = [("points", EngineArg::Count(u64::from(shown)))];
+        text.write(EngineMessage::Points, &shown, &mut line);
         ui_style::set_text(&mut texts, *funds, &line);
         let held = holdings.of_player_slot(player_slot);
         let learner = Learner {

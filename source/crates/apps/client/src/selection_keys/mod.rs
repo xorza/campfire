@@ -22,7 +22,7 @@ use campfire_sim::StableId;
 use campfire_values::UnitType;
 use tracing::{error, warn};
 
-use crate::engine_text::{EngineMessage, EngineText};
+use crate::engine_text::{EngineArg, EngineMessage, EngineText};
 use crate::input_map::{Act, InputMap};
 use crate::pointer::{Pointer, Shown, ShownArea};
 use crate::selection::mob_leaders::MobLeaders;
@@ -285,7 +285,8 @@ impl SelectionKeysPlugin {
             return;
         };
         line.clear();
-        text.write(EngineMessage::IdleWorkers, &[("count", &count)], &mut line);
+        let idle = EngineArg::Count(u64::try_from(count).expect("a count fits u64"));
+        text.write(EngineMessage::IdleWorkers, &[("count", idle)], &mut line);
         let (mut shown, mut color) = button.into_inner();
         if shown.0 != *line {
             line.clone_into(&mut shown.0);

@@ -27,7 +27,7 @@ use campfire_values::{ActionId, ModifierId, TagSet, UnitType};
 use crate::command_panel::aimed_command::{AimedCommand, PointCommand};
 use crate::command_panel::panel_looks::PanelLooks;
 use crate::command_panel::upgrade_conflicts::UpgradeConflicts;
-use crate::engine_text::{EngineMessage, EngineText};
+use crate::engine_text::{EngineArg, EngineMessage, EngineText};
 use crate::name_texts::NameTexts;
 use crate::orders::cast_takes::CastTakes;
 use crate::placing::Placing;
@@ -370,10 +370,12 @@ impl ButtonValue<'_> {
                     let paid = price.of(cost).amount;
                     write!(out, "{paid}  ").expect("a String takes any text");
                 }
-                text.write(EngineMessage::Seconds, &[("seconds", &seconds)], out);
+                let seconds = [("seconds", EngineArg::Count(seconds))];
+                text.write(EngineMessage::Seconds, &seconds, out);
             }
             Self::Cooling { seconds, .. } => {
-                text.write(EngineMessage::ReadyIn, &[("seconds", &seconds)], out);
+                let seconds = [("seconds", EngineArg::Count(seconds))];
+                text.write(EngineMessage::ReadyIn, &seconds, out);
             }
             Self::Done => text.write(EngineMessage::Done, &[], out),
             Self::Nothing => {}

@@ -1,5 +1,5 @@
 use core::time::Duration;
-use std::fmt::{self, Write as _};
+use std::fmt::Write as _;
 
 use bevy::app::{App, Plugin, Update};
 use bevy::asset::AssetServer;
@@ -33,7 +33,7 @@ use tracing::error;
 
 use crate::client_packages::ClientPackages;
 use crate::end_screens::score_line::{ScoreLine, ScoredPlayer, SidePlayer};
-use crate::engine_text::{EngineMessage, EngineText};
+use crate::engine_text::{EngineArg, EngineMessage, EngineText};
 use crate::own_result::OwnResult;
 use crate::view::client_data::MatchEnding;
 use crate::view::client_data::end_binding::RowPlaces;
@@ -237,8 +237,8 @@ impl EndScreensPlugin {
             if let Some(name) = &shown.name {
                 line.push_str(&sources.text(name));
             } else {
-                let number = shown.last().get() + 1;
-                let name: [(&'static str, &dyn fmt::Display); 1] = [("number", &number)];
+                let number = EngineArg::Count(u64::from(shown.last().get()) + 1);
+                let name = [("number", number)];
                 (reads.text).write(EngineMessage::PlayerName, &name, &mut line);
             }
             writes.lines.write(entities.name, &line, color);

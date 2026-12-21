@@ -197,7 +197,7 @@ Each part's own decisions, with their sources, are in its section of Part 3. The
 
 The batches are those of Part 3, named `P<part>-B<n>`, in the order below. A batch keeps its part's files and items. Each batch ends as AGENTS.md's Workflow says: `cargo xtask check`, the tests of its packages, then `cargo xtask gate` before its commit. Waves go most impactful first. Within a wave, batches are independent unless an arrow says otherwise.
 
-2. **Wrong results in play:** P14-B2, P12-B1, P13-B1, P13-B2.
+2. **Wrong results in play:** P12-B1, P13-B1, P13-B2.
 3. **Threads that must not wait:** P08-B1, P08-B2; P10-B3 → P08-B3; P11-B3.
 4. **Checks that prove they ran:** P15-B1, P15-B2, P15-B3, P07-B2.
 5. **Deltas instead of rebuilds:** P02-B2 → P02-B2b, P05-B2, P05-B3, P07-B3, P07-B4, P04-B4, P10-B2, P14-B6, P14-B7, P09-B1, P08-B4, P08-B5, P08-B6.
@@ -244,6 +244,8 @@ The user took these, each folded into its part with its options refused; the fir
 - **P14-B1, `RidePhysics`, the ride's numbers.** A section of the effects file beside the wrecks' and the treads', of public fields that `EffectsFile::new` checks as it checks its sibling sections, until part 09's route for a checked client file takes them all; `ChassisRun` holds it from its load, in place of `step` taking it each step; the suspension's steer is a share of the way a step, `wheel_steer`, in place of a divisor, so the section's none holds.
 
 - **P14-B1, the tests of the ride and the one writer.** A file at 60 steps a second rides as one at 30 under no values, as a discrete step at another rate draws another curve; the tests show the values the ride reads matter instead, the lift's fall and the overlap's share at exact heights. The rest test is a tread lifted over a tank on level ground once its springs settle, in 30 frames, as the effects stage has no slope; `glide` runs between the effects' new `Show` set and their `Play`, so the draws of the effects read the transform it wrote.
+
+- **P14-B2, `EngineArg`, the engine's arguments.** A count is `EngineArg::Count(u64)`, every count the engine writes being whole and at least 0, in place of `Number(i64)`; a rank's experience, a fixed-point `Num`, goes as its exact decimal text, as Fluent's number is an f64, and its unit follows it unpluralized. Only `perk-points` takes a plural selector: `time-seconds` and `button-ready` write the symbol `s` and `idle-workers` a label before its count, which English writes alike for any count, so a selector there gives one form twice.
 
 ## Declined
 
@@ -4355,14 +4357,13 @@ Each batch leaves `cargo xtask check`, `cargo xtask test --in campfire-import` a
 
 #### 1. Summary
 
-The client is in good health where it was measured: the view's hot passes are change-driven (`LookStatesPlugin::pick`, `Gauged::fill`, `Gauged::face_camera`, `UnitModelsPlugin::redress`), scratch lives in `Local`s, particles reuse their slots, and drawings use Bevy relationships (`DrawingOf`/`Drawing`). No module cycle exists beyond parent and child (graph built from `use crate::` paths; the only strongly connected sets are a module and its own children). No game name is an identifier. The defects come from six causes:
+The client is in good health where it was measured: the view's hot passes are change-driven (`LookStatesPlugin::pick`, `Gauged::fill`, `Gauged::face_camera`, `UnitModelsPlugin::redress`), scratch lives in `Local`s, particles reuse their slots, and drawings use Bevy relationships (`DrawingOf`/`Drawing`). No module cycle exists beyond parent and child (graph built from `use crate::` paths; the only strongly connected sets are a module and its own children). No game name is an identifier. The defects come from five causes:
 
 1. **Production systems shaped for partial test apps.** Systems take `Option<Res<_>>` or a `resource_exists` run condition for a capability's part, against the design's module list, or for a resource every window end holds, so tests can skip it.
 2. **A queue hung on the wrong owner.** `ParticleRun` is also the frame's mailbox for sounds and shakes, so the sound systems take `ResMut<ParticleRun>`.
 3. **God systems with positional tuples.** `CommandPanelPlugin::show` takes 26 parameters, does 9 jobs and reads a query item by `.9`.
 4. **Whole redraws where one layer changed.** The minimap rebuilds and uploads its whole texture on any camera move or unit step.
 5. **One game's constants in generic code.** The corner panel and the power bar use Zero Hour's pixel sizes.
-6. **Text loses its types.** `EngineText` passes numbers to Fluent as strings, so no plural works and the panel shows "1 points".
 
 #### 2. Findings
 
@@ -4436,10 +4437,6 @@ The client is in good health where it was measured: the view's hot passes are ch
 
 ##### RC6 — Text loses its types on the way to Fluent
 
-- **F17** — `engine_text.rs:133-134` and `locale/en.ftl:20` — Correctness/looks. CONFIRMED.
-  - `EngineText::write` sets each argument as `value.to_string()`, a `FluentValue::String`.
-  - Fluent's plural selectors match only `FluentValue::Number`, so no engine message can pluralize.
-  - `perk-points = { $points } points` therefore shows "1 points", which the test `the_engine_s_file_gives_each_of_its_messages_and_no_other` pins (`engine_text.rs:~176`).
 
 ##### Other
 
@@ -4461,11 +4458,10 @@ Count by lens:
 | Interfaces | 1 (F18) |
 | Code | 5 (F2, F5, F8, F19, F23) |
 | Resources | 6 (F3, F9, F10, F12, F13, F22) |
-| Correctness | 1 (F17) |
 | Direction/design | 2 (F15, F16) |
 | Tests | 2 (F4, F24) |
 
-Total: 24.
+Total: 21.
 
 #### 3. Shared ownership
 
@@ -4611,16 +4607,6 @@ The texture invariants:
 - `overlay` is written at most once per `SimTick`.
 - A camera move writes only `view_box`, 32 bytes.
 
-```rust
-// src/engine_text.rs  (changed)
-#[derive(Debug, Clone, Copy)]
-pub(crate) enum EngineArg<'a> { Number(i64), Text(&'a str) }
-impl EngineText {
-    pub(crate) fn write(&self, message: EngineMessage, args: &[(&'static str, EngineArg<'_>)], out: &mut String);
-}
-```
-`Number` reaches Fluent as `FluentValue::Number`, and `Text` as a borrowed `FluentValue::String`. `en.ftl`'s count messages get plural selectors.
-
 Unchanged types named below: `Shown`, `ButtonCell`, `QueueCell`, `SiteRow`, `Tooltip`, `Glide`, `ChassisRun`, `EffectBook`, `MatchSounds`, `Selection`, `InputMode`, `ClientModule`, `LobbyState`, `ShowsMenu` (its field changes only).
 
 ##### Ownership graph
@@ -4721,10 +4707,6 @@ Test seam — client_module::tests: for each capability subset, add the window e
     - a third texture for the box, which still uploads per pan;
     - Bevy gizmos, which draw in a camera's world and not in a UI node.
   - Sources: GeneralsX `W3DRadar::draw` (`OVERLAY_REFRESH_RATE = 6`, the view box drawn over); Bevy's UI material example (https://github.com/bevyengine/bevy/blob/main/examples/ui/ui_material.rs); the crate's own `screen_fade/fade_material.rs`.
-- **Numbers reach Fluent as numbers.**
-  - Choice: `EngineArg::Number` becomes `FluentValue::Number`, and counts in `en.ftl` use plural selectors.
-  - Refused: `to_string()`, which defeats Fluent's plural rules.
-  - Sources: https://projectfluent.org/fluent/guide/selectors.html; https://docs.rs/fluent-bundle/latest/fluent_bundle/types/enum.FluentValue.html.
 - **The corner looks are HUD data.**
   - Choice: the panel's cell size, the power bar's size and the tag fade's step count come from `client/hud.toml`. The cell and bar sizes are required fields of the sections that place the corner panel and the power bar, so the engine holds no size of its own; `tag_marks.fade_steps: Option<NonZeroU8>`, none for a continuous fade. The importer writes Zero Hour's, and the test packages' `hud.toml` write what they show today.
   - Refused: constants of one game in the engine.
@@ -4735,9 +4717,6 @@ Test seam — client_module::tests: for each capability subset, add the window e
   - Source: rust.md Layout.
 
 #### 5. Plan
-
-**B2 — Typed engine text and a tooltip written on change** (F17, F9). Files: `engine_text.rs`, `locale/en.ftl`, `command_panel/button.rs`, and the callers of `EngineText::write`.
-- [ ] `engine_text.rs:121-141`: `EngineArg` sets `FluentValue::Number`/`String`. In `en.ftl`, `perk-points`, `time-seconds`, `button-ready` and `idle-workers` get plural selectors. The test's "1 points" becomes "1 point". The tooltip written on change (F9) is B4's `Tooltip::write`.
 
 **B3 — Capability parts and the window's resources** (F1, F2, F3, F4, F5). Files: `view/world_sight.rs` (new), `view/fog/mod.rs`, `view/ghost/mod.rs`, `view/sounds/mod.rs`, `view/minimap/mod.rs`, `selecting.rs`, `selection/unselectable_types.rs` (new), `command_panel/mod.rs`, `command_panel/radius_cursor/mod.rs`, `view/effects/orbit_beams.rs`, `view/look_states/mod.rs`, `client_module/{mod.rs, tests.rs}`, `test_app.rs`, and the files of F2 and F3.
 - [ ] Add a test in `client_module/tests.rs` that, for each subset of `CapabilitySet` the list's `needs` names (with CORE alone at least), builds a headless window end and runs 2 frames. Land it first, red where F1 bites.

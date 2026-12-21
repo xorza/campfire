@@ -21,7 +21,7 @@ use campfire_session::PendingOrders;
 use campfire_sim::{MatchRate, SimTick, Unpredicted};
 use campfire_values::ItemId;
 
-use crate::engine_text::{EngineMessage, EngineText};
+use crate::engine_text::{EngineArg, EngineMessage, EngineText};
 use crate::input_map::{ChordRow, InputMap};
 use crate::name_texts::NameTexts;
 use crate::own_player::OwnPlayer;
@@ -221,7 +221,8 @@ fn write_slot(line: &mut String, slot: ShownSlot<'_>, clock: BarClock, text: &En
         let left = ready.get() - now.get();
         let seconds = left.div_ceil(u64::from(hz));
         line.push('\n');
-        text.write(EngineMessage::Seconds, &[("seconds", &seconds)], line);
+        let seconds = [("seconds", EngineArg::Count(seconds))];
+        text.write(EngineMessage::Seconds, &seconds, line);
     }
 }
 

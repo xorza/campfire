@@ -1,5 +1,4 @@
 use std::collections::BTreeMap;
-use std::fmt;
 
 use bevy::app::{App, Plugin, Startup, Update};
 use bevy::asset::AssetServer;
@@ -28,7 +27,7 @@ use campfire_sim::Unpredicted;
 use campfire_values::Team;
 
 use crate::client_packages::ClientPackages;
-use crate::engine_text::{EngineMessage, EngineText};
+use crate::engine_text::{EngineArg, EngineMessage, EngineText};
 use crate::input_map::{Act, InputMap};
 use crate::view::bar_homes::{BarHomes, BarSystems};
 use crate::view::client_data::MatchDiplomacy;
@@ -274,8 +273,8 @@ impl DiplomacyPlugin {
             };
             let color = sources.colors.color(Wearer::Player(shown.player_slot));
             line.clear();
-            let number = shown.player_slot.get() + 1;
-            let name: [(&'static str, &dyn fmt::Display); 1] = [("number", &number)];
+            let number = EngineArg::Count(u64::from(shown.player_slot.get()) + 1);
+            let name = [("number", number)];
             sources
                 .engine
                 .write(EngineMessage::PlayerName, &name, &mut line);

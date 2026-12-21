@@ -17,7 +17,11 @@ time-seconds = { $seconds } s
 button-ready = ready in { $seconds } s
 button-done = done
 perk-rank = rank { $level } · { $xp } xp
-perk-points = { $points } points
+perk-points =
+    { $points ->
+        [one] { $points } point
+       *[other] { $points } points
+    }
 perk-held = held
 # The HUD's button of the player's idle workers, with their count
 # (selection-and-camera.md, The idle worker key and button take the next idle worker).

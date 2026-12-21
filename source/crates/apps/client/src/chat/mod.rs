@@ -1,5 +1,4 @@
 use std::collections::VecDeque;
-use std::fmt;
 use std::num::NonZeroUsize;
 use std::time::Duration;
 
@@ -33,7 +32,7 @@ use campfire_session::ClientChat;
 use tracing::warn;
 
 use crate::client_packages::ClientPackages;
-use crate::engine_text::{EngineMessage, EngineText};
+use crate::engine_text::{EngineArg, EngineMessage, EngineText};
 use crate::input_map::{Act, InputMap};
 use crate::ui_style::set_text;
 use crate::view::client_data::MatchChat;
@@ -292,10 +291,12 @@ impl ChatPlugin {
         let most = lines.lines.len();
         for said in heard.drain(..) {
             name.clear();
-            let number = said.from.get() + 1;
-            engine.write(EngineMessage::PlayerName, &[("number", &number)], &mut name);
-            let args: [(&'static str, &dyn fmt::Display); 2] =
-                [("name", &*name), ("text", &said.text.as_str())];
+            let number = [("number", EngineArg::Count(u64::from(said.from.get()) + 1))];
+            engine.write(EngineMessage::PlayerName, &number, &mut name);
+            let args = [
+                ("name", EngineArg::Text(&name)),
+                ("text", EngineArg::Text(said.text.as_str())),
+            ];
             let mut text = String::new();
             engine.write(EngineMessage::ChatLine, &args, &mut text);
             if lines.heard.len() == most {
