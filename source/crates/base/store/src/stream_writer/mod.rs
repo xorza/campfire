@@ -28,6 +28,8 @@ pub(crate) mod stream_sender;
 /// it running. The drop waits `EXIT_WAIT` for the worker, then stops the stream and leaves the
 /// worker inside its write, so a disk that never answers does not hold its holder's exit
 /// (02-engine-core.md, An exit waits two seconds for a disk). A crash loses what the buffer held.
+/// A stream may keep lines no full buffer drops, `kept_most` of them at most between their put
+/// and the end of their write, in their order among the pieces, for what its reader waits for.
 #[derive(Debug)]
 pub struct StreamWriter {
     shared: Arc<StreamShared>,
@@ -51,6 +53,8 @@ struct StreamShared {
 struct StreamBounds {
     /// The bytes the buffer holds before a piece that comes is dropped.
     buffer: usize,
+    /// The kept lines that wait for their write's end at most.
+    kept_most: usize,
     /// The longest its close waits for the worker.
     close_wait: Duration,
 }
@@ -63,6 +67,10 @@ struct StreamState {
     /// The pieces dropped for want of room since the worker last took the buffer: above zero
     /// only while `bytes` holds some, so the worker that takes the one takes the other.
     lost: u64,
+    /// The kept lines `bytes` holds.
+    kept: usize,
+    /// The kept lines of the write under way.
+    kept_writing: usize,
     /// The worker writes what it took.
     writing: bool,
     failure: Option<StreamError>,
@@ -89,7 +97,7 @@ impl StreamWriter {
             Ok(file)
         };
         let file = open().map_err(PathError::at(path))?;
-        let bounds = StreamBounds::of(bound);
+        let bounds = StreamBounds::of(bound, 0);
         Ok(Self::start(name.into(), file, bounds, Box::new(lost)))
     }
 
@@ -100,8 +108,20 @@ impl StreamWriter {
         bound: usize,
         lost: impl Fn(u64) + Send + 'static,
     ) -> Self {
-        let bounds = StreamBounds::of(bound);
+        let bounds = StreamBounds::of(bound, 0);
         Self::start(name.into(), io::stderr(), bounds, Box::new(lost))
+    }
+
+    /// A writer to the process's standard output, as `standard_error`'s, that also keeps
+    /// `kept_most` lines, for a console whose replies its parent waits for.
+    pub fn standard_output(
+        name: impl Into<ThreadName>,
+        bound: usize,
+        kept_most: usize,
+        lost: impl Fn(u64) + Send + 'static,
+    ) -> Self {
+        let bounds = StreamBounds::of(bound, kept_most);
+        Self::start(name.into(), io::stdout(), bounds, Box::new(lost))
     }
 
     /// A writer that writes to `file` on the worker `name`, and keeps `bounds`.
@@ -146,12 +166,26 @@ impl StreamWriter {
 }
 
 impl StreamBounds {
-    /// A buffer of `bound` bytes, closed within the exit's wait.
-    const fn of(bound: usize) -> Self {
+    /// A buffer of `bound` bytes and `kept_most` kept lines, closed within the exit's wait.
+    const fn of(bound: usize, kept_most: usize) -> Self {
         Self {
             buffer: bound,
+            kept_most,
             close_wait: EXIT_WAIT,
         }
+    }
+}
+
+impl StreamState {
+    /// Stops the stream at `failure`: what the buffer holds is dropped, and nothing is counted or
+    /// kept any more.
+    fn stop(&mut self, failure: StreamError) {
+        self.stopped = true;
+        self.bytes = Vec::new();
+        self.lost = 0;
+        self.kept = 0;
+        self.kept_writing = 0;
+        self.failure = Some(failure);
     }
 }
 
@@ -171,6 +205,7 @@ impl StreamShared {
             taken.clear();
             mem::swap(&mut taken, &mut state.bytes);
             let pieces = mem::take(&mut state.lost);
+            state.kept_writing = mem::take(&mut state.kept);
             state.writing = true;
             drop(state);
             // Told before the write, while the buffer it emptied has room for what `lost` puts,
@@ -184,11 +219,9 @@ impl StreamShared {
                 .and_then(|()| file.flush().map_err(StreamError::Flush));
             let mut state = self.state.lock();
             state.writing = false;
+            state.kept_writing = 0;
             if let Err(error) = written {
-                state.stopped = true;
-                state.bytes = Vec::new();
-                state.lost = 0;
-                state.failure = Some(error);
+                state.stop(error);
                 self.written.notify_all();
                 // Stopped, it waits for its writer to close, so its worker ends only then, as
                 // `Worker::check` holds every worker to.
@@ -223,10 +256,7 @@ impl Drop for StreamWriter {
         if written(&state) {
             return;
         }
-        state.stopped = true;
-        state.bytes = Vec::new();
-        state.lost = 0;
-        state.failure = Some(StreamError::Unwritten { waited });
+        state.stop(StreamError::Unwritten { waited });
         drop(state);
         self.worker.leave();
     }

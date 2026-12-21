@@ -46,7 +46,7 @@ pub use crate::run_dir::RunDir;
 pub use crate::run_dir::error::RunDirError;
 pub use crate::secret_file::SecretFile;
 pub use crate::stream_writer::StreamWriter;
-pub use crate::stream_writer::error::StreamError;
+pub use crate::stream_writer::error::{KeptFull, StreamError};
 pub use crate::stream_writer::stream_sender::StreamSender;
 
 /// What the tests of the engine's crates use of files: a test's own directory and the files it

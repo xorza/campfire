@@ -23,7 +23,7 @@ use bevy_app::Last;
 use campfire_common::{ErrorReport, TlsKey};
 use campfire_console::GameRole;
 use campfire_host::{
-    ConsoleStdio, JournalFailed, KeyFile, Listening, Os, ProcessVitalsLost, Publisher,
+    ConsoleStdio, JournalFailed, KeyFile, Listening, OpenConsole, Os, ProcessVitalsLost, Publisher,
     RestoredSession, ServerBots, ServerDir, ServerSetup, exit_code,
 };
 use campfire_log::LogEvent;
@@ -41,6 +41,7 @@ use campfire_relays::RelayWriter;
 use campfire_session::{
     LobbyOpenError, ServerAppSetup, ServerRun, SessionLister, SessionOpening, UdpLinks,
 };
+use campfire_store::StreamWriter;
 use campfire_vitals::{CountingAllocator, ProcessReader};
 use tracing::{error, info};
 
@@ -75,7 +76,8 @@ fn main() -> ExitCode {
     let process =
         ProcessVitalsLost::report(ProcessVitals::open(&ALLOCATOR, Arc::clone(&log.counts)))
             .map(|process| -> Box<dyn ProcessReader> { Box::new(process) });
-    match run(&log.tap, process) {
+    let mut console_out = None;
+    match run(&log.tap, process, &mut console_out) {
         Ok(code) => code,
         Err(error) => {
             refused(&error);
@@ -84,9 +86,14 @@ fn main() -> ExitCode {
     }
 }
 
-/// Starts the server and runs it, its console's events taken from `tap`, its vitals sampling
-/// `process`'s: the exit code of its end, or the refusal that ended its start.
-fn run(tap: &LogTap, process: Option<Box<dyn ProcessReader>>) -> Result<ExitCode, LaunchError> {
+/// Starts the server and runs it, its console's events taken from `tap`, the stream of its
+/// standard output kept in `console_out`, its vitals sampling `process`'s: the exit code of its
+/// end, or the refusal that ended its start.
+fn run(
+    tap: &LogTap,
+    process: Option<Box<dyn ProcessReader>>,
+    console_out: &mut Option<StreamWriter>,
+) -> Result<ExitCode, LaunchError> {
     // Caught first, so a signal during the start stops the server at its first frame.
     let stop = StopSignals::catch()?;
     let line =
@@ -94,9 +101,11 @@ fn run(tap: &LogTap, process: Option<Box<dyn ProcessReader>>) -> Result<ExitCode
     let args = Args::from(line);
     // Opened before the load, so its tool hears the server at once; its requests wait for the
     // first frame, as its input's end does.
-    let console = args
-        .console
-        .map(|ConsoleArg::Stdio| Box::new(ConsoleStdio::open(GameRole::Server, tap)));
+    let console = args.console.map(|ConsoleArg::Stdio| {
+        let OpenConsole { stdio, out } = ConsoleStdio::open(GameRole::Server, tap);
+        *console_out = Some(out);
+        Box::new(stdio)
+    });
     let scripts = args.bot_scripts()?;
     let Args {
         data,

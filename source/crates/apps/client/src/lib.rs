@@ -12,8 +12,8 @@ use campfire_client_files::SettingsFile;
 use campfire_common::{ErrorReport, ExitStatus};
 use campfire_console::GameRole;
 use campfire_host::{
-    ConsoleStdio, KeyFile, KeyFileError, OrderFile, Os, ProcessVitalsLost, VitalsPeriod,
-    VitalsSampler, exit_code,
+    ConsoleStdio, KeyFile, KeyFileError, OpenConsole, OrderFile, Os, ProcessVitalsLost,
+    VitalsPeriod, VitalsSampler, exit_code,
 };
 use campfire_log::LogTap;
 use campfire_logging::Logging;
@@ -23,7 +23,7 @@ use campfire_package_disk::PackageDir;
 use campfire_process_vitals::ProcessVitals;
 use campfire_protocol::Signer;
 use campfire_session::{ClientConsole, SimClientSetup};
-use campfire_store::SecretFile;
+use campfire_store::{SecretFile, StreamWriter};
 use campfire_threads::JoinOutcome;
 use campfire_vitals::CountingAllocator;
 use tracing::error;
@@ -125,7 +125,8 @@ pub fn run(allocator: &'static CountingAllocator) -> ExitCode {
     .start();
     let process =
         ProcessVitalsLost::report(ProcessVitals::open(allocator, Arc::clone(&log.counts)));
-    match launch(&log.tap, process) {
+    let mut console_out = None;
+    match launch(&log.tap, process, &mut console_out) {
         Ok(code) => code,
         Err(error) => {
             if !matches!(error, ClientLaunchError::CommandLine(_)) {
@@ -136,9 +137,14 @@ pub fn run(allocator: &'static CountingAllocator) -> ExitCode {
     }
 }
 
-/// Starts the client and runs it, its console's events taken from `tap`, its vitals sampling
-/// `process`'s: the exit code of its end, or the refusal that ended its start.
-fn launch(tap: &LogTap, process: Option<ProcessVitals>) -> Result<ExitCode, ClientLaunchError> {
+/// Starts the client and runs it, its console's events taken from `tap`, the stream of its
+/// standard output kept in `console_out`, its vitals sampling `process`'s: the exit code of its
+/// end, or the refusal that ended its start.
+fn launch(
+    tap: &LogTap,
+    process: Option<ProcessVitals>,
+    console_out: &mut Option<StreamWriter>,
+) -> Result<ExitCode, ClientLaunchError> {
     let line = Logging::command_line::<CommandLine>(env::args_os())
         .map_err(ClientLaunchError::CommandLine)?;
     let args = match ClientJob::try_from(line)? {
@@ -147,9 +153,11 @@ fn launch(tap: &LogTap, process: Option<ProcessVitals>) -> Result<ExitCode, Clie
     };
     // Opened before the load and before the server, so its tool hears the client at once, and
     // why it does not start.
-    let stdio = args
-        .console
-        .map(|ConsoleArg::Stdio| ConsoleStdio::open(GameRole::Client, tap));
+    let stdio = args.console.map(|ConsoleArg::Stdio| {
+        let OpenConsole { stdio, out } = ConsoleStdio::open(GameRole::Client, tap);
+        *console_out = Some(out);
+        stdio
+    });
     let outcome = args.outcome;
     let packages = Arc::new(ModePackages::at(
         &PackageDir::new(&args.mode),

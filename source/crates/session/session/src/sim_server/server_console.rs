@@ -29,7 +29,7 @@ impl ServerConsole {
 
     /// Writes the console's replies to the standard output.
     pub(crate) fn send_stdio(
-        (stdio, console): (Res<'_, ConsoleStdio>, Res<'_, MatchConsole>),
+        (mut stdio, console): (ResMut<'_, ConsoleStdio>, Res<'_, MatchConsole>),
         mut replies: Local<'_, Vec<Reply>>,
     ) {
         console.take_replies(&mut replies);

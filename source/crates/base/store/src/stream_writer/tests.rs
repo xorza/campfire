@@ -4,6 +4,7 @@ use std::sync::mpsc::{self, Receiver};
 use campfire_threads::internals::Spin;
 
 use super::*;
+use crate::stream_writer::error::KeptFull;
 use crate::test_dir::TestDir;
 
 /// How long a test waits for a stream's worker before it fails.
@@ -47,6 +48,7 @@ struct GatedStream {
 const fn bounds(buffer: usize) -> StreamBounds {
     StreamBounds {
         buffer,
+        kept_most: 2,
         close_wait: SETTLE,
     }
 }
@@ -106,9 +108,16 @@ fn pieces_go_out_in_order_and_a_full_buffer_drops_and_counts_what_follows() {
     for piece in [&b"l"[..], b"mn", b""] {
         sender.put(piece);
     }
+    // Kept lines go in however full the buffer is, in their order among the pieces, two at most
+    // until their write ends: a third is refused.
+    assert_eq!(sender.kept_room(), 2);
+    sender.put_kept(b"K1").unwrap();
+    sender.put_kept(b"K2").unwrap();
+    assert_eq!(sender.put_kept(b"K3"), Err(KeptFull { most: 2 }));
+    assert_eq!(sender.kept_room(), 0);
     {
         let state = shared.state.lock();
-        assert_eq!(state.bytes, b"cdefghijk");
+        assert_eq!(state.bytes, b"cdefghijkK1K2");
         assert_eq!(state.lost, 3);
     }
     assert!(lost.lock().unwrap().is_empty());
@@ -119,9 +128,10 @@ fn pieces_go_out_in_order_and_a_full_buffer_drops_and_counts_what_follows() {
         !lost.lock().unwrap().is_empty()
     });
     assert_eq!(*lost.lock().unwrap(), [3]);
-    // Room is back: a piece is kept again.
+    // Room is back: a piece is kept again; the kept lines taken wait for their write's end.
     sender.put(b"no");
     assert_eq!(shared.state.lock().bytes, b"no");
+    assert_eq!(sender.kept_room(), 0);
     // The writer closes while the write of "cdefghijk" waits for its word: a piece put then is
     // dropped at once and not counted, so a caller that goes on putting cannot keep the worker
     // running.
@@ -137,9 +147,10 @@ fn pieces_go_out_in_order_and_a_full_buffer_drops_and_counts_what_follows() {
     go.send(()).unwrap();
     assert!(close.recv().unwrap().is_none());
     drop(closing);
-    assert_eq!(*written.lock().unwrap(), b"abcdefghijkno");
+    assert_eq!(*written.lock().unwrap(), b"abcdefghijkK1K2no");
     assert_eq!(*lost.lock().unwrap(), [3]);
     assert!(sender.drain(Duration::ZERO));
+    assert_eq!(sender.kept_room(), 2);
 }
 
 #[test]
@@ -160,8 +171,10 @@ fn a_failed_write_stops_the_stream_keeps_its_failure_and_drops_what_follows() {
     // failure says what was lost; its worker runs on until the close, as a worker ends only so.
     for _ in 0..3 {
         sender.put(b"yyyy");
+        sender.put_kept(b"kept").unwrap();
     }
     assert!(writer.shared.state.lock().bytes.is_empty());
+    assert_eq!(sender.kept_room(), 2);
     assert_eq!(writer.shared.state.lock().lost, 0);
     let mut writer = writer;
     writer.worker.check();
@@ -190,6 +203,7 @@ fn a_close_leaves_a_write_that_does_not_end_within_its_wait() {
         lost,
     } = GatedStream::start_bounded(StreamBounds {
         buffer: 8,
+        kept_most: 0,
         close_wait: waited,
     });
     let sender = writer.sender();

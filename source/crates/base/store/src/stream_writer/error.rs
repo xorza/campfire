@@ -16,3 +16,10 @@ pub enum StreamError {
     #[error("the close waited {waited:?} for the disk and left bytes unwritten")]
     Unwritten { waited: Duration },
 }
+
+/// A stream's kept line refused, as `most` kept lines wait for their write's end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+#[error("{most} kept lines wait for their write")]
+pub struct KeptFull {
+    pub most: usize,
+}

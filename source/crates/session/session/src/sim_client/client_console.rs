@@ -184,7 +184,7 @@ impl ClientConsole {
     /// signal does (02-engine-core.md, A game stops as its console's input ends).
     pub(crate) fn send_stdio(
         mut console: ResMut<'_, Self>,
-        stdio: Res<'_, ConsoleStdio>,
+        mut stdio: ResMut<'_, ConsoleStdio>,
         mut exit: MessageWriter<'_, AppExit>,
     ) {
         for reply in console.replies.drain(..) {

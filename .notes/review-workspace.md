@@ -112,7 +112,6 @@ Rated as described under [Scope and method](#scope-and-method). Each part's sect
 
 | Part | Where (from `source/`) | Defect |
 | --- | --- | --- |
-| 08 | `crates/session/host/src/console/console_stdio.rs:58-64,253-260` | The log tap does a blocking `write_all` and `flush` to stdout on the logging thread, the tick thread included. A parent that stops reading stops the match. It also allocates 3 + 2 × fields times per event. |
 | 02 | `crates/capabilities/core/units/src/map/lowered_samples.rs:36-41,83-86` *(checked at review)* | `LoweredSamples` is re-sorted whole on each placement and, `SentOnChange`, resent whole to every client: `net-replication`'s `replicate()` sends a whole component, and only `replicate_diff()` sends changes. About 30 KB a placement late in a match. |
 | 02 | `crates/capabilities/core/units/src/map/match_ground.rs:78-83` | Each building placed copies the whole height grid and rescans every coarse cell: 256 KiB and 262k samples on a 512² grid, all in one frame. |
 | 02 | `UnitsWorld::kill`, `Spawner::spawn`/`spawn_all` | Public preconditions are held by `debug_assert!` alone, so misuse passes silently in release. No caller misuses them today. |
@@ -152,7 +151,6 @@ Each part's table lists every `Rc`, `Arc`, `RefCell`, `Mutex`, `RwLock`, `Cell`,
 | 04 | the bot params `Arc` | a key |
 | 02 | `RegionBook`'s `Arc` and `TagBook::type_tags` | plain fields of their one owner |
 | 02 | `SlotKindBook.0` | kept, but made private |
-| 08 | `MatchConsole`'s `Mutex<ConsoleQueues>` | `World::resource_scope` |
 | 10 | one `Arc<Pace>` cloned into three resources of one world | the `Arc` only across the local server's thread boundary |
 | 11 | `Arc<EndpointRuntime>` around `Arc<SharedCore>` | one `Arc` |
 | 09 | `ModePackages.load_books`, `PackageText.language` | owned values |
@@ -182,14 +180,13 @@ Each part's own decisions, with their sources, are in its section of Part 3. The
 - **A restored part is checked by what its use relies on.** `SimComponent::check` calls the same predicate the systems that read the part assume, such as a region the map has, a book the mode has, or an amount of zero or more. Refused: guarding the reads with `Option`, because a restore errors and never panics, and a live match never needs the guard (07-determinism-core.md). The first batches carried it out in parts 03 and 05; a check that passes before its book is set, as `MatchNames`' team predicates, is in the issue log.
 - **Every bound is stated and its end is a handled case.** The first batches carried it out for the ready lists, `ScriptLimits`' ceilings and the slot grants; the chain history and the connection id's redraw remain. A peer's excess is refused or dropped and counted, as renet's `ReceiveChannelUnreliable` and yojimbo's `messageReceiveQueueSize` do. A package's excess is refused at the load. Parts 08 and 11 carry out what remains.
 - **One close protocol for the buffer writers.** `threads::ClosingWorker` waits `EXIT_WAIT`, then leaves the worker; `LatestWriter`, `AppendWriter` and `StreamWriter` move onto it (part 01). Refused: a bounded drop written by hand in each writer, a protocol each new writer must remember. `Exchange` keeps its own bounded wait, `wait_within`, and its holder's `leave` (02-engine-core.md, An exit waits two seconds for a disk).
-- **No thread that hands out work waits on a disk or terminal.** Report publishing and a replay's report moved onto the report worker. The console tap becomes a `store` worker stream that drops an event line when its buffer is full and keeps up to `LINES_MAX` replies on a lane of its own (part 08, which gives `store`'s `StreamWriter` its `standard_output`, `put_with` and `put_kept`).
 - **Script order is stable-id order.** A consumer that runs scripts in the order of a queue sorts the queue by stable id before it runs it, so every producer, present or future, is covered at one point; a producer that feeds several consumers walks `Ordered`, as 02-engine-core.md, Structural rules, asks of a system that takes ids or runs scripts. Refused: `Ordered` in each of the eight grant pushers, eight places a new pusher must remember. Part 06 carried it out for the modifiers' cues and the mines (02-engine-core.md, The archetype shuffle; 04-capabilities/stats.md, A run of the starts or the expiries casts by instance); part 15 carries it out for its own; the source is Bevy's own statement that query order is unspecified ([Query](https://docs.rs/bevy/latest/bevy/ecs/system/struct.Query.html)).
 
 ## Part 2 — Plan
 
 The batches are those of Part 3, named `P<part>-B<n>`, in the order below. A batch keeps its part's files and items. Each batch ends as AGENTS.md's Workflow says: `cargo xtask check`, the tests of its packages, then `cargo xtask gate` before its commit. Waves go most impactful first. Within a wave, batches are independent unless an arrow says otherwise.
 
-3. **Threads that must not wait:** P08-B3; P11-B3.
+3. **Bounds:** P11-B3.
 4. **Checks that prove they ran:** P15-B1, P15-B2, P15-B3, P07-B2.
 5. **Deltas instead of rebuilds:** P02-B2 → P02-B2b, P05-B2, P05-B3, P07-B3, P07-B4, P04-B4, P10-B2, P14-B6, P14-B7, P09-B1, P08-B4, P08-B5, P08-B6.
 6. **Types and one route:** P11-B2, P03-B3, P03-B4, P02-B3, P02-B4, P02-B5, P04-B3, P08-B7, P09-B2 → P09-B3, P09-B4, P12-B2, P12-B3, P12-B4, P12-B5, P13-B3, P13-B4, P13-B5, P13-B6, P14-B3, P14-B5, P06-B3, P14-B9.
@@ -246,9 +243,13 @@ The user took these, each folded into its part with its options refused; the fir
 
 - **P10-B3, `SharedPace`'s readers and the load's frames.** The replay's hold at its log's end and the client's local keys read `SharedPace` too, as each held a clone of the `Arc` in a world beside the plan's three; the console reads its pace from the world now, local by the server's `Hosting`, as a dedicated server's world holds a pace it shares with nothing, ahead of P08-B3's rewrite of the console. A frame of no OS start, a driven clock's, joins no window, in place of a work of zero beside a real time of the driven frame's, which counted a driven window as idle.
 
+- **P08-B3, the console's output.** An event is serialized into a line of its own, one buffer, and put as bytes, in place of `put_with`, which would run a caller's serializer under the stream's lock, as `put`'s contract refuses; the kept lines go into the one buffer in their order among the events, in place of a lane the worker drains first, which would write a run's reply before the event it waited for. The console takes no request past the room its output keeps for the replies it owes, so `put_kept` refuses none, where the proposal took `LINES_MAX` requests as the bound, which a parent that reads no reply but writes on would pass. The stream outlives the console, kept by the game to the end of its log, as a client that does not start says why after its console's drop. An event's line reads as the record's `ConsoleEvent`, not byte for byte, as its fields go in the record's order and JSON's object is unordered (RFC 8259).
+
 - **P13-B2, `ScriptKind`'s table.** A kind's parameter types and heals are two `const fn` matches on the kind, `params` whole and `heals` of the few kinds the game heals, in place of a `KindSpec` row indexed by `index()`, so no second order stands beside the enum's; a heal takes the types it adds from `params`, so the two cannot differ. The mode's and the bot's kinds stay lists of the kind in their conversions, the camera's move is `CallEntryKind::Camera` of the mode's entries, and the heal and the entry's kind are `CallHeal` and `CallEntryKind`, as `Heal` and `EntryKind` name other types of the workspace.
 
 ## Declined
+
+- **P08-B3, `match_console/mod.rs:39`, `MatchConsole`'s `Mutex` to a plain field through `resource_scope` (F5).** `answer` is a system of `&World` alone, so no change tick moves as it reads, which the design holds against a read through a mutable world a later edit can turn into a write (08-sessions.md, A read changes nothing); a resource it reads and changes in the one system needs interior mutability, a `Mutex` the one `Sync` form, never contended.
 
 - **P08-B2, `checkpoints/mod.rs:186`, the snapshot read of a load on the checkpoint thread (F3).** A load is a command only a singleplayer's own server takes, and it stops the match whole: the frame already waits for the checkpoints to settle before it, as a journal's sync runs, and the read is one file of at most `StateRegistry::MAX_SNAPSHOT_LEN` that the load replaces the world with, as a loading screen holds the game. Two frames, the ask and the answer, would need a held match and a state between them that saves, reports and a second load must each meet, for a wait no other player shares; the design's refusal of a file read on the tick's thread is of the journal read again, which the carry spares (08-sessions.md, What reads the past reads the carry).
 
@@ -2131,8 +2132,6 @@ Scope: `crates/session/{protocol,runner,host,relays,console,bots}`, about 44,000
   - Decoding is canonical, and a debug build checks it by re-encoding.
   - Player packets are checked cheapest first.
   - No defect in the log's format or in verification.
-- **Main defect: blocking I/O on the server's frame.** The runtime around the core still does disk and terminal I/O on that thread, against 02-engine-core "Every thread is a job of one list" and 08-sessions "What reads the past reads the carry":
-  - The console writes every log event to stdout, blocking, on whichever thread logged it.
 - **Smaller groups:**
   - Bots allocate on every think.
   - Some state lacks a bound or a cheap first check: the client's chain history, the order of Nostr checks, and the serial relay writer.
@@ -2142,36 +2141,6 @@ Scope: `crates/session/{protocol,runner,host,relays,console,bots}`, about 44,000
 - **Crate layering:** no breach. `console` depends only on `codec`; `relays` on `codec`, `common`, `protocol` and `threads`; `protocol` on `codec`, `common`, `random` and `measure`, since the foundation's review moved `TlsKey` to `common` and the OS's random bytes to `random`; `host` is glue over proxies.
 
 #### 2 Findings, by root cause
-
-##### RC1: The frame thread does disk and terminal I/O instead of handing it to a worker
-
-The design says: "No thread that hands a worker its work waits for it, for the disk, the terminal or room: the log file and the terminal are each a worker's stream, whose buffer, full, drops a line" (02-engine-core.md, Every thread is a job of one list). Journal appends, checkpoints and reports already follow it, through `Journal`'s worker, `CheckpointThread` and `ReportThread`. The console does not.
-
-**F4. The console tap writes each log event to stdout synchronously, on the thread that logged it.**
-- Lens: Resources, Correctness.
-- Rating: **CONFIRMED**.
-- Where:
-  - `crates/session/host/src/console/console_stdio.rs:58-64` installs the tap.
-  - `:253-260`, `write`, does `io::stdout().lock()`, then `write_all`, then `flush`.
-  - `LogTap` hands each record on the thread that logs it (`crates/base/log/src/log_tap/mod.rs:11-13`).
-- When the parent (the MCP driver) stops reading, its 64 KiB pipe fills. Every thread that logs, the server's tick thread included, then blocks in `write_all` and the match stops. The design instead says the terminal's buffer, when full, drops a line.
-- Replies from `MatchConsole::answer` take the same path on the frame.
-- Each event also allocates on the logging thread:
-  - a `BTreeMap<String, FieldValue>`;
-  - a `String` per field name, plus a clone of each text value (`:206-219`);
-  - the target (`:240`);
-  - the JSON line (`:254`).
-- That is 3 + 2 × fields allocations per event, a hot path once `RUST_LOG=…=debug` turns script `print`s into events every tick.
-
-##### RC2: Interior mutability used to get around a borrow
-
-**F5. `MatchConsole` holds `Mutex<ConsoleQueues>` that no other thread takes.**
-- Lens: Structure, Interfaces.
-- Where: `crates/session/host/src/console/match_console/mod.rs:39`, with the guard at `:197`.
-- It exists so that `answer(world: &World, …)` at `:128` can mutate the queues through a shared borrow.
-- A reader has to check which threads touch it (none do), and the lock order is queues, then `LogSeen` (a fragile invariant).
-- `World::resource_scope` already serves this need in the same crate (`session_dir/mod.rs:295`).
-- Verdict: replace (§3).
 
 ##### RC3: Bots do per-think work that could be kept or resolved once
 
@@ -2259,7 +2228,6 @@ The design says: "No thread that hands a worker its work waits for it, for the d
 
 **Tests: other notes.**
 - Protocol, journal, checkpoint-thread and pace tests use exact hand-computed values and cover the boundaries. No finding.
-- F4 has no test that shows the frame is free of the I/O. The redesign makes that testable: a job is handed off, and the frame's systems touch no `store` file.
 
 ##### Dropped after checking
 
@@ -2274,10 +2242,10 @@ These were candidates that did not hold up:
 
 | Location | Kind | Verdict | Replacement |
 | --- | --- | --- | --- |
-| `host/src/console/match_console/mod.rs:39` | `Mutex<ConsoleQueues>` | **Replace** (F5) | A plain field. `answer` takes `&mut World` and works inside `world.resource_scope::<MatchConsole>` |
+| `host/src/console/match_console/mod.rs:39` | `Mutex<ConsoleQueues>` | Keep | `answer` is a system of `&World` alone, so no change tick moves (08-sessions.md, A read changes nothing), and its queues change under it |
 | `host/src/console/match_console/mod.rs:37` | `Option<Arc<Pace>>` | Keep | Shared by two apps on two threads (local server and client), read as atomics |
 | `host/src/console/match_console/mod.rs:38`, `console_stdio.rs:34,57-59,131` | `Arc<LogSeen>` | Keep | Written by the tap on every logging thread, read by the frame |
-| `host/src/console/log_seen/mod.rs:14` | `Mutex<Seen>` | Keep | Many logging threads write. Lock order: queues, then seen; becomes seen alone after F5 |
+| `host/src/console/log_seen/mod.rs:14` | `Mutex<Seen>` | Keep | Many logging threads write. Lock order: queues, then seen |
 | `host/src/console/console_stdio.rs:34` | `SyncCell<Receiver<Vec<u8>>>` | Keep | Makes a `!Sync` receiver a Resource, read only by `&mut`; the foundation's review replaced the `Mutex` no code locked |
 | `host/src/client/receipt_writer.rs:37`, `sim_client_world.rs:14,18` | `Arc<ClientDir>` | Keep | Immutable, shared by the frame and the receipt worker |
 | `host/src/client/join_state/mod.rs:98` | `Arc<Signer>` | Keep | One key owner, shared with the session and the link (08-sessions); the key itself stays unique |
@@ -2298,63 +2266,6 @@ Nothing in these crates matches `Rc`, `RefCell`, `RwLock`, `OnceLock`, `LazyLock
 #### 4 Proposal
 
 ##### 4.1 Data structures
-
-```rust
-// host/src/console/console_stdio.rs
-#[derive(Resource, Debug)]
-pub struct ConsoleStdio {
-    lines: SyncCell<Receiver<Vec<u8>>>, // unchanged: !Sync receiver, read by &mut alone
-    ended: bool,
-    seen: Arc<LogSeen>,
-    /// Standard output, a worker's stream: events dropped and counted when it is full;
-    /// replies on its kept lane, at most LINES_MAX, as the reader admits no more
-    /// requests than that, so no reply is ever dropped.
-    out: StreamSender,          // of store::StreamWriter::standard_output(LINES_MAX)
-    _reader: Worker,
-}
-// store/src/stream_writer: the stream gains a kept lane, which its one worker drains first.
-impl StreamWriter {
-    /// Standard output: a lossy byte buffer, and a lane of at most `kept_most` whole lines that
-    /// no full buffer drops.
-    pub fn standard_output(kept_most: usize) -> Self;
-}
-impl StreamSender {
-    /// Serializes a line straight into the lossy buffer under its lock; dropped and counted
-    /// when the buffer lacks room.
-    pub fn put_with(&self, write: impl FnOnce(&mut Vec<u8>));
-    /// Queues `line` on the kept lane; `KeptFull` when `kept_most` lines wait.
-    pub fn put_kept(&self, line: Vec<u8>) -> Result<(), KeptFull>;
-}
-
-/// One event as it serializes, borrowing the record: no map, no owned strings.
-#[derive(Serialize)]
-pub(crate) struct ConsoleEventRef<'r> {
-    level: EventLevel,
-    target: &'r str,
-    tick: Option<u64>,
-    message: Option<&'r str>,
-    #[serde(serialize_with = "fields_but_message_and_tick")]
-    fields: &'r [(&'static str, LogValue)],
-}
-```
-
-`StreamSender::put_with(|buf: &mut Vec<u8>| …)` serializes into the stream's own buffer under its lock, so an event costs no allocation once the buffer has grown. This needs `store` to gain `standard_output` beside `standard_error`, and `put_with`; both are outside the part (§6).
-
-```rust
-// host/src/console/match_console/mod.rs
-#[derive(Resource, Debug)]
-pub struct MatchConsole {
-    seen: Arc<LogSeen>,
-    queues: ConsoleQueues, // was Mutex<ConsoleQueues>
-}
-// The pace is read from the world's `SharedPace` (host/src/pace/shared_pace.rs, part 10) inside
-// `answer`, which holds `&mut World`: `pace` leaves the console, so one world holds one handle.
-impl MatchConsole {
-    pub fn answer(world: &mut World, phase: SessionPhase, vitals: &dyn Fn(&VitalsAsk) -> VitalsTable) {
-        world.resource_scope(|world, mut console: Mut<'_, Self>| { /* … reads world, writes console.queues */ });
-    }
-}
-```
 
 ```rust
 // bots
@@ -2435,39 +2346,26 @@ pub(crate) enum HeadAt { Forgotten, Ahead }            // host/src/error.rs
 ```
 App (server)
 ├── Session ─ SessionRole::Server{ Arc<Signer>, Journal ─owns→ journal worker }
-├── CheckpointThread ─owns→ Exchange<CheckpointJob, CheckpointAnswer> ─→ worker: snapshot write + read
+├── CheckpointThread ─owns→ Exchange<CheckpointJob, CheckpointAnswer> ─→ worker: snapshot write
 ├── Reports (keys asked, keys pending)
 ├── SharedPace (host; the world's one Arc<Pace>)
-├── MatchConsole { queues, Arc<LogSeen> }
-├── ConsoleStdio ─owns→ StreamSender ─→ store StreamWriter(stdout: lossy buffer + kept lane ≤ LINES_MAX) worker; stdin reader Worker
 └── BotDriver (NonSend) ─owns→ TickBots ─→ ThinkingBot{ Arc params, Arc DataTree, BotBuffers }
 ```
 
 ##### 4.3 Call graph (the changed paths)
 
 ```
-log:   any thread → LogTap → ConsoleStdio tap → StreamSender::put_with(serialize ConsoleEventRef)  ⟶ stdout worker
-frame: MatchConsole::answer(&mut World) → StreamSender::put_kept (never KeptFull: ≤ LINES_MAX requests; `expect`)
 bots:  ThinkingBot::think → buffers.orders/inputs (cleared, refilled) → ActionsNamed from ActionBook
 relays: RelayWriter::give → each relay's LatestWriter (parallel), RelayTls shared
 ```
 
 ##### 4.4 Module layout
 
-- `host/src/console/console_event_ref.rs` (new): `ConsoleEventRef`.
-- `store/src/stream_writer/`: `standard_output`, `put_with`, `put_kept` and `KeptFull` (its `error.rs`).
 - `relays/src/relay_tls.rs` (new): `RelayTls`.
-- No new crates. No crate dependency changes, beyond `store` gaining an API.
+- No new crates. No crate dependency changes.
 
 ##### 4.5 Decisions
 
-- **D2: The console's stdout is a lossy worker stream for events and a bounded, lossless lane for replies, both of one `store` stream.** One worker owns the descriptor and drains the kept lane first, so a reply is never interleaved inside an event line and no second writer of stdout exists; `store` gains the lane, as AGENTS.md Code says a proxy gains what its caller needs. Refused (the review's first pick): a `SyncSender<Reply>` beside the stream "drained by the same worker", which `store`'s worker cannot see.
-  - Options:
-    - (a) everything through one lossy stream: a lost reply hangs the driver;
-    - (b) everything lossless: the frame waits on a full pipe, refused by the design;
-    - (c) a split: events lossy, replies bounded by the request bound `LINES_MAX` (pick).
-  - Precedent for (c): tracing-appender's `NonBlocking` writer is lossy by default and counts what it drops ([tracing-appender non_blocking](https://docs.rs/tracing-appender/latest/tracing_appender/non_blocking/index.html)); `store::StreamWriter` already does the same for stderr.
-  - Requests are already limited to `LINES_MAX` in flight, so a reply queue of that size cannot overflow.
 - **D3: Cheapest check first on every untrusted Nostr event.**
   - Order: kind and tags (byte compares), then the id (SHA-256), then the BIP-340 verify.
   - NIP-01 does not fix an order. The project's own packet path does (08-sessions); relay implementations such as strfry check event shape before the signature ([strfry](https://github.com/hoytech/strfry)).
@@ -2487,12 +2385,6 @@ relays: RelayWriter::give → each relay's LatestWriter (parallel), RelayTls sha
 #### 5 Plan
 
 Batches go in order. Each ends with `cargo xtask gate`.
-
-**B3: The console's output becomes a worker stream (F4, F5).** This needs `store` to gain `StreamWriter::standard_output` and `StreamSender::put_with`, outside the part.
-- [ ] `store`'s `StreamWriter::standard_output(kept_most)`, `StreamSender::put_with` and `put_kept`, with tests: a full buffer drops and counts a `put_with` and still takes `kept_most` kept lines; the worker writes kept lines before buffered bytes.
-- [ ] `ConsoleEventRef`. The tap serializes straight into the stream's buffer through `put_with`; replies go through `put_kept`.
-- [ ] `MatchConsole`: drop the `Mutex` and the `pace` field; `answer(&mut World, …)` through `resource_scope`, reading `SharedPace` (`host/src/pace/shared_pace.rs`), as the console reads its local pace since P10-B3.
-- [ ] Tests: a stdout that never drains loses events, which are counted; the tick thread never waits; replies are all delivered. Event JSON is byte-identical to today's for a fixed record.
 
 **B4: Bots keep their buffers and resolve slots to handles (F6, F7, F8).**
 - [ ] `BotBuffers.orders` and `.inputs`, cleared and refilled.
@@ -2524,8 +2416,7 @@ Files: `host/src/client/chain_history/{mod.rs, tests.rs}`, `host/src/client/join
 #### 6 Seen outside the part
 
 - `crates/session/session/src/sim_server/receipts.rs:46-58`: receipts are given only with a journal, which a server with no data directory lacks; D4 bounds the client's history either way.
-- `crates/base/store/src/stream_writer/`: has `standard_error` but no `standard_output`, and no `put_with` for zero-allocation serialization. B3 needs both (the proxy gains what a caller needs, per AGENTS.md Code).
-- `crates/base/log/src/log_tap/mod.rs:11-13`: by design the tap runs its taker on the logging thread. Nothing in its contract tells the taker not to block. Its only taker (F4) blocks.
+- `crates/base/log/src/log_tap/mod.rs:11-13`: by design the tap runs its taker on the logging thread. Nothing in its contract tells the taker not to block.
 - `crates/session/{client-files,package,package-disk,package-format}`: these appeared in the first shared-ownership grep and were not reviewed here.
 
 ### Part 09 — packages, client files and the small apps

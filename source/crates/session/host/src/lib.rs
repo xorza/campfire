@@ -36,7 +36,7 @@ pub use crate::client::sent_inputs::SentInputs;
 pub use crate::client::server_pin::ServerPin;
 pub use crate::client::shown_tick::{ShownAt, ShownTick};
 pub use crate::client::tick_run::TickRun;
-pub use crate::console::console_stdio::ConsoleStdio;
+pub use crate::console::console_stdio::{ConsoleStdio, OpenConsole};
 pub use crate::console::log_seen::LogSeen;
 pub use crate::console::match_console::MatchConsole;
 pub use crate::error::{
