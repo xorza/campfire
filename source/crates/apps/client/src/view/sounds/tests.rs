@@ -149,7 +149,7 @@ fn a_frames_play_starts_each_sound_its_limit_leaves_room_for_at_its_volume() {
     // Two flat sounds of one play at once, the second stopping its oldest for a new one, and a
     // sound at a place, of no limit.
     let effects = r#"
-        step = 0.03125
+        step_s = 0.03125
         cap = 100
 
         [lists.all]
@@ -205,7 +205,7 @@ fn a_frames_play_starts_each_sound_its_limit_leaves_room_for_at_its_volume() {
 #[test]
 fn a_voice_plays_for_the_selections_first_unit_of_one_for_a_unit_the_player_trained_and_a_rise() {
     let effects = r#"
-        step = 0.03125
+        step_s = 0.03125
         cap = 100
 
         [lists.all]
@@ -470,7 +470,7 @@ fn a_pick_draws_never_the_last_file_again_of_more_than_two_or_takes_each_in_turn
 /// is done, at most 32.
 fn portions(event: &str, loops: SoundLoops, stop_at: Option<usize>) -> Vec<Portion> {
     let text =
-        format!("step = 0.03125\ncap = 100\n[sounds.it]\n{event}\nheard_by = \"everyone\"\n");
+        format!("step_s = 0.03125\ncap = 100\n[sounds.it]\n{event}\nheard_by = \"everyone\"\n");
     let file = EffectsFile::decode(text.as_bytes()).unwrap();
     let event = &file.sounds()[&DeclaredName::new("it").unwrap()];
     let draw = PlayDraw {
@@ -573,7 +573,7 @@ fn wav(channels: u16, samples: &[i16]) -> AudioSource {
 
 #[test]
 fn a_plays_source_chains_its_portions_samples_and_ends_at_a_stop() {
-    let text = r#"step = 0.03125
+    let text = r#"step_s = 0.03125
         cap = 100
         [sounds.it]
         files = ["client/sounds/a.wav"]
@@ -669,7 +669,7 @@ fn a_play_is_culled_far_or_unseen_and_one_off_the_screen_is_muffled() {
     assert!(!in_frame(Vec3::new(0.0, -1.01, 0.5)));
     assert!(!in_frame(Vec3::new(0.0, 0.0, 0.0)));
     assert!(!in_frame(Vec3::new(0.0, 0.0, -0.5)));
-    let text = r#"step = 0.03125
+    let text = r#"step_s = 0.03125
         cap = 100
         [sounds.it]
         files = ["client/sounds/a.wav"]
@@ -716,7 +716,7 @@ fn a_play_is_culled_far_or_unseen_and_one_off_the_screen_is_muffled() {
 #[test]
 fn a_shot_holds_its_loop_which_stops_past_its_time_and_is_cut_as_its_holder_goes() {
     let effects = r#"
-        step = 0.03125
+        step_s = 0.03125
         cap = 100
 
         [sounds.hum]
@@ -829,7 +829,7 @@ fn a_shot_holds_its_loop_which_stops_past_its_time_and_is_cut_as_its_holder_goes
 #[test]
 fn a_units_sounds_hold_by_what_it_does_and_a_walks_life_is_the_one_it_started_at() {
     let effects = r#"
-        step = 0.03125
+        step_s = 0.03125
         cap = 100
 
         [sounds.hum]
@@ -1126,7 +1126,7 @@ fn a_sound_is_heard_by_its_owner_its_allies_its_enemies_or_everyone() {
 /// The mode's sounds of the cues' tests: `once`, flat, and `shot`, of a place, both of volume
 /// 0.5; `newest`, a loop for as long as it is held; and the speeches `first` and `second`.
 const CUED: &str = r#"
-    step = 0.03125
+    step_s = 0.03125
     cap = 100
 
     [lists.all]
@@ -1412,7 +1412,7 @@ fn each_letter_of_a_caption_plays_its_sound() {
 #[test]
 fn a_pause_stills_the_plays_of_a_place_and_those_before_it() {
     let effects = r#"
-        step = 0.03125
+        step_s = 0.03125
         cap = 100
         [sounds.hum]
         files = ["client/sounds/a.wav"]

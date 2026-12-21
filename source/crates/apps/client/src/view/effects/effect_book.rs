@@ -180,7 +180,7 @@ impl EffectBook {
             })
             .collect();
         Self {
-            step: file.step(),
+            step: file.step_s(),
             cap: file.cap(),
             systems,
             ids,

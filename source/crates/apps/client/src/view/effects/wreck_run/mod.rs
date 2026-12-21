@@ -316,7 +316,7 @@ impl WreckPiece {
         if self.velocity == Vec3::ZERO && self.spin == Vec3::ZERO && self.at.y <= ground {
             return;
         }
-        self.velocity.y += physics.gravity * step;
+        self.velocity.y += physics.gravity_mps2 * step;
         self.at += self.velocity * step;
         self.turn = Quat::from_scaled_axis(self.spin * step) * self.turn;
         if self.at.y > ground {
@@ -332,7 +332,7 @@ impl WreckPiece {
         self.velocity.x *= keep;
         self.velocity.z *= keep;
         self.spin *= keep;
-        let still = |speed: f32| speed.abs() < physics.rest;
+        let still = |speed: f32| speed.abs() < physics.rest_mps;
         if still(self.velocity.x) && still(self.velocity.y) && still(self.velocity.z) {
             self.velocity = Vec3::ZERO;
             self.spin = Vec3::ZERO;

@@ -7,10 +7,10 @@ use super::*;
 /// Zero Hour's ground: gravity of −64 a second squared, a stiffness of 0.8, a friction of 0.15
 /// a step and a rest below 15 a second.
 const GROUND: WreckGround = WreckGround {
-    gravity: -64.0,
+    gravity_mps2: -64.0,
     stiffness: 0.8,
     friction: 0.15,
-    rest: 15.0,
+    rest_mps: 15.0,
 };
 
 /// A step of 1/32 s, exact in binary, near the game's frame.

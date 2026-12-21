@@ -116,7 +116,7 @@ fn listed(list: &str, system: &str, attached: bool) -> String {
 /// chassis rides as Zero Hour's does.
 fn effects() -> EffectsFile {
     let text = [
-        "step = 0.03125\ncap = 100\npulses = 1".to_owned(),
+        "step_s = 0.03125\ncap = 100\npulses = 1".to_owned(),
         "shakes = { range = 150.0, most = 10.0, keep = 0.75, still = 0.01 }".to_owned(),
         concat!(
             "rides = { overlap_share = 0.8, rough = 5.0, rough_most = 0.5, ramp_end = 0.5, ",

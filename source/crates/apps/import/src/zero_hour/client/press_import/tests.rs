@@ -79,9 +79,9 @@ fn the_keys_are_the_map_s_and_the_engine_s_take_shift_where_the_map_or_the_panel
     assert_eq!(
         keys.press,
         Press {
-            drag: 4.0,
-            click: 0.167,
-            double: 0.5,
+            drag_px: 4.0,
+            click_s: 0.167,
+            double_s: 0.5,
         }
     );
     // Each group's row of its ten digits, the first 0, and each view's of F1 to F8.

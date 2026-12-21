@@ -161,7 +161,7 @@ impl EffectsPlugin {
             chassis.step(step, ride);
             run.step(&book, &ground);
             wrecks.step(step, physics, &ground, &mut gone);
-            falls.step(step, physics.gravity, &fall_of, &ground, &mut events);
+            falls.step(step, physics.gravity_mps2, &fall_of, &ground, &mut events);
             for event in events.drain(..) {
                 let (moment, at) = match event {
                     FallEvent::Hit { way, at, .. } => (&fall_of(way).hit, at),

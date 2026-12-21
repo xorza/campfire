@@ -16,7 +16,7 @@ use crate::view::drawing::DrawingOf;
 fn the_announcer_tells_the_highest_of_its_due_in_the_players_voice_once_a_tick() {
     // A speech of low power, a base's attack, and two voices of a launch.
     let effects = r#"
-        step = 0.03125
+        step_s = 0.03125
         cap = 100
 
         [lists.all]
@@ -207,7 +207,7 @@ fn a_death_of_the_players_unit_is_lost_but_one_its_own_damage_killed() {
     // damage, a unit of no demise, and another player's unit.
     let mut app = test_app::view();
     test_app::play(&mut app);
-    let book = EffectBook::new(&EffectsFile::decode(b"step = 0.03125\ncap = 100\n").unwrap());
+    let book = EffectBook::new(&EffectsFile::decode(b"step_s = 0.03125\ncap = 100\n").unwrap());
     let announcer = Announcer {
         choice: DeclaredName::new("faction").unwrap(),
         announcements: Vec::new(),

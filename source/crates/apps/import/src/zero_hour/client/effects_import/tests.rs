@@ -100,7 +100,7 @@ fn a_list_s_systems_convert_on_the_engine_s_axes_and_what_the_slice_leaves_is_co
     );
     let textures = effects.textures.clone();
     let file = &EffectsFile::new(effects.finish(BTreeMap::new())).unwrap();
-    assert_eq!((file.step(), file.cap()), (1.0 / 30.0, 2500));
+    assert_eq!((file.step_s(), file.cap()), (1.0 / 30.0, 2500));
     // Of lists that scorch nothing, the file holds no marks.
     assert_eq!(file.scorches(), None);
     assert_eq!(

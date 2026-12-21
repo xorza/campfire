@@ -59,7 +59,7 @@ fn playing(app: &mut App) -> Vec<(String, Duration, Volume)> {
 
 #[test]
 fn the_music_the_mode_sets_plays_in_place_of_what_played_again_and_again_until_silence() {
-    let mut app = tests::sounds_app("step = 0.03125\ncap = 100\n");
+    let mut app = tests::sounds_app("step_s = 0.03125\ncap = 100\n");
     app.init_asset::<AudioSource>();
     test_app::play(&mut app);
     test_app::at_rate(&mut app, 30);

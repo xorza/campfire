@@ -26,7 +26,7 @@ fn a_type_plays_the_death_end_trail_and_stream_its_look_names_of_those_the_book_
     // of no list, so it plays none.
     let effects: EffectsFile = Toml::parse(
         r#"
-        step = 0.033333335
+        step_s = 0.033333335
         cap = 10
         [systems.smoke]
         draw = { kind = "painted", texture = "client/textures/smoke.ktx2", blend = { mode = "alpha" }, shape = { kind = "square", facing = "camera", layers = 1 } }

@@ -197,32 +197,32 @@ struct Unchecked {
 }
 
 /// The one rule of every press of a button, a selection's and the camera's: it drags once the
-/// cursor moves more than `drag` logical pixels along either axis from where the button went
+/// cursor moves more than `drag_px` logical pixels along either axis from where the button went
 /// down, as Zero Hour's `SelectionTranslator` drags past `Mouse.ini`'s `DragTolerance`, one that
-/// does not drag is a click while it lasts at most `click` seconds, and a click on the unit the
-/// last one clicked, at most `double` seconds after it, is a double click
+/// does not drag is a click while it lasts at most `click_s` seconds, and a click on the unit the
+/// last one clicked, at most `double_s` seconds after it, is a double click
 /// (12-client.md, Keys are the mode's data).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct Press {
-    pub drag: f32,
-    pub click: f32,
-    pub double: f32,
+    pub drag_px: f32,
+    pub click_s: f32,
+    pub double_s: f32,
 }
 
 impl Press {
     /// Whether a press that went down at `from` drags with the cursor at `to`.
     pub fn drags(self, from: Vec2, to: Vec2) -> bool {
-        (to - from).abs().max_element() > self.drag
+        (to - from).abs().max_element() > self.drag_px
     }
 
     /// Whether a press that did not drag, held for `seconds`, is a click.
     pub fn clicks(self, seconds: f64) -> bool {
-        seconds <= f64::from(self.click)
+        seconds <= f64::from(self.click_s)
     }
 
     /// Whether a click `seconds` after the last one on its unit is a double click.
     pub fn doubles(self, seconds: f64) -> bool {
-        seconds <= f64::from(self.double)
+        seconds <= f64::from(self.double_s)
     }
 }
 
@@ -233,9 +233,9 @@ impl Press {
 impl Default for Press {
     fn default() -> Self {
         Self {
-            drag: 4.0,
-            click: 0.2,
-            double: 0.5,
+            drag_px: 4.0,
+            click_s: 0.2,
+            double_s: 0.5,
         }
     }
 }
@@ -247,29 +247,29 @@ impl<'de> Deserialize<'de> for Press {
         #[derive(Debug, Deserialize)]
         #[serde(deny_unknown_fields)]
         struct Fields {
-            drag: Option<f32>,
-            click: Option<f32>,
-            double: Option<f32>,
+            drag_px: Option<f32>,
+            click_s: Option<f32>,
+            double_s: Option<f32>,
         }
         let Fields {
-            drag,
-            click,
-            double,
+            drag_px,
+            click_s,
+            double_s,
         } = Fields::deserialize(deserializer)?;
         let engine = Self::default();
         let press = Self {
-            drag: drag.unwrap_or(engine.drag),
-            click: click.unwrap_or(engine.click),
-            double: double.unwrap_or(engine.double),
+            drag_px: drag_px.unwrap_or(engine.drag_px),
+            click_s: click_s.unwrap_or(engine.click_s),
+            double_s: double_s.unwrap_or(engine.double_s),
         };
-        let held = [press.drag, press.click, press.double]
+        let held = [press.drag_px, press.click_s, press.double_s]
             .iter()
             .all(|value| value.is_finite() && *value >= 0.0);
         if held {
             Ok(press)
         } else {
             Err(D::Error::custom(
-                "a press's drag, click and double are finite and at least 0",
+                "a press's drag_px, click_s and double_s are finite and at least 0",
             ))
         }
     }

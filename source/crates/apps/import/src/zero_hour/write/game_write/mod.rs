@@ -1484,10 +1484,10 @@ impl<'r> GameWrite<'r> {
     /// `STUN_RELIEF_EPSILON`, half a world unit a frame.
     fn wreck_ground(game: &ZeroHourRules) -> WreckGround {
         WreckGround {
-            gravity: game.game_data.gravity,
+            gravity_mps2: game.game_data.gravity,
             stiffness: game.game_data.ground_stiffness,
             friction: 0.15,
-            rest: 0.5 * game_frames::PER_SECOND,
+            rest_mps: 0.5 * game_frames::PER_SECOND,
         }
     }
 

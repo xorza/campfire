@@ -73,8 +73,8 @@ pub(crate) fn keys_file(
         view_save: view(ViewEvent::Save)?,
         view_recall: view(ViewEvent::Recall)?,
         press: Press {
-            drag: mouse.drag_tolerance as f32,
-            click: mouse.drag_tolerance_ms as f32 / MILLISECONDS,
+            drag_px: mouse.drag_tolerance as f32,
+            click_s: mouse.drag_tolerance_ms as f32 / MILLISECONDS,
             ..Press::default()
         },
         ..KeysFile::default()

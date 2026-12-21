@@ -31,7 +31,7 @@ use crate::wreck_ground::WreckGround;
 /// none for a file of no scorch (12-client.md, A scorch is a mark of the ground).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct EffectsFile {
-    step: f32,
+    step_s: f32,
     #[serde(skip_serializing_if = "is_default")]
     wrecks: WreckGround,
     #[serde(skip_serializing_if = "is_default")]
@@ -58,7 +58,7 @@ pub struct EffectsFile {
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EffectsFields {
-    pub step: f32,
+    pub step_s: f32,
     #[serde(default)]
     pub wrecks: WreckGround,
     #[serde(default)]
@@ -83,11 +83,11 @@ pub struct EffectsFields {
 }
 
 impl EffectsFields {
-    /// The fields of a file of steps of `step` seconds and at most `cap` particles, which names
+    /// The fields of a file of steps of `step_s` seconds and at most `cap` particles, which names
     /// nothing and meets no ground.
-    pub fn new(step: f32, cap: u32) -> Self {
+    pub fn new(step_s: f32, cap: u32) -> Self {
         Self {
-            step,
+            step_s,
             wrecks: WreckGround::default(),
             rides: RidePhysics::default(),
             treads: TreadDust::default(),
@@ -111,7 +111,7 @@ impl EffectsFile {
     /// refuses it.
     pub fn new(fields: EffectsFields) -> Result<Self, EffectsError> {
         let EffectsFields {
-            step,
+            step_s,
             wrecks,
             rides,
             treads,
@@ -124,7 +124,7 @@ impl EffectsFile {
             sounds,
             lists,
         } = fields;
-        if !(step > 0.0 && step.is_finite()) {
+        if !(step_s > 0.0 && step_s.is_finite()) {
             return Err(EffectsError::Step);
         }
         if let Some((name, _)) = systems.iter().find(|(_, system)| !system.holds()) {
@@ -175,7 +175,7 @@ impl EffectsFile {
             return Err(EffectsError::Scorches);
         }
         Ok(Self {
-            step,
+            step_s,
             wrecks,
             rides,
             treads,
@@ -231,8 +231,8 @@ impl EffectsFile {
     }
 
     /// The seconds each step lasts.
-    pub const fn step(&self) -> f32 {
-        self.step
+    pub const fn step_s(&self) -> f32 {
+        self.step_s
     }
 
     /// The most particles alive at once.

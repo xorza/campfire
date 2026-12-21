@@ -158,7 +158,7 @@ Each part's own decisions, with their sources, are in its section of Part 3. The
 
 The batches are those of Part 3, named `P<part>-B<n>`, in the order below. A batch keeps its part's files and items. Each batch ends as AGENTS.md's Workflow says: `cargo xtask check`, the tests of its packages, then `cargo xtask gate` before its commit. Waves go most impactful first. Within a wave, batches are independent unless an arrow says otherwise.
 
-6. **Types and one route:** P09-B3, P09-B4, P12-B2, P12-B3, P12-B4, P12-B5, P13-B3, P13-B4, P13-B5, P13-B6, P14-B3, P14-B5, P06-B3, P14-B9.
+6. **Types and one route:** P09-B4, P12-B2, P12-B3, P12-B4, P12-B5, P13-B3, P13-B4, P13-B5, P13-B6, P14-B3, P14-B5, P06-B3, P14-B9.
 7. **Granularity and layout:** P06-B4, P14-B4, P12-B6 → P12-B7, P12-B8, P12-B9, P12-B10, P13-B7, P13-B8, P13-B9, P13-B10, P15-B4 → P15-B5, P02-B6, P07-B6, P05-B4.
 8. **Small items:** P01-B1, P01-B2, P01-B3, P02-B7, P02-B8, P03-B5, P04-B5, P04-B6, P04-B7, P06-B5, P07-B5, P09-B5, P09-B6, P09-B7, P10-B4, P11-B4, P14-B8, P15-B6, P12-B11.
 
@@ -186,6 +186,7 @@ The user took these, each folded into its part with its options refused; the fir
 
 ## Changed
 
+- **P09-B3, units in the client files' keys.** A sink's and a collapse's delay and a sink's rate carry their unit in their types since P09-B2, `SpanS` and `Speed`, so only the step, the wreck's gravity and rest and the press's three numbers gained a suffix; the test packages hold no client file, so only the tests' texts were rewritten.
 - **P09-B2, one route to a checked client file.** The route kept is the hand `Deserialize` that calls the type's `new`, the crate's 44 impls, and the three `#[serde(try_from)]` types join it, as `try_from` adds a `TryFrom` beside `new`, a second way in; wrecks, rides and treads keep their zero, a value of no effect, as their `Default`, left out of the file, and only tracks and shakes, whose zero their rules refuse, became an `Option`; a sink's rate is a `Speed`, and a spiral's spin change an `Option<SpinChange>`, of the game's delay of 0; and refusals are asserted by variant through each type's `new`, which the colors and effects files already did, a decode beside it checking the message reaches the read.
 - **P04-B3, name checks declared once.** The checks are declared through the fact the modules already extend, `NameSets` renamed `NameChecks` with three cases, not a new `Declarations` method each consumer would name; a package-scoped kind needs no declaration; `CostTarget::named` itself takes the tables, so one lookup serves the load, the rules and the fixture; and the release test also pins the kinds the load leaves to the package check.
 - **P02-B5, shared ownership and visibility.** `TagBook`'s tags stay an `Arc`, read by `&Arc`, as the interaction column, which the review did not count, keeps them across a batch with no copy, and the priority effect reads the book through `with_book`; `EffectNames`, `ModeReachPatch` and `UnitTypeBooks` stay published, as `EffectResolveCx::names`, `Patched::Patch` and `UnitTypes::finish`, all public, hand them to other crates; and tests build a `SlotKindBook` by an `internals` constructor, as its field is private.
@@ -1473,7 +1474,6 @@ RC1 and RC2 by the changes below. RC3 by a design edit. RC4 by a type change.
 ##### Data structures
 
 The client files' one route per checked value landed with Batch 2 (12-client.md, A client file's value with rules reads through its one constructor).
-- Keys change: `step` → `step_s`, `gravity` → `gravity_mps2`, `rest` → `rest_mps`, `delay` → `delay_s`, `rate` → `rate_mps`, `Press.drag` → `drag_px`, `click` → `click_s`, `double` → `double_s`.
 
 ```rust
 // apps/client/src/player_settings/settings_file.rs   (moved from client-files)
@@ -1528,9 +1528,6 @@ KeptSource::read(&PackagePath, size) → Kept.index.sha256(path) → Kept.files[
 
 ##### Decisions
 
-- **Units in the file keys.**
-  - Choice: the fields and their TOML keys carry their unit (`step_s`, `rest_mps`, `drag_px`), per the workspace rule "a quantity carries its unit".
-  - Cost: the importer's written bytes change, so Zero Hour's fingerprints and its check's golden move once, which the batch blesses. The format has no compatibility to keep (AGENTS: no backward compatibility).
 - **`SettingsFile` belongs to the client.**
   - Choice: the crate's remit is "the client's files of a package" (02-engine-core.md:45), and only the client touches the player's settings. Moving it drops `campfire-protocol` from `client-files`, and with it from every import build.
   - Refused: widening the crate's remit in the design, which keeps a dependency the importer never uses.
@@ -1547,9 +1544,6 @@ KeptSource::read(&PackagePath, size) → Kept.index.sha256(path) → Kept.files[
   - Refused: `now_unix_s: u64`, which keeps the conversion of `modified`.
 
 #### 5. Plan
-
-##### Batch 3 — units in the client files' keys (client-files, import, client; Zero Hour golden)
-- [ ] `keys_file/mod.rs:206-210`, `effects_file` `step`, `wreck_ground.rs:10-15`, `model_sink.rs`: unit-less names → `*_s`, `*_px`, `*_mps`, `*_mps2`. Rewrite the test packages' `client/*.toml`, run the import, bless the Zero Hour check's golden.
 
 ##### Batch 4 — `SettingsFile` to the client (client-files, client)
 - [ ] `client-files/src/settings_file/`, `error.rs:338-347`, `Cargo.toml`: the data-directory file in a package-files crate → `apps/client/src/player_settings/settings_file.rs` with its error. Drop `campfire-protocol` from `client-files`.

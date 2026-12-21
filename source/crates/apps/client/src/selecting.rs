@@ -435,7 +435,7 @@ mod tests {
         );
         // A mode's press of 10 px takes the 4.5 px as a click, and drags past 10 px.
         let wide = Press {
-            drag: 10.0,
+            drag_px: 10.0,
             ..engine
         };
         let mut press = held();

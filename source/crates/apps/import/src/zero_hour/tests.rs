@@ -1419,9 +1419,9 @@ fn an_import_writes_the_client_files_and_each_drawn_texture_once() {
     // A press drags past `Mouse.ini`'s 4 pixels and clicks within its 167 ms.
     let keys = Toml::parse::<KeysFile>(&test_dir.read_text("one/game/client/keys.toml")).unwrap();
     let press = Press {
-        drag: 4.0,
-        click: 0.167,
-        double: 0.5,
+        drag_px: 4.0,
+        click_s: 0.167,
+        double_s: 0.5,
     };
     assert_eq!(keys.press, press);
     // Select all on F5, so save on Shift with it; the hero on the INI map's J, with the language

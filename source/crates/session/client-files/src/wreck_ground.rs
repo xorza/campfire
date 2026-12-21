@@ -8,10 +8,10 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WreckGround {
-    pub gravity: f32,
+    pub gravity_mps2: f32,
     pub stiffness: f32,
     pub friction: f32,
-    pub rest: f32,
+    pub rest_mps: f32,
 }
 
 impl WreckGround {
@@ -19,11 +19,11 @@ impl WreckGround {
     /// each finite.
     pub fn holds(&self) -> bool {
         let share = |share: f32| (0.0..=1.0).contains(&share);
-        self.gravity <= 0.0
-            && self.gravity.is_finite()
+        self.gravity_mps2 <= 0.0
+            && self.gravity_mps2.is_finite()
             && share(self.stiffness)
             && share(self.friction)
-            && self.rest >= 0.0
-            && self.rest.is_finite()
+            && self.rest_mps >= 0.0
+            && self.rest_mps.is_finite()
     }
 }

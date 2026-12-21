@@ -19,9 +19,9 @@ const SHIPPED: CameraFile = CameraFile {
 };
 /// A click of up to 167 ms, the shipped `Mouse.ini`'s.
 const PRESS: Press = Press {
-    drag: 4.0,
-    click: 0.167,
-    double: 0.5,
+    drag_px: 4.0,
+    click_s: 0.167,
+    double_s: 0.5,
 };
 
 fn near(a: Vec3, b: Vec3) -> bool {
@@ -159,7 +159,7 @@ fn zoom_stops_at_each_limit_and_a_click_sets_the_view_back() {
     assert_eq!(rig.height, 290.0);
     // A press of a click of 0.5 s takes that press as a click.
     let slow = Press {
-        click: 0.5,
+        click_s: 0.5,
         ..PRESS
     };
     let mut rig = CameraRig::new(SHIPPED, Vec2::ZERO, None).with_press(slow);
