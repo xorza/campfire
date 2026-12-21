@@ -1,0 +1,17 @@
+[package]
+name = "campfire-process-vitals"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[package.metadata.campfire]
+kind = "io"
+
+[dependencies]
+campfire-platform.workspace = true
+campfire-vitals.workspace = true
+
+[dev-dependencies]
+
+[lints]
+workspace = true

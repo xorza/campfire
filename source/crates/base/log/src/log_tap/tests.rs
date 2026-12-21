@@ -1,11 +1,11 @@
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::Mutex;
 
-use campfire_log::LogValue;
 use tracing::subscriber;
 use tracing_subscriber::layer::SubscriberExt;
 
 use super::*;
+use crate::log_record::LogValue;
 
 #[test]
 fn a_tap_gives_each_record_once_it_starts() {

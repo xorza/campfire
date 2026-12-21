@@ -22,6 +22,7 @@ internals = [
     "campfire-host/internals",
     "campfire-interaction/internals",
     "campfire-items/internals",
+    "campfire-log/internals",
     "campfire-logging/internals",
     "campfire-math/internals",
     "dep:campfire-measure",
@@ -74,6 +75,7 @@ campfire-geometry.workspace = true
 campfire-host.workspace = true
 campfire-interaction.workspace = true
 campfire-items.workspace = true
+campfire-log.workspace = true
 campfire-logging.workspace = true
 campfire-math.workspace = true
 campfire-mode.workspace = true
@@ -91,6 +93,7 @@ campfire-package.workspace = true
 campfire-package-disk.workspace = true
 campfire-package-format.workspace = true
 campfire-platform.workspace = true
+campfire-process-vitals.workspace = true
 campfire-players.workspace = true
 campfire-protocol.workspace = true
 campfire-relays.workspace = true

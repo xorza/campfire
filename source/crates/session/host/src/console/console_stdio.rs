@@ -11,8 +11,8 @@ use campfire_console::{
     ConsoleAnswer, ConsoleEvent, ConsoleRefusal, EventLevel, FieldValue, GameRole, Output, Reply,
     Request, RequestId,
 };
+use campfire_log::LogTap;
 use campfire_log::{LogLevel, LogRecord, LogValue};
-use campfire_logging::LogTap;
 use campfire_threads::{Job, Worker};
 use serde::Deserialize;
 use tracing::warn;

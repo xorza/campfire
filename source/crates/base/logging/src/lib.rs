@@ -5,12 +5,10 @@
 
 mod error;
 mod log_count_layer;
-mod log_tap;
 mod log_writer;
 mod logging;
 mod panic_log;
 
-pub use crate::log_tap::LogTap;
 pub use crate::log_writer::{LinesLost, LogStream, LogWriter};
 pub use crate::logging::{LogOutputs, Logging};
 pub use crate::panic_log::Panicked;

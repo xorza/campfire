@@ -7,12 +7,14 @@ mod json_text;
 mod log_event;
 mod log_line;
 mod log_record;
+mod log_tap;
 
 pub use crate::json_layer::{check_layer, json_lines};
 pub use crate::json_text::JsonText;
 pub use crate::log_event::LogEvent;
 pub use crate::log_line::{LogLevel, LogLine};
 pub use crate::log_record::{LogFieldsError, LogRecord, LogValue, RecordLayer};
+pub use crate::log_tap::LogTap;
 
 #[cfg(feature = "internals")]
 pub mod internals {

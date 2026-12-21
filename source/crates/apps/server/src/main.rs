@@ -26,7 +26,8 @@ use campfire_host::{
     RestoredSession, ServerBots, ServerDir, ServerSetup, exit_code,
 };
 use campfire_log::LogEvent;
-use campfire_logging::{LogTap, Logging};
+use campfire_log::LogTap;
+use campfire_logging::Logging;
 use campfire_net::{
     LobbyOpenError, ServerAppSetup, ServerRun, SessionLister, SessionOpening, UdpLinks,
 };
@@ -37,8 +38,9 @@ use campfire_net_socket::ServerSocket;
 use campfire_package::ModePackages;
 use campfire_package_disk::PackageDir;
 use campfire_platform::StopSignals;
+use campfire_process_vitals::ProcessVitals;
 use campfire_protocol::{ListingFields, ListingPhase};
-use campfire_vitals::{CountingAllocator, ProcessVitals};
+use campfire_vitals::{CountingAllocator, ProcessReader};
 use tracing::{error, info};
 
 use crate::command_line::{Args, CommandLine, ConsoleArg, ListingArgs};
@@ -71,7 +73,7 @@ fn main() -> ExitCode {
     .start();
     let process =
         ProcessVitalsLost::report(ProcessVitals::open(&ALLOCATOR, Arc::clone(&log.counts)))
-            .map(Box::new);
+            .map(|process| -> Box<dyn ProcessReader> { Box::new(process) });
     match run(&log.tap, process) {
         Ok(code) => code,
         Err(error) => {
@@ -83,7 +85,7 @@ fn main() -> ExitCode {
 
 /// Starts the server and runs it, its console's events taken from `tap`, its vitals sampling
 /// `process`'s: the exit code of its end, or the refusal that ended its start.
-fn run(tap: &LogTap, process: Option<Box<ProcessVitals>>) -> Result<ExitCode, LaunchError> {
+fn run(tap: &LogTap, process: Option<Box<dyn ProcessReader>>) -> Result<ExitCode, LaunchError> {
     // Caught first, so a signal during the start stops the server at its first frame.
     let stop = StopSignals::catch()?;
     let line =

@@ -2242,6 +2242,7 @@ dependencies = [
  "campfire-host",
  "campfire-interaction",
  "campfire-items",
+ "campfire-log",
  "campfire-logging",
  "campfire-math",
  "campfire-measure",
@@ -2265,6 +2266,7 @@ dependencies = [
  "campfire-package-format",
  "campfire-platform",
  "campfire-players",
+ "campfire-process-vitals",
  "campfire-production",
  "campfire-progression",
  "campfire-projectiles",
@@ -2490,7 +2492,6 @@ dependencies = [
  "campfire-declarations",
  "campfire-harness",
  "campfire-log",
- "campfire-logging",
  "campfire-math",
  "campfire-mode",
  "campfire-net-core",
@@ -3437,6 +3438,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "campfire-process-vitals"
+version = "0.1.0"
+dependencies = [
+ "campfire-platform",
+ "campfire-vitals",
+]
+
+[[package]]
 name = "campfire-production"
 version = "0.1.0"
 dependencies = [
@@ -3653,6 +3662,7 @@ dependencies = [
  "campfire-package",
  "campfire-package-disk",
  "campfire-platform",
+ "campfire-process-vitals",
  "campfire-protocol",
  "campfire-runner",
  "campfire-store",
@@ -3892,7 +3902,6 @@ dependencies = [
 name = "campfire-vitals"
 version = "0.1.0"
 dependencies = [
- "campfire-platform",
  "campfire-threads",
  "serde",
 ]

@@ -23,7 +23,7 @@ use campfire_net_connection::Start;
 use campfire_net_link::{Linked, Server};
 use campfire_platform::StopSignals;
 use campfire_sim::MatchRate;
-use campfire_vitals::ProcessVitals;
+use campfire_vitals::ProcessReader;
 
 use crate::local_pace::{LocalPacePlugin, PaceSystems};
 use crate::paced_runner::PacedRunnerPlugin;
@@ -58,7 +58,7 @@ pub enum ServerRun {
         stop: StopSignals,
         listening: Listening,
         console: Option<Box<ConsoleStdio>>,
-        process: Option<Box<ProcessVitals>>,
+        process: Option<Box<dyn ProcessReader>>,
     },
     /// It runs at the clock's pace on a thread of its host's client, whose players join over the
     /// network, and exits once its session ends, or as its host asks by `stop`, which then ends
@@ -129,7 +129,7 @@ impl<E: Bundle> ServerAppSetup<E> {
                 if let Some(process) = process {
                     app.world_mut()
                         .resource_mut::<VitalsSampler<ServerVitals>>()
-                        .hold(*process);
+                        .hold(process);
                 }
                 app.add_observer(
                     move |added: On<'_, '_, Add<Linked>>,

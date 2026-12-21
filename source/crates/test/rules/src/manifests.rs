@@ -141,10 +141,14 @@ fn is_engine(name: &str) -> bool {
     name.starts_with("bevy") && name != "bevy_platform" && name != "bevy_math"
 }
 
+/// The proxies of the OS: its own calls, its files and its threads.
+const OS_PROXIES: [&str; 3] = ["campfire-platform", "campfire-store", "campfire-threads"];
+
 /// What breaks the rule of a crate's kind, by crate (02-engine-core.md, Every crate declares its
 /// kind): a crate that names no kind; a problem or IO crate with an engine crate in its required
-/// closure, or in its tests' build (02-engine-core.md, A problem crate's test runs no app); a glue
-/// crate that requires an IO crate; and a library that requires a test crate.
+/// closure, or in its tests' build (02-engine-core.md, A problem crate's test runs no app); a
+/// problem crate with a proxy of the OS or an IO crate in its required closure; a glue crate that
+/// requires an IO crate; and a library that requires a test crate.
 fn kind_problems(manifests: &[Crate]) -> Vec<String> {
     let kind = |name: &str| {
         manifests
@@ -166,6 +170,14 @@ fn kind_problems(manifests: &[Crate]) -> Vec<String> {
             let tests = test_build(manifests, name, DevEdges::Followed).into_iter();
             for other in tests.filter(|other| is_engine(other) && !required.contains(*other)) {
                 problems.push(format!("{name}'s tests build {other}"));
+            }
+            if own == CrateKind::Problem {
+                let io = |other: &&String| {
+                    OS_PROXIES.contains(&other.as_str()) || kind(other) == Some(CrateKind::Io)
+                };
+                for other in required.iter().filter(io) {
+                    problems.push(format!("{name} reaches the OS through {other}"));
+                }
             }
         }
         let library = matches!(
@@ -204,8 +216,9 @@ fn the_kind_rule_fails_on_what_breaks_it() {
     // Bevy's engine crates are refused, and its platform layer and math are not.
     assert!(is_engine("bevy_ecs") && is_engine("bevy_replicon") && is_engine("bevy"));
     assert!(!is_engine("bevy_platform") && !is_engine("bevy_math") && !is_engine("bytes"));
-    // A problem crate whose dependency's dependency is the engine, a glue crate that requires an
-    // IO crate, a library that requires a test crate, and a crate with no kind; an optional
+    // A problem crate whose dependency's dependency is the engine and an IO crate, a glue crate
+    // that requires an IO crate, a library that requires a test crate, a problem crate whose
+    // dependency's dependency is a proxy of the OS, and a crate with no kind; an optional
     // dependency counts for none, as a feature turns it on. `h`, a problem crate, dev-depends on
     // `d`, a test crate of no engine, and on `i`, one that runs an app.
     let sample = [
@@ -219,6 +232,8 @@ fn the_kind_rule_fails_on_what_breaks_it() {
         ("d", "test", ""),
         ("e", "problem", "d.workspace = true\nbevy_math.workspace = true\n"),
         ("f", "check", "d.workspace = true\nc.workspace = true\n"),
+        ("j", "problem", "k.workspace = true\n"),
+        ("k", "problem", "campfire-store.workspace = true\n"),
     ]
     .map(|(name, kind, dependencies)| {
         let text = format!(
@@ -246,17 +261,27 @@ fn the_kind_rule_fails_on_what_breaks_it() {
         kind_problems(&sample),
         [
             "a requires bevy_ecs",
+            "a reaches the OS through c",
             "b requires the IO crate c",
             "e requires the test crate d",
+            "j reaches the OS through campfire-store",
+            "k reaches the OS through campfire-store",
             "g names no kind",
             "h's tests build bevy_app",
         ]
     );
 }
 
-/// The crates a sim's match runs on and whose code may read files or log: `store`, the one home
-/// of files and threads, and the logs.
-const NO_SIM_DEPENDENCY: [&str; 4] = ["campfire-log", "campfire-store", "log", "tracing"];
+/// The crates a sim's match runs on and whose code may not reach: files, threads, the OS and the
+/// logs.
+const NO_SIM_DEPENDENCY: [&str; 6] = [
+    "campfire-log",
+    "campfire-platform",
+    "campfire-store",
+    "campfire-threads",
+    "log",
+    "tracing",
+];
 
 pub(crate) fn the_sim_reads_no_file_and_logs_nothing_and_the_protocol_reads_no_file(
     workspace: &Workspace,

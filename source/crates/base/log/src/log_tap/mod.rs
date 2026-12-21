@@ -1,9 +1,10 @@
 use std::fmt;
 use std::sync::{Arc, OnceLock};
 
-use campfire_log::{LogRecord, RecordLayer};
 use tracing::{Subscriber, callsite};
 use tracing_subscriber::Layer;
+
+use crate::log_record::{LogRecord, RecordLayer};
 
 /// What a tap gives each record to.
 type TakeRecord = Box<dyn Fn(&LogRecord) + Send + Sync>;
@@ -26,12 +27,12 @@ impl LogTap {
     }
 
     /// Whether a console took the tap.
-    pub(crate) fn is_started(&self) -> bool {
+    pub fn is_started(&self) -> bool {
         self.0.get().is_some()
     }
 
     /// The tap's layer, which hands each event's record to the tap's taker once one took it.
-    pub(crate) fn layer<S: Subscriber>(&self) -> impl Layer<S> + use<S> {
+    pub fn layer<S: Subscriber>(&self) -> impl Layer<S> + use<S> {
         let tap = self.clone();
         RecordLayer::new(move |record: &LogRecord| {
             if let Some(take) = tap.0.get() {

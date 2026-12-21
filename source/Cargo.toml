@@ -40,6 +40,7 @@ default-members = [
     "crates/base/log",
     "crates/base/logging",
     "crates/base/platform",
+    "crates/base/process-vitals",
     "crates/base/schedule",
     "crates/base/store",
     "crates/base/threads",
@@ -189,6 +190,7 @@ campfire-names = { path = "crates/capabilities/core/names" }
 campfire-script = { path = "crates/capabilities/core/script" }
 campfire-sim = { path = "crates/sim/sim" }
 campfire-platform = { path = "crates/base/platform" }
+campfire-process-vitals = { path = "crates/base/process-vitals" }
 campfire-store = { path = "crates/base/store" }
 campfire-threads = { path = "crates/base/threads" }
 campfire-vitals = { path = "crates/base/vitals" }

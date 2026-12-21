@@ -742,17 +742,6 @@ The first reading listed thirteen more as the owner's. The second took ten on th
 
 Each batch is one commit, leaves `cargo xtask gate` green, and names the decisions it rewords. A batch that changes the network crates, the server, the host or the client's start also runs `cargo xtask lan`.
 
-### Batch 3 — Kinds say what a crate may link
-
-Files: `crates/base/{vitals,process-vitals,log,logging}/`, `crates/session/{host,package-disk}/`, `crates/network/net/src/sim_server/{server_app_setup.rs,server_vitals.rs}`, `crates/apps/{client,server}/`, `crates/test/rules/src/manifests.rs`, `Cargo.toml`, `docs/design/02-engine-core.md`.
-
-- [ ] `vitals/src/process_vitals/`, `vitals/Cargo.toml` — a problem crate requires `platform` for its process half → `crates/base/process-vitals` (kind `io`) takes `ProcessVitals`; `vitals` keeps `ProcessSection` and gains `ProcessSource`, and drops `campfire-platform`. Callers: `apps/client/src/lib.rs:25,121`, `apps/server/src/main.rs:41,73`.
-- [ ] `host/src/vitals/vitals_sampler/mod.rs:13,32,79,169-171`, `net/src/sim_server/server_app_setup.rs:26,61` — glue names the OS's reader → `Box<dyn ProcessSource>`. Tests, with a source of fixed values: a read that fails reports `ProcessVitalsLost` once and the section is none from then on; a read that succeeds gives the exact section.
-- [ ] `logging/src/log_tap/` → `log/src/log_tap/`; `host/src/console/console_stdio.rs:15` imports it from `log`, and `host/Cargo.toml` drops `campfire-logging`.
-- [ ] `logging/Cargo.toml:8` — `problem` → `io`. `package-disk/Cargo.toml:8` — `glue` → `io`.
-- [ ] `rules/src/manifests.rs:149-185` — `problem` is checked for the engine alone → also for `OS_PROXIES` and `io` crates in its required closure, with a case of each in the sample test. `:259` — `NO_SIM_DEPENDENCY` gains `campfire-platform` and `campfire-threads`.
-- [ ] `docs/design/02-engine-core.md` — Every crate declares its kind: `io`'s meaning and the problem rule; Four instruments, in a base crate: `vitals` over `serde` alone, and the process section a crate of its own; the modules table.
-
 ### Batch 4 — The session's top crate takes its name, and layers become a table
 
 Files: `crates/network/net/` → `crates/session/session/`, `crates/sim/math/` → `crates/base/math/`, `Cargo.toml:72,106,153,154`, `crates/test/rules/src/{layers.rs,bans.rs}`, the `use campfire_net::` sites (24 files of `client`, 5 of `server`, 15 of `net-harness`, 4 of `lan-check`), `docs/design/`.
@@ -852,6 +841,7 @@ Documents alone; ends with `cargo rules`.
 - **Batch 1, the watch's flag.** `WorkerWatch` holds a `WorkerLock<bool>` and a `Condvar`, not an `AtomicBool`, as `join_within` waits on the same end the watch reads; `Unanswered` has its own file, as `Exchange` and `BoundedCall` share it.
 - **Batch 2, the nsec's decode.** `decode_nsec(bytes, entropy)` stays public and gives a `Signer`, beside `encode_nsec(&Signer)`, in place of `Signer::from_nsec`: the signer importing the codec closed a module cycle `nsec ↔ signer`, which the cycles rule refuses. `Signer::generate(entropy)` is as planned, and `Signer::new` and `Entropy::keypair` are `pub(crate)`.
 - **Batch 2, the TLS key.** The local server reads its pin's TLS key from `LocalPair`, which `UdpLinks::local` fills from the identity it builds, and the hosted server from its bound socket, as the dedicated server already did; `OpenedServer::tls_key` goes.
+- **Batch 3, the process's port.** The trait is `ProcessReader`, in `vitals/src/process_reader.rs` beside `process_section.rs`: `ProcessSource` is already a type of `platform`'s Windows half, and the type-names rule refuses one name declared in two crates. `LogTap::layer` and `is_started` become `pub`, as `logging` calls them across the crate line.
 
 ## Declined
 

@@ -10,7 +10,7 @@ use campfire_codec::FlatFields;
 use campfire_console::{VitalsAsk, VitalsTable};
 use campfire_log::LogEvent;
 use campfire_net_core::Instant;
-use campfire_vitals::{ProcessSection, ProcessVitals, SampleWindow};
+use campfire_vitals::{ProcessReader, ProcessSection, SampleWindow};
 
 use crate::vitals::frame_vitals::FrameVitals;
 use crate::vitals::process_vitals_lost::ProcessVitalsLost;
@@ -29,7 +29,7 @@ pub struct VitalsSampler<S> {
     ring: VitalsRing<S>,
     /// The sample each take fills, its buffers kept.
     scratch: S,
-    process: Option<ProcessVitals>,
+    process: Option<Box<dyn ProcessReader>>,
     period: VitalsPeriod,
     /// The second the next sample waits for, from the first frame.
     next: Option<Instant>,
@@ -75,8 +75,9 @@ impl<S: VitalsSample> VitalsSampler<S> {
         }
     }
 
-    /// Holds the process's vitals, which one app of the process holds, as the OS gave them.
-    pub fn hold(&mut self, process: ProcessVitals) {
+    /// Holds the process's vitals, which one app of the process holds, as their source reads
+    /// them.
+    pub fn hold(&mut self, process: Box<dyn ProcessReader>) {
         assert!(
             self.process.is_none(),
             "an app holds the process's vitals once"

@@ -15,15 +15,17 @@ use campfire_host::{
     ConsoleStdio, KeyFile, KeyFileError, OrderFile, Os, ProcessVitalsLost, VitalsPeriod,
     VitalsSampler, exit_code,
 };
-use campfire_logging::{LogTap, Logging};
+use campfire_log::LogTap;
+use campfire_logging::Logging;
 use campfire_net::{ClientConsole, SimClientSetup};
 use campfire_net_connection::Connect;
 use campfire_package::ModePackages;
 use campfire_package_disk::PackageDir;
+use campfire_process_vitals::ProcessVitals;
 use campfire_protocol::Signer;
 use campfire_store::SecretFile;
 use campfire_threads::JoinOutcome;
-use campfire_vitals::{CountingAllocator, ProcessVitals};
+use campfire_vitals::CountingAllocator;
 use tracing::error;
 
 pub use crate::client_vitals::ClientVitals;
@@ -198,7 +200,7 @@ fn launch(tap: &LogTap, process: Option<ProcessVitals>) -> Result<ExitCode, Clie
     if let Some(process) = process {
         app.world_mut()
             .resource_mut::<VitalsSampler<ClientVitals>>()
-            .hold(process);
+            .hold(Box::new(process));
     }
     if let Some(stdio) = stdio {
         app.insert_resource(stdio);
