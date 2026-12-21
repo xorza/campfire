@@ -228,6 +228,12 @@ Object BadPad
     TimeForFullHeal = -1
   End
 End
+Object FarPad
+  KindOf = STRUCTURE REPAIR_PAD
+  Behavior = RepairDockUpdate ModuleTag_01
+    TimeForFullHeal = 4294967296
+  End
+End
 ";
 
 /// The factory's, the yard's and the ring's `DockAction` bones on the ground in their frames, the
@@ -285,6 +291,7 @@ fn heals(share: f32, delay_ms: f32) -> Result<Heals, ZeroHourError> {
         "Pad",
         "ZeroPad",
         "BadPad",
+        "FarPad",
     ] {
         let object = rules.objects.named(object).unwrap();
         names.unit_type(object, &rules).unwrap();
@@ -604,6 +611,8 @@ fn each_heal_over_time_is_regen_by_an_upgrade_of_its_type_and_a_base_waits_while
         dropped("Lost", HealDropCause::NoUpgrade),
         dropped("Overdozer", HealDropCause::BadNumber),
         dropped("BadPad", HealDropCause::BadNumber),
+        // 2³² ms, the least time past a u32.
+        dropped("FarPad", HealDropCause::BadNumber),
     ];
     expected.sort();
     assert_eq!(losses, expected);

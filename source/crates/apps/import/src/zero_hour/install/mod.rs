@@ -478,7 +478,22 @@ pub(crate) mod samples {
     /// scripts; `b.big`, `c.BIG`, base Generals' `ZH_Generals/base.big`, and the duplicate
     /// `Data/INI/INIZH.big`, beside a file that is no archive; and the loose skirmish scripts.
     pub(crate) fn fixture(test_dir: &TestDir) {
+        fixture_of(test_dir, FixtureMap::Listed);
+    }
+
+    /// Whether the fixture install holds its map, which the game lists.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub(crate) enum FixtureMap {
+        Listed,
+        Absent,
+    }
+
+    /// The fixture install, of its map or of none the game lists.
+    pub(crate) fn fixture_of(test_dir: &TestDir, map: FixtureMap) {
+        /// The fixture map's path in `A.big`.
+        const MAP: &str = "Maps\\Fixture Map\\Fixture Map.map";
         let packed = packed_map();
+        let [strings, tank, rock, span] = [strings(), tank(), rock(), span()];
         let [rock_texture, sign] = textures();
         let [prop, spray] = nothing_drawn();
         let [aim, walk, sway] = animation_files();
@@ -494,77 +509,78 @@ pub(crate) mod samples {
         let chat = in_game_chat();
         let diplomacy = diplomacy();
         let shortcuts = power_shortcuts();
-        test_dir.write(
-            "zh/A.big",
-            big(&[
-                ("Data\\a.ini", b"A1"),
-                ("shared.ini", b"from A"),
-                ("Maps\\Fixture Map\\Fixture Map.map", &packed),
-                ("Maps\\Stray\\Other.map", b"no map the game lists"),
-                ("Art\\Textures\\Rock.dds", &rock_texture),
-                ("Art\\Textures\\Sign.tga", &sign),
-                ("Art\\Terrain\\TSand.tga", &sign),
-                ("Data\\INI\\Terrain.ini", TERRAIN_TYPES),
-                ("Data\\INI\\GameData.ini", GAME_DATA),
-                ("Data\\INI\\Mouse.ini", MOUSE),
-                ("Data\\English\\CommandMap.ini", COMMAND_MAP_ENGLISH),
-                ("Data\\INI\\CommandMap.ini", COMMAND_MAP),
-                ("Data\\INI\\Locomotor.ini", LOCOMOTORS.as_bytes()),
-                ("Data\\INI\\Weapon.ini", WEAPONS.as_bytes()),
-                ("Data\\INI\\Armor.ini", ARMORS.as_bytes()),
-                ("Data\\INI\\PlayerTemplate.ini", PLAYER_TEMPLATES.as_bytes()),
-                ("Data\\INI\\CommandSet.ini", COMMAND_SETS.as_bytes()),
-                ("Data\\INI\\CommandButton.ini", COMMAND_BUTTONS.as_bytes()),
-                (
-                    "Data\\INI\\ControlBarScheme.ini",
-                    CONTROL_BAR_SCHEMES.as_bytes(),
-                ),
-                ("Data\\INI\\Upgrade.ini", UPGRADES.as_bytes()),
-                ("Data\\INI\\Rank.ini", RANKS.as_bytes()),
-                ("Data\\INI\\Default\\AIData.ini", AI_DATA.as_bytes()),
-                ("Data\\INI\\Science.ini", SCIENCES.as_bytes()),
-                ("Data\\INI\\Multiplayer.ini", MULTIPLAYER.as_bytes()),
-                ("Data\\English\\generals.csf", &strings()),
-                ("Data\\INI\\Object.ini", OBJECTS.as_bytes()),
-                ("Data\\INI\\Object\\Deep\\More.ini", b""),
-                ("Data\\INI\\Object\\Misc.ini", MORE_OBJECTS.as_bytes()),
-                ("Data\\INI\\Object\\Notes.txt", b"no INI"),
-                ("Data\\INI\\Default\\Object.ini", DEFAULT_OBJECTS.as_bytes()),
-                ("Art\\W3D\\Tank.w3d", &tank()),
-                ("Data\\English\\Art\\W3D\\Rock01.w3d", &rock()),
-                ("Art\\W3D\\Rock01.w3d", b"unread"),
-                ("Art\\W3D\\Prop.w3d", &prop),
-                ("Data\\Scripts\\SkirmishScripts.scb", b"archived"),
-                ("Art\\W3D\\Span.w3d", &span()),
-                ("Art\\W3D\\Spray.w3d", &spray),
-                ("Art\\W3D\\Tank_Aim.w3d", &aim),
-                ("Art\\W3D\\Ghost_Walk.w3d", &walk),
-                ("Art\\W3D\\Pole_Sway.w3d", &sway),
-                ("Window\\Menus\\Victorious.wnd", victorious.as_bytes()),
-                ("Window\\Menus\\Defeat.wnd", defeat.as_bytes()),
-                ("Window\\Menus\\ScoreScreen.wnd", score.as_bytes()),
-                ("Window\\Menus\\MainMenu.wnd", menu.as_bytes()),
-                (
-                    "Window\\Menus\\SkirmishGameOptionsMenu.wnd",
-                    setup.as_bytes(),
-                ),
-                (
-                    "Window\\Menus\\SkirmishMapSelectMenu.wnd",
-                    map_list.as_bytes(),
-                ),
-                ("Window\\Menus\\OptionsMenu.wnd", options.as_bytes()),
-                ("Window\\Menus\\LanLobbyMenu.wnd", lobby.as_bytes()),
-                ("Window\\Menus\\GameInfoWindow.wnd", game_info.as_bytes()),
-                ("Window\\ControlBar.wnd", bar.as_bytes()),
-                ("Window\\InGameChat.wnd", chat.as_bytes()),
-                ("Window\\Diplomacy.wnd", diplomacy.as_bytes()),
-                ("Window\\GenPowersShortcutBarUS.wnd", shortcuts.as_bytes()),
-                (
-                    "Data\\INI\\MappedImages\\HandCreated\\Window.ini",
-                    IMAGES.as_bytes(),
-                ),
-            ]),
-        );
+        let mut archive: Vec<(&str, &[u8])> = vec![
+            ("Data\\a.ini", b"A1"),
+            ("shared.ini", b"from A"),
+            (MAP, &packed),
+            ("Maps\\Stray\\Other.map", b"no map the game lists"),
+            ("Art\\Textures\\Rock.dds", &rock_texture),
+            ("Art\\Textures\\Sign.tga", &sign),
+            ("Art\\Terrain\\TSand.tga", &sign),
+            ("Data\\INI\\Terrain.ini", TERRAIN_TYPES),
+            ("Data\\INI\\GameData.ini", GAME_DATA),
+            ("Data\\INI\\Mouse.ini", MOUSE),
+            ("Data\\English\\CommandMap.ini", COMMAND_MAP_ENGLISH),
+            ("Data\\INI\\CommandMap.ini", COMMAND_MAP),
+            ("Data\\INI\\Locomotor.ini", LOCOMOTORS.as_bytes()),
+            ("Data\\INI\\Weapon.ini", WEAPONS.as_bytes()),
+            ("Data\\INI\\Armor.ini", ARMORS.as_bytes()),
+            ("Data\\INI\\PlayerTemplate.ini", PLAYER_TEMPLATES.as_bytes()),
+            ("Data\\INI\\CommandSet.ini", COMMAND_SETS.as_bytes()),
+            ("Data\\INI\\CommandButton.ini", COMMAND_BUTTONS.as_bytes()),
+            (
+                "Data\\INI\\ControlBarScheme.ini",
+                CONTROL_BAR_SCHEMES.as_bytes(),
+            ),
+            ("Data\\INI\\Upgrade.ini", UPGRADES.as_bytes()),
+            ("Data\\INI\\Rank.ini", RANKS.as_bytes()),
+            ("Data\\INI\\Default\\AIData.ini", AI_DATA.as_bytes()),
+            ("Data\\INI\\Science.ini", SCIENCES.as_bytes()),
+            ("Data\\INI\\Multiplayer.ini", MULTIPLAYER.as_bytes()),
+            ("Data\\English\\generals.csf", &strings),
+            ("Data\\INI\\Object.ini", OBJECTS.as_bytes()),
+            ("Data\\INI\\Object\\Deep\\More.ini", b""),
+            ("Data\\INI\\Object\\Misc.ini", MORE_OBJECTS.as_bytes()),
+            ("Data\\INI\\Object\\Notes.txt", b"no INI"),
+            ("Data\\INI\\Default\\Object.ini", DEFAULT_OBJECTS.as_bytes()),
+            ("Art\\W3D\\Tank.w3d", &tank),
+            ("Data\\English\\Art\\W3D\\Rock01.w3d", &rock),
+            ("Art\\W3D\\Rock01.w3d", b"unread"),
+            ("Art\\W3D\\Prop.w3d", &prop),
+            ("Data\\Scripts\\SkirmishScripts.scb", b"archived"),
+            ("Art\\W3D\\Span.w3d", &span),
+            ("Art\\W3D\\Spray.w3d", &spray),
+            ("Art\\W3D\\Tank_Aim.w3d", &aim),
+            ("Art\\W3D\\Ghost_Walk.w3d", &walk),
+            ("Art\\W3D\\Pole_Sway.w3d", &sway),
+            ("Window\\Menus\\Victorious.wnd", victorious.as_bytes()),
+            ("Window\\Menus\\Defeat.wnd", defeat.as_bytes()),
+            ("Window\\Menus\\ScoreScreen.wnd", score.as_bytes()),
+            ("Window\\Menus\\MainMenu.wnd", menu.as_bytes()),
+            (
+                "Window\\Menus\\SkirmishGameOptionsMenu.wnd",
+                setup.as_bytes(),
+            ),
+            (
+                "Window\\Menus\\SkirmishMapSelectMenu.wnd",
+                map_list.as_bytes(),
+            ),
+            ("Window\\Menus\\OptionsMenu.wnd", options.as_bytes()),
+            ("Window\\Menus\\LanLobbyMenu.wnd", lobby.as_bytes()),
+            ("Window\\Menus\\GameInfoWindow.wnd", game_info.as_bytes()),
+            ("Window\\ControlBar.wnd", bar.as_bytes()),
+            ("Window\\InGameChat.wnd", chat.as_bytes()),
+            ("Window\\Diplomacy.wnd", diplomacy.as_bytes()),
+            ("Window\\GenPowersShortcutBarUS.wnd", shortcuts.as_bytes()),
+            (
+                "Data\\INI\\MappedImages\\HandCreated\\Window.ini",
+                IMAGES.as_bytes(),
+            ),
+        ];
+        if map == FixtureMap::Absent {
+            archive.retain(|&(path, _)| path != MAP);
+        }
+        test_dir.write("zh/A.big", big(&archive));
         test_dir.write(
             "zh/b.big",
             big(&[("shared.ini", b"from b"), ("B\\b.ini", b"b")]),

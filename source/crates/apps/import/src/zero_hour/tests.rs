@@ -30,7 +30,7 @@ use campfire_math::{Num, Rounding};
 use campfire_mode::{ChoiceData, ListEntry, ModeParam, Offers, OptionData, RelationData};
 use campfire_navigation::ModeNavigationData;
 use campfire_orders::AcquireData;
-use campfire_package::ModePackages;
+use campfire_package::{LoadProblem, ModePackages};
 use campfire_package_disk::PackageDir;
 use campfire_package_format::ContentHash;
 use campfire_production::{
@@ -74,7 +74,9 @@ use crate::zero_hour::format::ini::water_ini::WaterTransparency;
 use crate::zero_hour::format::ini::weapon_ini::samples::WEAPONS;
 use crate::zero_hour::format::map::map_file::ZeroHourMap;
 use crate::zero_hour::format::map::map_file::samples::map;
-use crate::zero_hour::install::samples::{FixtureInstall, fixture, packed_map};
+use crate::zero_hour::install::samples::{
+    FixtureInstall, FixtureMap, fixture, fixture_of, packed_map,
+};
 use crate::zero_hour::looks::animation_import::ConvertedAnimation;
 use crate::zero_hour::looks::breeze::Breeze;
 use crate::zero_hour::looks::look_flags::FlagCondition;
@@ -1558,6 +1560,22 @@ fn an_import_writes_the_client_files_and_each_drawn_texture_once() {
     assert_eq!(
         test_dir.read("one/game/client/textures/art/terrain/tsand.ktx2"),
         sign
+    );
+}
+
+#[test]
+fn an_install_of_no_map_the_game_lists_does_not_import() {
+    // The install holds a map outside a directory of its name alone, which the game lists not;
+    // its mode, load-checked alone, needs a map and names none, so a match never loads it.
+    let test_dir = TestDir::new();
+    fixture_of(&test_dir, FixtureMap::Absent);
+    let known = version_of(&test_dir);
+    let zero_hour = ZeroHour::open_among(&test_dir.path("zh"), known).unwrap();
+    let refused = zero_hour.write(&test_dir.path("one")).unwrap_err();
+    assert!(
+        matches!(&refused, ZeroHourError::LoadMode { error }
+            if matches!(&*error.problem, LoadProblem::MapNeeded(named) if named.is_empty())),
+        "{refused:?}"
     );
 }
 

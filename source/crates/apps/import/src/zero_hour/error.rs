@@ -96,6 +96,12 @@ pub enum ZeroHourError {
         #[source]
         error: Box<LoadError>,
     },
+    /// The package the import wrote, of no map, does not load, as a match of no map would load it.
+    #[error("the package of no map does not load")]
+    LoadMode {
+        #[source]
+        error: Box<LoadError>,
+    },
     /// An INI file is none the game reads, by its path.
     #[error("{path} is no INI file the game reads")]
     Ini {

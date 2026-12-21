@@ -103,35 +103,43 @@ impl ZeroHour {
         let rules = Self::write_rules(&out.join(Self::RULES))?;
         let game = ZeroHourRules::read(&self.install)?;
         let written = GameWrite::new(&self.install, &game, &out.join(Self::GAME))?.write()?;
-        // The engine's own load of each map is the check of what the import wrote, so it
-        // repeats none of the load's game; it reads the files the writers kept, found by their
-        // fingerprints, as a client's store finds them, and none back from the directory.
-        let load = |map: &MapName, error| ZeroHourError::Load {
-            map: map.clone(),
-            error: Box::new(error),
-        };
-        // A read that fails fails every map's load, so its error names the first.
-        if let Some(first) = written.maps.first() {
-            let packages = WrittenPackages {
-                rules: &rules,
-                game: &written.package,
-            };
-            let game = written.package.fingerprint;
-            let read = match ModeRead::found(&packages, game, &[rules.fingerprint]) {
-                Ok(read) => read,
-                Err(StoreError::Load(error)) => return Err(load(first, error)),
-                Err(
-                    lost @ (StoreError::UnknownMode
-                    | StoreError::DependencyCount
-                    | StoreError::MissingDependency(_)),
-                ) => panic!(
-                    "the import finds the two packages it wrote: {}",
-                    ErrorReport::of(&lost)
-                ),
-            };
-            for map in &written.maps {
-                read.on(Some(map)).map_err(|error| load(map, error))?;
+        // The engine's own load of each map, or of the mode alone for a game that lists none, is
+        // the check of what the import wrote, so it repeats none of the load's game; it reads the
+        // files the writers kept, found by their fingerprints, as a client's store finds them,
+        // and none back from the directory.
+        let load = |map: Option<&MapName>, error| {
+            let error = Box::new(error);
+            match map {
+                Some(map) => ZeroHourError::Load {
+                    map: map.clone(),
+                    error,
+                },
+                None => ZeroHourError::LoadMode { error },
             }
+        };
+        let packages = WrittenPackages {
+            rules: &rules,
+            game: &written.package,
+        };
+        let game = written.package.fingerprint;
+        let read = match ModeRead::found(&packages, game, &[rules.fingerprint]) {
+            Ok(read) => read,
+            // A read that fails fails every map's load, so its error names the first.
+            Err(StoreError::Load(error)) => return Err(load(written.maps.first(), error)),
+            Err(
+                lost @ (StoreError::UnknownMode
+                | StoreError::DependencyCount
+                | StoreError::MissingDependency(_)),
+            ) => panic!(
+                "the import finds the two packages it wrote: {}",
+                ErrorReport::of(&lost)
+            ),
+        };
+        if written.maps.is_empty() {
+            read.on(None).map_err(|error| load(None, error))?;
+        }
+        for map in &written.maps {
+            read.on(Some(map)).map_err(|error| load(Some(map), error))?;
         }
         Ok(Imported {
             fingerprint: written.package.fingerprint,
@@ -152,7 +160,7 @@ impl ZeroHour {
     /// The version of what `write` writes from an install: raised with each change of its output,
     /// as a check keeps an import of the same install and version and writes nothing
     /// (09-zero-hour.md, A check keeps an unchanged import).
-    pub const OUTPUT_VERSION: u32 = 338;
+    pub const OUTPUT_VERSION: u32 = 339;
 
     /// Writes the rules package into the new directory `dir`; the package, whose fingerprint is
     /// `rules_fingerprint`'s.

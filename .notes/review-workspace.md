@@ -123,10 +123,6 @@ Rated as described under [Scope and method](#scope-and-method). Each part's sect
 | 04 | `crates/capabilities/capabilities/src/bot/bots.rs:15-26` | `Bots` declares capability `None`, but every call it binds is tagged `Orders`. |
 | 09 | `crates/session/package/src/package.rs:117` → `mode_packages/mode_base.rs:171` | The load drops the preloaded files, so each skirmish load reads and hashes the bot data from disk again. |
 | 09 | `crates/apps/mcp/src/games.rs:152-169,299-316` | An exited game keeps its handle and slot until `game_stop`. That contradicts 02's Tools text, which is the side that is wrong (decision 5, the user's). |
-| 12 | `crates/apps/import/src/zero_hour/stages/heal_import/mod.rs:337` *(lead-checked)* | `0.0..=u32::MAX as f32` admits 2³² ms, which then saturates instead of being refused. |
-| 12 | `crates/apps/import/src/zero_hour/mod.rs:278-300` | An import with no maps is never load-checked. |
-| 14 | `crates/apps/client/src/view/effects/chassis_run/overlap.rs:79-130`, `mod.rs:500,628,630` | The ride's constants are per 30 Hz step, but the effects file sets the step. At 60 Hz the lift falls with four times the gravity. |
-| 14 | `crates/apps/client/src/engine_text.rs:133-134` *(lead-checked)* | Numbers reach Fluent as strings, so the panel shows "1 points", and a test pins that string. |
 | 15 | `checks/zero-hour-check/src/import_stamp.rs:40` | The kept import is keyed on the hand-raised `OUTPUT_VERSION`. A changed importer that nobody bumped runs the old import, and its fingerprints still match. |
 | 15 | `crates/test/rules/src/nextest_filters.rs:39-140` | The filter rule checks words, not test paths, and ignores `binary()`. A filter that selects nothing passes, the `generate` profile's included. |
 
@@ -197,7 +193,7 @@ Each part's own decisions, with their sources, are in its section of Part 3. The
 
 The batches are those of Part 3, named `P<part>-B<n>`, in the order below. A batch keeps its part's files and items. Each batch ends as AGENTS.md's Workflow says: `cargo xtask check`, the tests of its packages, then `cargo xtask gate` before its commit. Waves go most impactful first. Within a wave, batches are independent unless an arrow says otherwise.
 
-2. **Wrong results in play:** P12-B1, P13-B1, P13-B2.
+2. **Wrong results in play:** P13-B1, P13-B2.
 3. **Threads that must not wait:** P08-B1, P08-B2; P10-B3 → P08-B3; P11-B3.
 4. **Checks that prove they ran:** P15-B1, P15-B2, P15-B3, P07-B2.
 5. **Deltas instead of rebuilds:** P02-B2 → P02-B2b, P05-B2, P05-B3, P07-B3, P07-B4, P04-B4, P10-B2, P14-B6, P14-B7, P09-B1, P08-B4, P08-B5, P08-B6.
@@ -246,6 +242,8 @@ The user took these, each folded into its part with its options refused; the fir
 - **P14-B1, the tests of the ride and the one writer.** A file at 60 steps a second rides as one at 30 under no values, as a discrete step at another rate draws another curve; the tests show the values the ride reads matter instead, the lift's fall and the overlap's share at exact heights. The rest test is a tread lifted over a tank on level ground once its springs settle, in 30 frames, as the effects stage has no slope; `glide` runs between the effects' new `Show` set and their `Play`, so the draws of the effects read the transform it wrote.
 
 - **P14-B2, `EngineArg`, the engine's arguments.** A count is `EngineArg::Count(u64)`, every count the engine writes being whole and at least 0, in place of `Number(i64)`; a rank's experience, a fixed-point `Num`, goes as its exact decimal text, as Fluent's number is an f64, and its unit follows it unpluralized. Only `perk-points` takes a plural selector: `time-seconds` and `button-ready` write the symbol `s` and `idle-workers` a label before its count, which English writes alike for any count, so a selector there gives one form twice.
+
+- **P12-B1, `zero_hour/mod.rs`, the load check of an import of no map.** The check loads the mode alone when the game lists no map, and a failure names no map by `ZeroHourError::LoadMode`, a case of its own, in place of `Load`'s map made optional. The test shows such an install refused: a mode needs a map, so the package of none fails its load with `MapNeeded`, where the import wrote it before.
 
 ## Declined
 
@@ -3572,8 +3570,6 @@ The half is in good health where it is generic: `gltf`, `texture`, `pose` and `q
 
 ##### Correctness
 
-- `import/zero_hour/stages/heal_import/mod.rs:337-345` — Bug. `(0.0..=u32::MAX as f32).contains(&ms)`: `u32::MAX as f32` is 2³² exactly, so `ms = 4294967296.0` passes and `ms as u32` saturates to `u32::MAX` instead of giving `BadNumber`. The lint reason ("within a u32") is false at that point. `converted_weapon.rs:815` gets the same bound right, exclusive. CONFIRMED (a boundary, 1 ms).
-- `import/zero_hour/mod.rs:278-300` — Bug. The load check of the written mode runs only `if let Some(first) = written.maps.first()`. An import of no maps writes `data/mode.toml`, `units.toml`, the manifest and the texts with no load ever checking them. CONFIRMED by reading. It is reached only by an install of no listed map, such as a mod.
 - `import/zero_hour/stages/science_import/mod.rs:77-106` (`:89` `button.sciences.first()`) — Bug. The game buys the first science of a button the player lacks and can afford (`ControlBarCommandProcessing.cpp:864-878`). A perk page takes the button's first science alone, so the rest of a multi-science button cannot be learned from the panel, and no loss is written. `ScienceImport::of` (`:179-185`) does declare all of them, so the perks exist but have no button. PLAUSIBLE: the fixtures use one science per button. To confirm, find a `PURCHASE_SCIENCE` button with more than one `Science` in the install's `CommandButton.ini`.
 - `import/texture/tga_file.rs:62-65` — Coverage bug. Image type 10 (run-length true color) is refused with `TgaType`, which stops the whole import through `ZeroHourError::Texture` (`write/game_write/texture_write.rs:197-205`). The game's `Targa::Load` decodes it (`Core/Libraries/Source/WWVegas/WWLib/TARGA.cpp:429-430`, `DecodeImage`). PLAUSIBLE: the retail check imports, so retail holds none. A mod's RLE TGA fails the import where the game shows it.
 
@@ -3581,7 +3577,6 @@ The half is in good health where it is generic: `gltf`, `texture`, `pose` and `q
 
 - `import/zero_hour/write/game_write/mod.rs:783-833` — Gaps.
   - No test in the crate reaches `write_weather` or `write_sky`, or their losses (`ImportLoss::Weather`, `ImportLoss::Sky`, a missing sky or snow texture). The only snow test is the map format's parse (`format/map/map_file/tests.rs:65`).
-  - The no-map load path (Correctness above) has no test.
   - The perk pages are tested only on single-science buttons (`zero_hour/tests.rs:1465`).
 - `import/zero_hour/write/game_write/tests.rs` — Setup. Its four tests test HUD conversions through `GameWrite::power_bar` and its siblings. They move with root cause 1.
 
@@ -3900,11 +3895,6 @@ The module graph after the change:
 #### 5. Plan
 
 Each batch leaves `cargo xtask check` and `cargo xtask test --in campfire-import` green. A batch that moves the fixture fingerprint re-blesses it, with `OUTPUT_VERSION` raised where the output changes.
-
-##### Batch 1: bugs, and the load check of every import
-Files: `import/zero_hour/stages/heal_import/mod.rs`, `import/zero_hour/mod.rs`, `import/zero_hour/error.rs`, `import/zero_hour/tests.rs`
-- [ ] `heal_import/mod.rs:337` — an inclusive 2³² bound lets a saturating cast through. Make it exclusive, `(0.0..4_294_967_296.0).contains(&f64::from(ms))`, as in `converted_weapon.rs:815`. Extend `heal_import/tests.rs` with the case at 2³².
-- [ ] `zero_hour/mod.rs:278-300` — an import of no maps is never load-checked. Always run `ModeRead::found`, then `on` for each map; `ZeroHourError::Load { map: Option<MapName>, .. }`. Add a test of an install whose maps the game lists none of.
 
 ##### Batch 2: losses through the lent log
 Files: `import/zero_hour/write/game_write/mod.rs`, `import/zero_hour/map/map_import/mod.rs` (other part), `import/zero_hour/map/map_scripts/mod.rs` (other part), `import/zero_hour/loss/import_loss.rs`, `import/zero_hour/loss/map_script_drop_cause.rs`

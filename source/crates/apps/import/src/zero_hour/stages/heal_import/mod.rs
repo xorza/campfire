@@ -334,7 +334,8 @@ impl HealImport {
         names: &RulesNames,
     ) -> Result<DockData, HealDropCause> {
         let ms = dock.full_heal_ms.round();
-        if !(0.0..=u32::MAX as f32).contains(&ms) {
+        // Below 2³², the least count past a u32, as the f32 next below it is a u32's.
+        if !(0.0..4_294_967_296.0).contains(&f64::from(ms)) {
             return Err(HealDropCause::BadNumber);
         }
         #[expect(
